@@ -1,0 +1,1034 @@
+# Build: MIG BIZCON 2027 – Interactive Event & Registration Platform
+
+Build a complete, production-oriented, responsive full-stack web application for **MIG BIZCON 2027**, the flagship business conclave and exhibition platform of Mahesh Industrial Group (MIG).
+
+This must be a fully functional event platform with real database persistence, registration, payment integration, automated badge generation, public registration visualisations and a comprehensive administrative dashboard.
+
+Do not build a static landing page or a demonstration-only prototype. All buttons, forms, filters, database operations, administrative controls and workflows must work.
+
+---
+
+# 1. EVENT INFORMATION
+
+**Event:** MIG BIZCON 2027  
+**Organiser:** Mahesh Industrial Group (MIG)  
+**Dates:** 6, 7 and 8 January 2027  
+**Venue:** FLAME University, Lavale, Pune, Maharashtra, India  
+**Registration currency:** INR (₹)
+
+**Target audience:**
+- Business owners
+- Entrepreneurs
+- Industrialists
+- Students
+- Women entrepreneurs
+- National-level business community
+
+MIG's positioning should be reflected in the experience: a community of entrepreneurs, business leaders and next-generation industry participants coming together to collaborate, learn and grow.
+
+Official organisational reference: https://migindia.org/
+
+BIZCON event reference: https://migindia.org/events/
+
+The visual and content positioning should be premium but community-led. This is a significant national business gathering, not a generic corporate seminar.
+
+All event information, dates, venue details, descriptions, contact details and registration settings must be editable from the admin panel.
+
+# 2. DESIGN AND VISUAL EXPERIENCE
+
+Create a highly polished, modern, premium digital experience.
+
+The design should combine:
+- Modern technology-inspired visual elements.
+- Sophisticated corporate typography.
+- Large, expressive headlines.
+- Subtle gradients and ambient lighting.
+- Smooth transitions and meaningful micro-interactions.
+- Generous whitespace.
+- High-quality photography.
+- Subtle animations and data visualisations.
+
+Use a contemporary dark/light visual system, with a refined dark navy base, contrasting light sections and restrained accent colours.
+
+Do not make the website look like a generic SaaS dashboard or an ordinary event template.
+
+The visual identity should communicate:
+- Scale and ambition.
+- Business excellence.
+- Networking and community.
+- Innovation and entrepreneurship.
+- National participation.
+
+Use the actual MIG and BIZCON logos provided by the administrator. Do not invent or recreate official logos.
+
+Create consistent components, typography, spacing, buttons, cards, modals, forms and navigation.
+
+Ensure the site works exceptionally well on desktop, tablets and mobile devices.
+
+The 3D map must have a lightweight mobile fallback that preserves the map interaction.
+
+# 3. WEBSITE STRUCTURE
+
+Create the following public-facing pages and sections.
+
+## A. Home / Landing Page
+
+This should be the primary conversion-focused page.
+
+Hero section:
+- MIG and BIZCON logos.
+- Large heading: MIG BIZCON 2027.
+- Event dates: 6–8 January 2027.
+- Venue: FLAME University, Pune.
+- Strong registration CTA: "Register Now".
+- Secondary CTA: "Explore Registrations".
+- Premium event-themed visual background.
+- Animated countdown to the event.
+
+Below the hero, include:
+
+1. About BIZCON.
+2. Why attend BIZCON.
+3. Event highlights.
+4. Target audience.
+5. Event date and venue information.
+6. Registration categories.
+7. Live registration statistics.
+8. Interactive India registration map.
+9. Live registration wall.
+10. Event FAQs.
+11. Contact details.
+12. Final registration CTA.
+
+Make the registration CTA persistent in the main navigation.
+
+The navigation should include:
+Home, About, Registrations, India Map, Register and Admin Login (admin login must not be prominently exposed to public visitors).
+
+## B. About BIZCON
+
+Create a visually engaging section introducing:
+- MIG and its entrepreneurial ecosystem.
+- BIZCON as a flagship business conclave.
+- Business networking opportunities.
+- Industrial and entrepreneurial learning.
+- Participation from students and emerging entrepreneurs.
+
+Keep the content editable through the admin dashboard.
+
+Do not invent speakers, sponsors, exhibitors, schedules or event partnerships. Create editable sections that can be populated later.
+
+## C. Event Information
+
+Provide an event information page containing:
+- Dates.
+- Venue.
+- Location information and map link.
+- Programme highlights (editable).
+- Contact details.
+- FAQs.
+
+# 4. REGISTRATION SYSTEM
+
+This is one of the most important components.
+
+All event registrations must take place directly through this website. Do not redirect users to third-party registration forms or external event registration platforms.
+
+Create a professional multi-step registration flow.
+
+## Registration categories
+
+Create four initial registration categories:
+
+1. Member
+2. National Member
+3. Student
+4. Women Entrepreneur
+
+The categories must be configurable by administrators.
+
+Each category must have:
+- Category name.
+- Description.
+- Registration fee.
+- Active/inactive status.
+- Optional registration capacity.
+- Optional early-bird pricing.
+- Optional pricing validity dates.
+- Optional discount configuration.
+
+Do not hardcode any registration prices.
+
+The administrator must be able to change prices without changing application code.
+
+If a price changes, existing registrations must retain their original registration fee.
+
+Do not require document verification for the selected category. The user self-selects their category. Do not ask for membership cards, student ID documents or other verification files.
+
+## Registration form fields
+
+Collect:
+
+**Personal information**
+- Full name.
+- Email address.
+- Mobile number.
+- Profile photograph.
+
+**Professional information**
+- Company / organisation name.
+- Designation.
+- Industry.
+
+**Location**
+- City.
+- State.
+
+City and state must be separate fields.
+
+Use a searchable city input and a separate searchable Indian state dropdown.
+
+Do not collect a full residential address.
+
+**Registration**
+- Selected registration category.
+- Applicable registration fee.
+
+**Privacy and consent**
+- Consent for processing registration information.
+- Optional public profile visibility consent.
+- Consent for use of the uploaded image in the public registration wall, where enabled.
+- Acceptance of event terms and privacy policy.
+
+Make privacy choices clear and independent from the mandatory registration process.
+
+A user must be able to register even if they decline public visibility.
+
+Do not add a GSTIN field, GST calculation or GST invoice functionality.
+
+## Registration workflow
+
+Implement the following sequence:
+
+1. Visitor selects a registration category.
+2. The applicable fee is displayed dynamically.
+3. Visitor completes the registration form.
+4. Visitor uploads a profile image.
+5. Visitor selects public visibility preferences.
+6. System validates the fields.
+7. System creates a unique registration record with PENDING_PAYMENT status.
+8. System creates a payment link through the configured payment gateway.
+9. Visitor is redirected to the payment gateway.
+10. Payment status is verified through the server-side webhook.
+11. Once payment is verified, registration becomes CONFIRMED.
+12. System generates a unique registration number.
+13. System generates an individual QR ticket.
+14. System generates the two personalised registration badge images.
+15. System sends a registration confirmation email.
+
+If payment fails, is abandoned or remains pending, do not issue a confirmed registration or a valid check-in ticket.
+
+Provide a clear mechanism to retry an unsuccessful payment.
+
+Prevent duplicate registrations caused by repeated form submissions or repeated payment attempts.
+
+Store the originally selected category and fee against the registration record.
+
+# 5. PAYMENT GATEWAY INTEGRATION
+
+Build the initial payment integration using **Razorpay Payment Links API**.
+
+The integration must be configurable through the admin dashboard.
+
+Do not hardcode Razorpay credentials.
+
+## Admin payment integration settings
+
+Create a dedicated section:
+
+Admin → Settings → Payment Gateway
+
+Include:
+
+- Payment provider: Razorpay.
+- Test mode / Live mode toggle.
+- Razorpay Key ID.
+- Razorpay Key Secret.
+- Webhook Secret.
+- Webhook endpoint URL.
+- Integration connection status.
+- Last successful webhook received.
+- Last integration test.
+- Connection test button.
+- Save configuration button.
+- Instructions for configuring the webhook in Razorpay.
+
+The system should allow the Super Admin to connect or update the payment gateway without modifying application code.
+
+Credentials must be stored in secure server-side secret storage. Never expose the Key Secret or Webhook Secret to the browser, frontend code, public database queries or application logs.
+
+If Base44 cannot safely store credentials entered through a UI form, use its supported backend secret/environment configuration mechanism and provide the Super Admin with clear setup instructions. Never store API secrets as ordinary readable database fields.
+
+## Payment Link creation
+
+When a registration is submitted:
+
+- Generate a unique reference ID.
+- Create a Razorpay Payment Link through its API.
+- Use the relevant registration fee.
+- Use INR.
+- Associate the reference ID with the registration record.
+- Store the Razorpay Payment Link ID and payment link URL.
+- Redirect the delegate to the hosted payment page.
+
+Use the official Payment Links API:
+
+POST https://api.razorpay.com/v1/payment_links
+
+Make sure amounts are converted from rupees to paise before submission to the API.
+
+Support cancellation and expiry where applicable.
+
+## Webhook integration
+
+Implement a secure public webhook endpoint using Base44 backend functionality.
+
+At a minimum, support the Razorpay payment-link paid event and the relevant payment-link lifecycle events.
+
+Requirements:
+
+- Verify webhook signatures using the configured webhook secret and HMAC SHA-256 against the original raw request body.
+- Reject invalid signatures.
+- Handle repeated webhook deliveries safely.
+- Implement idempotency using the unique webhook event ID.
+- Verify the payment link reference ID.
+- Confirm the payment amount matches the registration fee.
+- Verify the actual payment-link/payment status using trusted server-side data.
+- Record the payment transaction.
+- Update the corresponding registration.
+- Generate the QR ticket and badge only after verified successful payment.
+
+A browser redirect or frontend success message must never independently mark a registration as paid.
+
+Do not use the callback URL as a substitute for the webhook.
+
+Create payment audit records to allow administrators to reconcile registrations with gateway transactions.
+
+Support:
+- Pending.
+- Paid.
+- Failed.
+- Expired.
+- Cancelled.
+- Refunded.
+
+Refund support can be designed into the payment records, with actual refund execution available as an explicitly controlled administrative operation if the gateway API is configured.
+
+Ensure test payments are never counted as live event registrations or live revenue.
+
+# 6. INTERACTIVE 3D INDIA MAP
+
+This is one of the signature features of the website.
+
+Create a genuinely interactive 3D map of India using Three.js, or React Three Fiber if compatible with the Base44 environment.
+
+Do not use a static image pretending to be an interactive map.
+
+## Visual design
+
+Create a premium 3D representation of India with:
+
+- Extruded India geometry.
+- State boundaries.
+- Subtle terrain/elevation treatment.
+- Illuminated registration markers.
+- Animated pulses around active city markers.
+- Subtle connecting lines and ambient visual effects.
+- Smooth rotation, pan and zoom.
+- Interactive hover and click functionality.
+
+Use a reliable geographical dataset for the state geometry. Keep the geographical data separate from registration data.
+
+## Map functionality
+
+Each confirmed registration must contribute to the map statistics.
+
+Capture the registrant's city and state during registration.
+
+Represent the registration location through city-level geographic coordinates or an appropriate city-centroid dataset.
+
+Never use the registrant's actual address, precise coordinates, phone number or email as part of the public map data.
+
+Map functionality:
+
+1. Show registration counts by state.
+2. Show registration counts by city.
+3. Cluster nearby registrations.
+4. Animate markers when registrations are added.
+5. Allow users to hover over a state to see its registration count.
+6. Allow users to click a state to explore its registrations.
+7. Allow users to click a city marker to explore publicly visible delegates from that city.
+8. Include filters for state, city, industry and registration category.
+9. Include a national-level overview.
+10. Include a reset-view control.
+
+When multiple registrations are received from the same city, visually aggregate them rather than creating hundreds of overlapping points.
+
+### Privacy handling
+
+Only publicly consented registrants may be listed by name or shown with their photographs.
+
+Registrants who decline public visibility must:
+- Remain excluded from the delegate listings.
+- Remain excluded from the public registration wall.
+- Not expose their profile photographs.
+- Still contribute anonymously to city, state and national registration statistics.
+
+Use a privacy-safe aggregate map API, not direct access to private registration records.
+
+Use city-level centroid markers only.
+
+Where a city has very few registrations, provide an option to aggregate the count at state level. Make the minimum aggregation threshold configurable in the admin panel, with a sensible default of three registrations.
+
+Build a lightweight mobile map alternative while preserving interactivity.
+
+Do not let map loading block the registration form or the rest of the website.
+
+# 7. LIVE REGISTRATION WALL
+
+Create a live, engaging delegate registration wall.
+
+This should be a major public-facing feature alongside the India map.
+
+Design an attractive grid of registration cards with:
+
+- Delegate photograph.
+- Full name.
+- Company name.
+- City and state.
+- Registration category, where appropriate.
+
+Display recently confirmed registrations prominently.
+
+Add subtle entrance animations when new registrations appear.
+
+Add filters for:
+- City.
+- State.
+- Industry.
+- Registration category.
+
+Include a search function for publicly visible delegates.
+
+Make the wall automatically update when a new paid and publicly opted-in registration is confirmed.
+
+Do not display:
+- Phone numbers.
+- Email addresses.
+- Residential addresses.
+- Private registration information.
+- Unconsented photographs.
+
+Public visibility preferences must be respected by the server-side data endpoint, not merely hidden through frontend CSS.
+
+Do not display pending or failed registrations.
+
+# 8. PERSONALIZED #IREGISTERED BADGE GENERATOR
+
+This is another major signature feature.
+
+After a registration is confirmed, automatically create two personalised, downloadable social media graphics for the delegate.
+
+The badge should resemble a premium professional LinkedIn event-attendance graphic.
+
+## Required badge content
+
+- MIG logo.
+- BIZCON logo.
+- #IRegistered.
+- I'm attending MIG BIZCON 2027.
+- Delegate photograph.
+- Delegate's full name.
+- Company name.
+- Event dates: 6–8 January 2027.
+
+Allow the administrator to enable or disable additional fields such as designation and city.
+
+## Image formats
+
+Generate:
+
+**Format 1: Square**
+- 1080 × 1080 pixels.
+- Optimised for LinkedIn, WhatsApp and other social media posts.
+
+**Format 2: Portrait**
+- 1080 × 1920 pixels.
+- Optimised for Instagram Stories and WhatsApp Status.
+
+Use high-resolution PNG export.
+
+Use the actual uploaded profile image. Do not artificially alter the delegate's face.
+
+## Badge editor in the admin dashboard
+
+Build a proper visual drag-and-drop badge template editor.
+
+This must be functional and usable by non-technical administrators.
+
+The editor should contain:
+
+**Canvas**
+- Square canvas preview.
+- Portrait canvas preview.
+- Zoom and fit controls.
+- Alignment guides.
+- Layer management.
+- Undo and redo, where supported.
+
+**Editable elements**
+- MIG logo.
+- BIZCON logo.
+- Delegate photograph.
+- Delegate name.
+- Company name.
+- Designation.
+- City.
+- #IRegistered.
+- Event title.
+- Event dates.
+- Background image.
+- Background colour.
+- Decorative elements.
+
+Administrators must be able to:
+
+- Upload and replace both logos independently.
+- Drag elements around the canvas.
+- Resize elements.
+- Rotate elements.
+- Change text alignment.
+- Change font size.
+- Change font family.
+- Change font and background colours.
+- Adjust layer ordering.
+- Lock elements.
+- Save templates.
+- Preview the templates.
+- Publish a selected template.
+
+Create separate positioning controls for square and portrait formats.
+
+Support multiple saved templates and allow the Super Admin to choose the active template.
+
+Keep the logos proportional and never distort them.
+
+The badge generator must substitute the relevant delegate's photograph, name and company into the saved template.
+
+Generate the badge automatically after verified payment.
+
+Provide:
+- Download Square Badge.
+- Download Story Badge.
+- Share Badge.
+- Regenerate Badge, where authorised.
+
+Use browser-native sharing where supported, with a reliable download fallback.
+
+Badge files should be associated with the registration and remain accessible through a secure attendee-specific link or authenticated attendee area.
+
+# 9. QR REGISTRATION TICKET AND EVENT CHECK-IN
+
+Every confirmed delegate receives a unique QR code.
+
+The QR code should contain an opaque registration token, not publicly readable personal information.
+
+Create an event ticket page with:
+
+- MIG BIZCON 2027 branding.
+- Registration number.
+- Delegate name.
+- Company.
+- Registration category.
+- Event dates.
+- Venue.
+- QR code.
+- Registration confirmation status.
+
+Send the ticket through the confirmation email.
+
+## Event staff check-in interface
+
+Create a dedicated mobile-first QR scanner for the Event Staff role.
+
+The scanner should:
+- Use the device camera.
+- Scan QR codes.
+- Retrieve the relevant registration record securely.
+- Verify that the registration has been paid and confirmed.
+- Display the delegate's registration details.
+- Confirm successful check-in.
+- Record date, time and staff member.
+- Prevent duplicate check-ins for the same delegate on the same event day.
+- Display a clear error for invalid, unconfirmed or already checked-in tickets.
+
+Allow manual search by registration ID or delegate name as a fallback.
+
+Support separate attendance tracking for:
+- 6 January 2027.
+- 7 January 2027.
+- 8 January 2027.
+
+A delegate should have an attendance record for each day they attend.
+
+Allow authorised administrators to override a check-in with an audit-log entry.
+
+Provide an attendance dashboard with:
+- Total confirmed registrations.
+- Total checked in for each day.
+- Not yet checked in.
+- Attendance by category.
+- Attendance history.
+
+# 10. ADMINISTRATIVE DASHBOARD
+
+Create a secure admin dashboard accessible only to authorised users.
+
+The dashboard must have three permission levels.
+
+## Role 1: SUPER ADMIN
+
+Full system access.
+
+Can:
+- Manage all registrations.
+- View all registration details.
+- View payment transactions.
+- Manage categories and pricing.
+- Configure the payment gateway.
+- Manage event information.
+- Manage MIG and BIZCON logos.
+- Manage badge templates.
+- Manage the 3D map settings.
+- Manage registration wall settings.
+- Create and manage admin accounts.
+- Assign permissions.
+- Manage privacy settings.
+- View analytics.
+- Export records.
+- View audit logs.
+- Manage QR check-in configurations.
+
+Only the Super Admin can change payment gateway credentials and core security settings.
+
+## Role 2: REGISTRATION ADMIN
+
+Can:
+- View registrations.
+- Search and filter delegates.
+- Edit permitted registration information.
+- Review payment status.
+- Resend registration confirmations.
+- Manage registration categories and pricing if explicitly permitted.
+- Export registration records.
+- View registration statistics.
+- Manage the public registration wall.
+
+Cannot:
+- Change payment gateway secrets.
+- Change Super Admin permissions.
+- Access core security configuration.
+
+## Role 3: EVENT STAFF
+
+Can:
+- Access the QR scanning interface.
+- Search for a delegate using permitted identification information.
+- Verify payment and registration status.
+- Check in delegates.
+- View attendance statistics.
+- View relevant check-in records.
+
+Cannot:
+- Change registration fees.
+- Access payment credentials.
+- Export all personal information.
+- Modify badge designs.
+- Change privacy or security settings.
+
+Enforce these permissions through backend authorisation, not just frontend navigation restrictions.
+
+# 11. ADMIN DASHBOARD – ANALYTICS
+
+Create a proper management dashboard with attractive data visualisations.
+
+Display:
+
+**Registration overview**
+- Total registrations.
+- Confirmed registrations.
+- Pending payments.
+- Failed payments.
+- Cancelled registrations.
+- Registrations by category.
+
+**Financial overview**
+- Total confirmed revenue.
+- Revenue by registration category.
+- Daily revenue.
+- Payment failures.
+- Pending payment amounts.
+
+Exclude refunded transactions from net revenue.
+
+**Geographical overview**
+- Registrations by state.
+- Registrations by city.
+- Top 10 cities.
+- State-wise distribution.
+- Geographic representation across India.
+
+**Business overview**
+- Industry distribution.
+- Company participation.
+- Designation distribution.
+
+**Attendance overview**
+- Daily attendance.
+- Attendance by category.
+- Check-in completion rate.
+
+Include date filters, registration category filters, state filters and exportable reports.
+
+All dashboard statistics must be derived from actual database records.
+
+Do not populate the live dashboard with invented sample registration numbers.
+
+# 12. ADMIN EVENT AND CONTENT MANAGEMENT
+
+Build a central settings interface.
+
+Administrators should be able to edit:
+
+- Event name.
+- Event date.
+- Venue.
+- Event description.
+- Tagline.
+- Contact information.
+- Website content.
+- FAQs.
+- Hero text.
+- Registration information.
+- Category descriptions.
+- Registration fee structures.
+- Registration open/closed status.
+- Maximum capacity, if applicable.
+- Logo assets.
+- Badge templates.
+- Public map settings.
+- Registration wall settings.
+
+Create a facility to close registration temporarily or permanently.
+
+When registration is closed, visitors should see a clear message rather than an inaccessible form.
+
+# 13. DATABASE STRUCTURE
+
+Create proper persistent database entities with suitable relationships.
+
+At a minimum, include:
+
+**EventSettings**
+- Event title.
+- Dates.
+- Venue.
+- Branding.
+- Event information.
+- Registration status.
+- Public settings.
+
+**RegistrationCategories**
+- Category ID.
+- Category name.
+- Description.
+- Active status.
+- Fee amount.
+- Pricing periods.
+- Optional capacity.
+
+**Registrations**
+- Unique registration ID.
+- Full name.
+- Email.
+- Phone.
+- Company.
+- Designation.
+- Industry.
+- City.
+- State.
+- Category ID.
+- Profile image.
+- Public visibility consent.
+- Public photograph consent.
+- Registration status.
+- Payment status.
+- Registration timestamp.
+
+**PaymentTransactions**
+- Registration ID.
+- Gateway.
+- Payment Link ID.
+- Payment reference ID.
+- Transaction ID.
+- Amount.
+- Currency.
+- Status.
+- Payment timestamp.
+- Gateway response reference.
+
+**WebhookEvents**
+- Gateway event ID.
+- Event type.
+- Signature validation status.
+- Processing status.
+- Received timestamp.
+- Processing result.
+
+**BadgeTemplates**
+- Template ID.
+- Name.
+- Square layout configuration.
+- Portrait layout configuration.
+- Background assets.
+- Logo assets.
+- Layer positions.
+- Active status.
+- Template version.
+
+**GeneratedBadges**
+- Registration ID.
+- Template version.
+- Square image URL.
+- Portrait image URL.
+- Generation timestamp.
+
+**AttendanceRecords**
+- Registration ID.
+- Event date.
+- Check-in time.
+- Staff member ID.
+- Check-in status.
+
+**AdminUsers**
+- User ID.
+- Name.
+- Email.
+- Role.
+- Active status.
+
+**AuditLogs**
+- User ID.
+- Action.
+- Entity modified.
+- Timestamp.
+- Relevant change details.
+
+Structure the system so that public profile information is separated from confidential registration information.
+
+Implement database access controls and row-level permissions wherever supported by Base44.
+
+# 14. PRIVACY AND DATA SECURITY
+
+This is a critical requirement.
+
+Sensitive registration data must never be exposed publicly.
+
+Never publicly expose:
+- Mobile numbers.
+- Email addresses.
+- Residential addresses.
+- Payment transaction credentials.
+- Private registration details.
+- Administrator credentials.
+
+Create separate secure server-side functions for public map data, public registration wall data, registration management and payment processing.
+
+The public registration endpoints must return only fields that have explicitly been approved for display.
+
+Ensure that:
+- Only paid registrations appear on the map and wall.
+- Only delegates with public visibility consent appear individually.
+- Delegates who opt out still contribute to anonymous map statistics.
+- Uploaded profile images remain private unless their owner explicitly consents to public display.
+- Changing privacy preferences updates the public map and wall promptly.
+- Private data cannot be retrieved by altering frontend API requests.
+- Administrative access is role restricted.
+- Secrets are never logged or exposed to the frontend.
+- Payment webhooks are signature validated.
+- Administrative actions are auditable.
+
+Create a privacy policy and terms-and-conditions section that administrators can edit before publication.
+
+Provide attendees with a secure way to change their public visibility preference after registration.
+
+# 15. EMAIL NOTIFICATIONS
+
+Implement transactional email notifications through Base44's supported email functionality or a securely configured email provider.
+
+Create templates for:
+
+1. Registration received.
+2. Payment pending.
+3. Payment confirmation.
+4. Registration confirmation.
+5. QR ticket.
+6. Badge ready.
+7. Payment failure and retry.
+8. Event reminder.
+
+Emails should be professionally branded using MIG and BIZCON branding.
+
+The confirmation email must include the registration ID, QR ticket and badge-download links.
+
+Do not send confirmation emails before payment is verified.
+
+Track email delivery status where supported.
+
+# 16. TECHNICAL IMPLEMENTATION
+
+Use Base44's native backend, database, authentication, storage and server-side functionality wherever appropriate.
+
+Implement Three.js for the 3D map if compatible with the available frontend environment.
+
+Use secure server-side backend functions for:
+- Payment Link creation.
+- Webhook processing.
+- Payment verification.
+- Registration confirmation.
+- Badge generation.
+- Public map data.
+- Public registration wall data.
+- QR ticket validation.
+- Event check-in.
+
+Use reusable frontend components.
+
+Use persistent database storage rather than temporary browser state.
+
+Ensure uploaded photographs and logo assets are properly stored and retrievable.
+
+Optimise images and assets for performance.
+
+Use lazy loading for below-the-fold images and non-essential visualisations.
+
+Ensure that the website remains functional even if the 3D map fails to load.
+
+Implement responsive layouts across common desktop and mobile screen sizes.
+
+Do not fabricate successful API responses or simulate payment confirmations.
+
+If any integration requires credentials or external configuration, build the complete integration interface and provide clear setup instructions.
+
+# 17. IMPLEMENTATION AND QUALITY ASSURANCE
+
+Build in a structured sequence while preserving a coherent final application.
+
+**Phase 1 – Foundation**
+- Database.
+- Authentication.
+- Event configuration.
+- Public landing page.
+- Admin roles.
+
+**Phase 2 – Registration**
+- Registration categories.
+- Pricing management.
+- Multi-step form.
+- Photo uploads.
+- Privacy settings.
+- Registration records.
+
+**Phase 3 – Payments**
+- Razorpay credentials configuration.
+- Payment Link API.
+- Webhook endpoint.
+- Signature verification.
+- Payment reconciliation.
+- Registration confirmation.
+
+**Phase 4 – Social registration**
+- Badge template management.
+- Visual badge editor.
+- Square and portrait generation.
+- Badge downloads.
+- Registration wall.
+
+**Phase 5 – Interactive data**
+- Three.js India map.
+- State and city visualisation.
+- Anonymous aggregation.
+- Public delegate listings.
+- Live statistics.
+
+**Phase 6 – Event operations**
+- QR ticket generation.
+- Mobile QR scanner.
+- Daily attendance tracking.
+- Staff dashboard.
+
+**Phase 7 – Testing and refinement**
+- Responsive testing.
+- Payment webhook testing.
+- Role and permission testing.
+- Privacy testing.
+- Registration flow testing.
+- Badge image testing.
+- QR scanner testing.
+
+## Mandatory acceptance tests
+
+Before marking the application complete, verify:
+
+1. A new delegate can register through the website.
+2. The correct category fee is retrieved from admin settings.
+3. A payment link is successfully generated in test mode.
+4. A valid paid webhook confirms the registration.
+5. An invalid webhook cannot confirm the registration.
+6. A duplicate webhook does not create duplicate registrations or badges.
+7. A failed or pending payment does not produce a confirmed ticket.
+8. A confirmed delegate receives a QR code.
+9. Both badge formats generate correctly.
+10. The badge editor saves and updates templates.
+11. A publicly opted-in delegate appears on the registration wall.
+12. A delegate who opts out is excluded from individual public listings.
+13. The opted-out delegate still contributes to anonymous location counts.
+14. City and state registration statistics are correct.
+15. The QR scanner records daily attendance.
+16. An Event Staff account cannot access Super Admin functionality.
+17. Private contact information cannot be extracted through public endpoints.
+18. The website works on mobile.
+
+Test payment behaviour with sandbox credentials before enabling live payments.
+
+Do not claim that the project is production-ready unless the payment gateway, webhook, database access controls and key workflows have actually been tested.
+
+---
+
+# 18. FINAL PRODUCT OBJECTIVE
+
+The finished product should feel like the digital home of a major national business conclave.
+
+The public website should encourage participation and create excitement around BIZCON.
+
+The interactive India map should communicate the scale of participation across the country.
+
+The live registration wall should make the event feel active and community-driven.
+
+The personalised #IRegistered badge should encourage delegates to promote their participation on LinkedIn, WhatsApp and Instagram.
+
+The admin dashboard should allow the MIG team to operate the entire event registration and delegate-management process without needing a developer for routine activities.
+
+Prioritise functionality, excellent design, data integrity, security and ease of administration.
+
+Build the complete working application, not a visual prototype.

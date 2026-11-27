@@ -1,0 +1,38 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Barlow Condensed", sans-serif;
+  --font-sans: "Plus Jakarta Sans", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #120736;
+    color: #ffffff;
+  }
+}
+
+.bizcon-scanlines {
+  background-color: #180945;
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(123, 97, 255, 0.09) 0px,
+      rgba(123, 97, 255, 0.09) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    radial-gradient(circle at 18% 22%, rgba(56, 22, 138, 0.75) 0%, rgba(16, 6, 48, 0.96) 72%);
+}
+
+.bizcon-card-surface {
+  background: linear-gradient(145deg, rgba(35, 15, 92, 0.88) 0%, rgba(18, 7, 54, 0.95) 100%);
+  border: 1px solid rgba(0, 174, 239, 0.22);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

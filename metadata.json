@@ -1,0 +1,6 @@
+{
+  "name": "MIG BIZCON 2027 — Future Forward",
+  "description": "Official interactive event registration, 3D India participation map, #IRegistered badge generator, QR ticket check-in, and administrative platform for MIG BIZCON 2027 by Mahesh Industrial Group (MIG).",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,229 @@
+export type AdminRole = 'SUPER_ADMIN' | 'REGISTRATION_ADMIN' | 'EVENT_STAFF';
+
+export type RegistrationStatus = 'PENDING_PAYMENT' | 'CONFIRMED' | 'CANCELLED';
+export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'CANCELLED' | 'REFUNDED';
+
+export interface WhyAttendItem {
+  id: string;
+  number: string;
+  title: string;
+  description: string;
+  metric: string;
+}
+
+export interface HighlightItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  day: string;
+}
+
+export interface TargetAudienceItem {
+  id: string;
+  title: string;
+  description: string;
+}
+
+export interface FaqItem {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export interface ContactInfo {
+  email: string;
+  phone: string;
+  officeAddress: string;
+  website: string;
+  helplineHours: string;
+}
+
+export interface WallSettings {
+  enabled: boolean;
+  showCategory: boolean;
+  showDesignation: boolean;
+  showCompany: boolean;
+  maxCards: number;
+}
+
+export interface EventSettings {
+  id: number;
+  event_title: string;
+  tagline: string;
+  organiser_name: string;
+  start_date: string;
+  end_date: string;
+  dates_display: string;
+  venue_name: string;
+  venue_city: string;
+  venue_address: string;
+  venue_map_url: string;
+  currency: string;
+  hero_heading: string;
+  hero_subheading: string;
+  early_bird_banner: string;
+  about_title: string;
+  about_content: string;
+  about_ecosystem: string;
+  why_attend: WhyAttendItem[];
+  highlights: HighlightItem[];
+  target_audience: TargetAudienceItem[];
+  faqs: FaqItem[];
+  contact: ContactInfo;
+  terms_content: string;
+  privacy_content: string;
+  mig_logo_url: string;
+  bizcon_logo_url: string;
+  registration_open: boolean;
+  registration_closed_message: string;
+  max_capacity: number;
+  map_city_min_threshold: number;
+  wall_settings: WallSettings;
+}
+
+export interface RegistrationCategory {
+  id: string;
+  name: string;
+  description: string;
+  fee_inr: number;
+  early_bird_fee_inr: number | null;
+  early_bird_until: string | null;
+  discount_percent: number;
+  discount_label: string;
+  capacity: number | null;
+  active: boolean;
+  sort_order: number;
+  effective_fee_inr?: number;
+  confirmed_count?: number;
+}
+
+export interface PublicRegistrationCard {
+  id: string;
+  registration_number: string;
+  full_name: string;
+  company: string;
+  designation: string;
+  industry: string;
+  city: string;
+  state: string;
+  category_name: string;
+  profile_image: string | null;
+  confirmed_at: string;
+}
+
+export interface CityMapStat {
+  city: string;
+  state: string;
+  lat: number;
+  lng: number;
+  count: number;
+  aggregatedIntoState: boolean;
+  publicDelegates: PublicRegistrationCard[];
+}
+
+export interface StateMapStat {
+  state: string;
+  code: string;
+  totalCount: number;
+  aggregatedMinorCitiesCount: number;
+  categories: Record<string, number>;
+  industries: Record<string, number>;
+  cities: CityMapStat[];
+}
+
+export interface PublicMapPayload {
+  totalConfirmed: number;
+  statesRepresented: number;
+  citiesRepresented: number;
+  minAggregationThreshold: number;
+  categoryBreakdown: Record<string, number>;
+  industryBreakdown: Record<string, number>;
+  states: StateMapStat[];
+  cities: CityMapStat[];
+}
+
+export interface BadgeLayerElement {
+  id: string;
+  type: 'text' | 'image' | 'photo' | 'logo_mig' | 'logo_bizcon' | 'qr' | 'chevron_motif' | 'shape';
+  label: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  zIndex: number;
+  locked: boolean;
+  visible: boolean;
+  textTemplate?: string;
+  fontFamily?: string;
+  fontSize?: number;
+  fontWeight?: string;
+  color?: string;
+  backgroundColor?: string;
+  borderColor?: string;
+  textAlign?: 'left' | 'center' | 'right';
+  borderRadius?: number;
+  opacity?: number;
+}
+
+export interface BadgeCanvasConfig {
+  width: number;
+  height: number;
+  backgroundColor: string;
+  backgroundGradientEnd: string;
+  showScanlines: boolean;
+  backgroundImageUrl: string;
+  elements: BadgeLayerElement[];
+}
+
+export interface BadgeTemplate {
+  id: string;
+  name: string;
+  version: number;
+  is_active: boolean;
+  show_designation: boolean;
+  show_city: boolean;
+  mig_logo_url: string;
+  bizcon_logo_url: string;
+  square_config: BadgeCanvasConfig;
+  portrait_config: BadgeCanvasConfig;
+  updated_at: string;
+}
+
+export interface AttendeeTicketPayload {
+  id: string;
+  registration_number: string | null;
+  opaque_qr_token: string;
+  full_name: string;
+  company: string;
+  designation: string;
+  industry: string;
+  city: string;
+  state: string;
+  category_id: string;
+  category_name: string;
+  locked_fee_inr: number;
+  profile_image_data: string;
+  consent_public_profile: boolean;
+  consent_public_photo: boolean;
+  registration_status: RegistrationStatus;
+  payment_status: PaymentStatus;
+  is_test_payment: boolean;
+  created_at: string;
+  confirmed_at: string | null;
+  payment_link_url: string | null;
+  payment_reference_id: string | null;
+  qr_code_data_url: string | null;
+  badge_template: BadgeTemplate;
+  generated_badge?: {
+    square_image_data: string;
+    portrait_image_data: string;
+    template_version: number;
+    generated_at: string;
+  } | null;
+  attendance: {
+    event_date: string;
+    check_in_time: string;
+    status: string;
+  }[];
+}

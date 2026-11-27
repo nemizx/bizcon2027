@@ -1,0 +1,3276 @@
+import express from 'express';
+import type { Request, Response, NextFunction } from 'express';
+import Database from 'better-sqlite3';
+import crypto from 'crypto';
+import path from 'path';
+import fs from 'fs';
+import os from 'os';
+import QRCode from 'qrcode';
+import dotenv from 'dotenv';
+import { INITIAL_BADGE_TEMPLATE } from './src/data/defaultBadgeTemplate.ts';
+import { findCityCoordinates, INDIA_STATES_GEOMETRY } from './src/data/indiaGeoData.ts';
+
+dotenv.config();
+
+const PORT = Number(process.env.PORT) || 3000;
+
+function resolveWritableDbPath(): string {
+  const cwdPath = path.resolve(process.cwd(), 'bizcon2027.db');
+  try {
+    fs.accessSync(process.cwd(), fs.constants.W_OK);
+    return cwdPath;
+  } catch {
+    return path.resolve(os.tmpdir(), 'bizcon2027.db');
+  }
+}
+
+const DB_PATH = resolveWritableDbPath();
+const db = new Database(DB_PATH);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+// ============================================================================
+// 1. DATABASE SCHEMA INITIALIZATION
+// ============================================================================
+db.exec(`
+  CREATE TABLE IF NOT EXISTS EventSettings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    event_title TEXT NOT NULL,
+    tagline TEXT NOT NULL,
+    organiser_name TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    end_date TEXT NOT NULL,
+    dates_display TEXT NOT NULL,
+    venue_name TEXT NOT NULL,
+    venue_city TEXT NOT NULL,
+    venue_address TEXT NOT NULL,
+    venue_map_url TEXT NOT NULL,
+    currency TEXT NOT NULL,
+    hero_heading TEXT NOT NULL,
+    hero_subheading TEXT NOT NULL,
+    early_bird_banner TEXT NOT NULL,
+    about_title TEXT NOT NULL,
+    about_content TEXT NOT NULL,
+    about_ecosystem TEXT NOT NULL,
+    why_attend_json TEXT NOT NULL,
+    highlights_json TEXT NOT NULL,
+    target_audience_json TEXT NOT NULL,
+    faqs_json TEXT NOT NULL,
+    contact_json TEXT NOT NULL,
+    terms_content TEXT NOT NULL,
+    privacy_content TEXT NOT NULL,
+    mig_logo_url TEXT NOT NULL,
+    bizcon_logo_url TEXT NOT NULL,
+    registration_open INTEGER NOT NULL DEFAULT 1,
+    registration_closed_message TEXT NOT NULL,
+    max_capacity INTEGER NOT NULL DEFAULT 2500,
+    map_city_min_threshold INTEGER NOT NULL DEFAULT 3,
+    wall_settings_json TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS RegistrationCategories (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    fee_inr INTEGER NOT NULL,
+    early_bird_fee_inr INTEGER,
+    early_bird_until TEXT,
+    discount_percent INTEGER NOT NULL DEFAULT 0,
+    discount_label TEXT NOT NULL DEFAULT '',
+    capacity INTEGER,
+    active INTEGER NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE IF NOT EXISTS Registrations (
+    id TEXT PRIMARY KEY,
+    registration_number TEXT UNIQUE,
+    opaque_qr_token TEXT UNIQUE NOT NULL,
+    full_name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    company TEXT NOT NULL,
+    designation TEXT NOT NULL,
+    industry TEXT NOT NULL,
+    city TEXT NOT NULL,
+    state TEXT NOT NULL,
+    category_id TEXT NOT NULL,
+    category_name_snapshot TEXT NOT NULL,
+    locked_fee_inr INTEGER NOT NULL,
+    profile_image_data TEXT NOT NULL,
+    consent_processing INTEGER NOT NULL DEFAULT 1,
+    consent_terms INTEGER NOT NULL DEFAULT 1,
+    consent_public_profile INTEGER NOT NULL DEFAULT 0,
+    consent_public_photo INTEGER NOT NULL DEFAULT 0,
+    registration_status TEXT NOT NULL DEFAULT 'PENDING_PAYMENT',
+    payment_status TEXT NOT NULL DEFAULT 'PENDING',
+    is_test_payment INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    confirmed_at TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS PaymentTransactions (
+    id TEXT PRIMARY KEY,
+    registration_id TEXT NOT NULL,
+    gateway TEXT NOT NULL DEFAULT 'RAZORPAY',
+    mode TEXT NOT NULL DEFAULT 'TEST',
+    payment_link_id TEXT,
+    reference_id TEXT UNIQUE NOT NULL,
+    transaction_id TEXT,
+    amount_paise INTEGER NOT NULL,
+    amount_inr INTEGER NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'INR',
+    payment_link_url TEXT,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    gateway_response_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (registration_id) REFERENCES Registrations(id)
+  );
+
+  CREATE TABLE IF NOT EXISTS WebhookEvents (
+    id TEXT PRIMARY KEY,
+    gateway_event_id TEXT UNIQUE NOT NULL,
+    event_type TEXT NOT NULL,
+    signature_valid INTEGER NOT NULL,
+    processing_status TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    processing_result TEXT NOT NULL,
+    payload_summary_json TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS BadgeTemplates (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    is_active INTEGER NOT NULL DEFAULT 0,
+    show_designation INTEGER NOT NULL DEFAULT 1,
+    show_city INTEGER NOT NULL DEFAULT 1,
+    mig_logo_url TEXT NOT NULL DEFAULT '',
+    bizcon_logo_url TEXT NOT NULL DEFAULT '',
+    square_config_json TEXT NOT NULL,
+    portrait_config_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS GeneratedBadges (
+    id TEXT PRIMARY KEY,
+    registration_id TEXT UNIQUE NOT NULL,
+    template_version INTEGER NOT NULL,
+    square_image_data TEXT NOT NULL,
+    portrait_image_data TEXT NOT NULL,
+    generated_at TEXT NOT NULL,
+    FOREIGN KEY (registration_id) REFERENCES Registrations(id)
+  );
+
+  CREATE TABLE IF NOT EXISTS AttendanceRecords (
+    id TEXT PRIMARY KEY,
+    registration_id TEXT NOT NULL,
+    event_date TEXT NOT NULL,
+    check_in_time TEXT NOT NULL,
+    staff_user_id TEXT NOT NULL,
+    staff_name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'CHECKED_IN',
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE(registration_id, event_date),
+    FOREIGN KEY (registration_id) REFERENCES Registrations(id)
+  );
+
+  CREATE TABLE IF NOT EXISTS AdminUsers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('SUPER_ADMIN', 'REGISTRATION_ADMIN', 'EVENT_STAFF')),
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS AuditLogs (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    user_email TEXT NOT NULL,
+    user_role TEXT NOT NULL,
+    action TEXT NOT NULL,
+    entity_modified TEXT NOT NULL,
+    timestamp TEXT NOT NULL,
+    details_json TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS EmailNotifications (
+    id TEXT PRIMARY KEY,
+    registration_id TEXT NOT NULL,
+    recipient_email TEXT NOT NULL,
+    template_type TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    body_html TEXT NOT NULL,
+    delivery_status TEXT NOT NULL DEFAULT 'SENT',
+    sent_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS GatewayConfig (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    provider TEXT NOT NULL DEFAULT 'RAZORPAY',
+    mode TEXT NOT NULL DEFAULT 'TEST',
+    key_id TEXT NOT NULL DEFAULT '',
+    key_secret TEXT NOT NULL DEFAULT '',
+    webhook_secret TEXT NOT NULL DEFAULT '',
+    connection_status TEXT NOT NULL DEFAULT 'TEST_SIMULATOR_READY',
+    last_webhook_at TEXT,
+    last_test_at TEXT,
+    updated_at TEXT NOT NULL
+  );
+`);
+
+// ============================================================================
+// 2. SEED INITIAL SETTINGS, CATEGORIES & BADGE TEMPLATE (ZERO FAKE REGISTRATIONS)
+// ============================================================================
+const existingSettings = db.prepare('SELECT id FROM EventSettings WHERE id = 1').get();
+if (!existingSettings) {
+  const whyAttend = [
+    {
+      id: 'wa_1',
+      number: '01',
+      title: 'National Business Networking & Deal Flow',
+      description: 'Connect directly with industrialists, founders, MSME leaders, and enterprise decision-makers from across India in structured B2B conclaves.',
+      metric: '3 Days of Curated B2B Matchmaking',
+    },
+    {
+      id: 'wa_2',
+      number: '02',
+      title: 'Future-Ready Industrial & AI Masterclasses',
+      description: 'Gain practical blueprints on manufacturing automation, next-generation family business scaling, capital markets, and digital supply chains.',
+      metric: '6 Core Conclave Tracks',
+    },
+    {
+      id: 'wa_3',
+      number: '03',
+      title: 'Next-Gen & Women Entrepreneur Spotlight',
+      description: 'Dedicated platforms empowering emerging student innovators and women-led enterprises to showcase capabilities at a national scale.',
+      metric: 'Pan-India Delegate Representation',
+    },
+  ];
+
+  const highlights = [
+    { id: 'hl_1', title: 'WORKSHOP', subtitle: 'Hands-on operational scaling and digital transformation labs for growing enterprises.', day: '6 January 2027' },
+    { id: 'hl_2', title: 'KEYNOTES', subtitle: 'Plenary addresses on Indian manufacturing leadership, policy, and global competitiveness.', day: '6–8 January 2027' },
+    { id: 'hl_3', title: 'MASTERCLASS', subtitle: 'Deep-dive sector sessions on finance, operational automation, and generational transition.', day: '7 January 2027' },
+    { id: 'hl_4', title: 'BUSINESS SHOWCASE', subtitle: 'Flagship industrial exhibition highlighting products, capabilities, and B2B partnerships.', day: '6–8 January 2027' },
+    { id: 'hl_5', title: 'NETWORKING DINNER', subtitle: 'High-trust evening gala designed for meaningful peer alliances and community bonding.', day: '7 January 2027' },
+    { id: 'hl_6', title: 'MIG AWARDS', subtitle: 'Recognizing excellence in industrial innovation, women entrepreneurship, and youth leadership.', day: '8 January 2027' },
+  ];
+
+  const targetAudience = [
+    { id: 'ta_1', title: 'Business Owners & MSME Founders', description: 'Scaling commercial operations, distribution networks, and inter-state partnerships.' },
+    { id: 'ta_2', title: 'Industrialists & Manufacturers', description: 'Modernizing plant operations, supply chains, OEM alliances, and export readiness.' },
+    { id: 'ta_3', title: 'Entrepreneurs & Startup Builders', description: 'Validating B2B markets, raising growth capital, and connecting with established industry mentors.' },
+    { id: 'ta_4', title: 'Women Entrepreneurs', description: 'Leading high-growth enterprises across manufacturing, retail, services, and technology.' },
+    { id: 'ta_5', title: 'Students & Next-Gen Leaders', description: 'Second-generation business successors and university innovators entering the entrepreneurial ecosystem.' },
+    { id: 'ta_6', title: 'National Business Community', description: 'Chambers, trade delegates, and regional business chapters from across India.' },
+  ];
+
+  const faqs = [
+    {
+      id: 'faq_1',
+      question: 'When and where is MIG BIZCON 2027 taking place?',
+      answer: 'MIG BIZCON 2027 will be held on 6, 7, and 8 January 2027 at FLAME University, Lavale, Pune, Maharashtra, India.',
+    },
+    {
+      id: 'faq_2',
+      question: 'How is my registration confirmed and when do I receive my QR Ticket & #IRegistered Badge?',
+      answer: 'Your registration is confirmed immediately after your payment is verified via our payment gateway webhook. Once confirmed, your unique Registration ID, QR Check-In Pass, and downloadable 1080×1080 & 1080×1920 #IRegistered badges are generated automatically.',
+    },
+    {
+      id: 'faq_3',
+      question: 'Do I need to upload membership cards or student ID documents during registration?',
+      answer: 'No document uploads are required during registration. Simply self-select your applicable registration category and upload your profile photograph for your personalised event badge.',
+    },
+    {
+      id: 'faq_4',
+      question: 'Can I register without showing my profile on the public India Map or Live Registration Wall?',
+      answer: 'Yes. Public profile visibility and public photograph display are completely optional. Even if you decline public display, you can complete registration normally and adjust your privacy preferences at any time from the My Ticket portal.',
+    },
+  ];
+
+  const contact = {
+    email: 'bizcon2027@migindia.org',
+    phone: '+91 20 2445 2027',
+    officeAddress: 'Mahesh Industrial Group (MIG) Secretariat, Pune, Maharashtra, India',
+    website: 'https://migindia.org',
+    helplineHours: 'Mon – Sat, 10:00 AM to 7:00 PM IST',
+  };
+
+  const wallSettings = {
+    enabled: true,
+    showCategory: true,
+    showDesignation: true,
+    showCompany: true,
+    maxCards: 60,
+  };
+
+  db.prepare(`
+    INSERT INTO EventSettings (
+      id, event_title, tagline, organiser_name, start_date, end_date, dates_display,
+      venue_name, venue_city, venue_address, venue_map_url, currency,
+      hero_heading, hero_subheading, early_bird_banner,
+      about_title, about_content, about_ecosystem,
+      why_attend_json, highlights_json, target_audience_json, faqs_json, contact_json,
+      terms_content, privacy_content, mig_logo_url, bizcon_logo_url,
+      registration_open, registration_closed_message, max_capacity, map_city_min_threshold, wall_settings_json
+    ) VALUES (
+      1, @event_title, @tagline, @organiser_name, @start_date, @end_date, @dates_display,
+      @venue_name, @venue_city, @venue_address, @venue_map_url, @currency,
+      @hero_heading, @hero_subheading, @early_bird_banner,
+      @about_title, @about_content, @about_ecosystem,
+      @why_attend_json, @highlights_json, @target_audience_json, @faqs_json, @contact_json,
+      @terms_content, @privacy_content, @mig_logo_url, @bizcon_logo_url,
+      1, @registration_closed_message, 2500, 3, @wall_settings_json
+    )
+  `).run({
+    event_title: 'MIG BIZCON 2027',
+    tagline: 'FUTURE FORWARD >>',
+    organiser_name: 'Mahesh Industrial Group (MIG)',
+    start_date: '2027-01-06',
+    end_date: '2027-01-08',
+    dates_display: '06–08 JAN 2027',
+    venue_name: 'FLAME University, Pune',
+    venue_city: 'Pune, Maharashtra',
+    venue_address: 'FLAME University Campus, Gat No. 1270, Lavale, Off. Pune Bangalore Highway, Pune, Maharashtra 412115, India',
+    venue_map_url: 'https://maps.google.com/?q=FLAME+University+Lavale+Pune',
+    currency: 'INR',
+    hero_heading: 'FUTURE FORWARD',
+    hero_subheading: 'The flagship national business conclave and industrial exhibition by Mahesh Industrial Group — uniting business owners, industrialists, women entrepreneurs, and next-generation leaders.',
+    early_bird_banner: 'EARLY BIRD REGISTRATIONS OPEN FOR 6–8 JAN 2027',
+    about_title: 'A National Gathering Built for Business Excellence & Community Growth',
+    about_content: 'MIG BIZCON 2027 is the flagship three-day business conclave and exhibition organised by Mahesh Industrial Group (MIG) at FLAME University, Pune. Designed as a high-impact collaborative forum rather than a conventional corporate seminar, BIZCON brings together established industrialists, growth-stage entrepreneurs, women business leaders, and emerging student innovators from across India.',
+    about_ecosystem: 'Mahesh Industrial Group (MIG) is a premier entrepreneurial community dedicated to fostering industrial collaboration, knowledge exchange, and cross-generational mentorship. All speakers, exhibitors, and detailed session schedules are curated and published directly through our administrative team.',
+    why_attend_json: JSON.stringify(whyAttend),
+    highlights_json: JSON.stringify(highlights),
+    target_audience_json: JSON.stringify(targetAudience),
+    faqs_json: JSON.stringify(faqs),
+    contact_json: JSON.stringify(contact),
+    terms_content: '1. Registration for MIG BIZCON 2027 is confirmed only upon verified payment confirmation via our official payment gateway.\n2. Registration fees locked at the time of registration remain valid for that delegate regardless of subsequent price revisions.\n3. Check-in at FLAME University, Pune requires presenting your unique opaque QR Registration Pass across 6, 7, and 8 January 2027.\n4. Organiser reserves the right to verify delegate identity at the venue gate.',
+    privacy_content: '1. Your mobile number, email address, and payment transaction references are strictly confidential and are never exposed on public map views, registration walls, or public API endpoints.\n2. Only delegates who explicitly opt in to Public Profile Visibility appear by name and company on the Live Registration Wall and City Map listings.\n3. Your uploaded photograph is displayed on the public wall only if you grant separate photograph display consent.\n4. Delegates who opt out of public visibility still contribute anonymously to city, state, and national participation counts, and may update their privacy preferences at any time.',
+    mig_logo_url: '',
+    bizcon_logo_url: '',
+    registration_closed_message: 'Online registrations for MIG BIZCON 2027 are currently paused by the organizing committee. Please contact bizcon2027@migindia.org for assistance.',
+    wall_settings_json: JSON.stringify(wallSettings),
+  });
+}
+
+const catCount = (db.prepare('SELECT COUNT(*) as c FROM RegistrationCategories').get() as { c: number }).c;
+if (catCount === 0) {
+  const insertCat = db.prepare(`
+    INSERT INTO RegistrationCategories (
+      id, name, description, fee_inr, early_bird_fee_inr, early_bird_until,
+      discount_percent, discount_label, capacity, active, sort_order
+    ) VALUES (
+      @id, @name, @description, @fee_inr, @early_bird_fee_inr, @early_bird_until,
+      @discount_percent, @discount_label, @capacity, @active, @sort_order
+    )
+  `);
+
+  const defaultCategories = [
+    {
+      id: 'cat_member',
+      name: 'Member',
+      description: 'For registered Mahesh Industrial Group (MIG) members attending all 3 days of BIZCON 2027 including keynotes, masterclasses, exhibition, and networking dinner.',
+      fee_inr: 4500,
+      early_bird_fee_inr: 3500,
+      early_bird_until: '2026-12-15',
+      discount_percent: 0,
+      discount_label: 'MIG Member Conclave Pass',
+      capacity: 800,
+      active: 1,
+      sort_order: 1,
+    },
+    {
+      id: 'cat_national_member',
+      name: 'National Member',
+      description: 'For national business owners, industrialists, and trade delegates participating from chapters and business communities across India.',
+      fee_inr: 6000,
+      early_bird_fee_inr: 5000,
+      early_bird_until: '2026-12-15',
+      discount_percent: 0,
+      discount_label: 'National Delegate All-Access',
+      capacity: 900,
+      active: 1,
+      sort_order: 2,
+    },
+    {
+      id: 'cat_women_entrepreneur',
+      name: 'Women Entrepreneur',
+      description: 'Dedicated category for women founders, business owners, and enterprise leaders participating in the conclave, showcase, and B2B networking forums.',
+      fee_inr: 3500,
+      early_bird_fee_inr: 2800,
+      early_bird_until: '2026-12-15',
+      discount_percent: 0,
+      discount_label: 'Women Leadership Initiative',
+      capacity: 450,
+      active: 1,
+      sort_order: 3,
+    },
+    {
+      id: 'cat_student',
+      name: 'Student',
+      description: 'For university students, emerging campus innovators, and next-generation entrepreneurs attending learning tracks, keynotes, and exhibition showcases.',
+      fee_inr: 2000,
+      early_bird_fee_inr: 1500,
+      early_bird_until: '2026-12-15',
+      discount_percent: 0,
+      discount_label: 'Next-Gen Student Pass',
+      capacity: 350,
+      active: 1,
+      sort_order: 4,
+    },
+  ];
+
+  for (const cat of defaultCategories) {
+    insertCat.run(cat);
+  }
+}
+
+const tplCount = (db.prepare('SELECT COUNT(*) as c FROM BadgeTemplates').get() as { c: number }).c;
+if (tplCount === 0) {
+  db.prepare(`
+    INSERT INTO BadgeTemplates (
+      id, name, version, is_active, show_designation, show_city,
+      mig_logo_url, bizcon_logo_url, square_config_json, portrait_config_json, updated_at
+    ) VALUES (
+      @id, @name, @version, 1, 1, 1, '', '', @square_config_json, @portrait_config_json, @updated_at
+    )
+  `).run({
+    id: INITIAL_BADGE_TEMPLATE.id,
+    name: INITIAL_BADGE_TEMPLATE.name,
+    version: INITIAL_BADGE_TEMPLATE.version,
+    square_config_json: JSON.stringify(INITIAL_BADGE_TEMPLATE.square_config),
+    portrait_config_json: JSON.stringify(INITIAL_BADGE_TEMPLATE.portrait_config),
+    updated_at: new Date().toISOString(),
+  });
+}
+
+const gwConfig = db.prepare('SELECT id FROM GatewayConfig WHERE id = 1').get();
+if (!gwConfig) {
+  // Generate a server-side default webhook secret for sandbox webhook verification if not in process.env
+  const generatedTestWebhookSecret = crypto.randomBytes(24).toString('hex');
+  db.prepare(`
+    INSERT INTO GatewayConfig (
+      id, provider, mode, key_id, key_secret, webhook_secret, connection_status, updated_at
+    ) VALUES (
+      1, 'RAZORPAY', 'TEST', @key_id, @key_secret, @webhook_secret, 'TEST_SIMULATOR_READY', @updated_at
+    )
+  `).run({
+    key_id: process.env.RAZORPAY_KEY_ID || '',
+    key_secret: process.env.RAZORPAY_KEY_SECRET || '',
+    webhook_secret: process.env.RAZORPAY_WEBHOOK_SECRET || generatedTestWebhookSecret,
+    updated_at: new Date().toISOString(),
+  });
+}
+
+// ============================================================================
+// 3. HELPER FUNCTIONS: PASSWORD HASHING, SESSIONS, FEES, EMAILS & AUDIT LOGS
+// ============================================================================
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, key] = parts;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const keyBuf = Buffer.from(key, 'hex');
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+interface AdminSession {
+  token: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: 'SUPER_ADMIN' | 'REGISTRATION_ADMIN' | 'EVENT_STAFF';
+  expiresAt: number;
+}
+
+const activeSessions = new Map<string, AdminSession>();
+
+function recordAuditLog(
+  user: { userId: string; email: string; role: string },
+  action: string,
+  entityModified: string,
+  details: Record<string, unknown>
+) {
+  db.prepare(`
+    INSERT INTO AuditLogs (id, user_id, user_email, user_role, action, entity_modified, timestamp, details_json)
+    VALUES (@id, @user_id, @user_email, @user_role, @action, @entity_modified, @timestamp, @details_json)
+  `).run({
+    id: `aud_${crypto.randomUUID()}`,
+    user_id: user.userId,
+    user_email: user.email,
+    user_role: user.role,
+    action,
+    entity_modified: entityModified,
+    timestamp: new Date().toISOString(),
+    details_json: JSON.stringify(details),
+  });
+}
+
+function computeEffectiveCategoryFee(cat: {
+  fee_inr: number;
+  early_bird_fee_inr: number | null;
+  early_bird_until: string | null;
+  discount_percent: number;
+}): number {
+  let base = cat.fee_inr;
+  if (cat.early_bird_fee_inr && cat.early_bird_fee_inr > 0 && cat.early_bird_until) {
+    const today = new Date().toISOString().slice(0, 10);
+    if (today <= cat.early_bird_until) {
+      base = cat.early_bird_fee_inr;
+    }
+  }
+  if (cat.discount_percent && cat.discount_percent > 0 && cat.discount_percent < 100) {
+    base = Math.round(base * (1 - cat.discount_percent / 100));
+  }
+  return Math.max(0, base);
+}
+
+function getParsedEventSettings() {
+  const row = db.prepare('SELECT * FROM EventSettings WHERE id = 1').get() as Record<string, any>;
+  return {
+    id: row.id,
+    event_title: row.event_title,
+    tagline: row.tagline,
+    organiser_name: row.organiser_name,
+    start_date: row.start_date,
+    end_date: row.end_date,
+    dates_display: row.dates_display,
+    venue_name: row.venue_name,
+    venue_city: row.venue_city,
+    venue_address: row.venue_address,
+    venue_map_url: row.venue_map_url,
+    currency: row.currency,
+    hero_heading: row.hero_heading,
+    hero_subheading: row.hero_subheading,
+    early_bird_banner: row.early_bird_banner,
+    about_title: row.about_title,
+    about_content: row.about_content,
+    about_ecosystem: row.about_ecosystem,
+    why_attend: JSON.parse(row.why_attend_json || '[]'),
+    highlights: JSON.parse(row.highlights_json || '[]'),
+    target_audience: JSON.parse(row.target_audience_json || '[]'),
+    faqs: JSON.parse(row.faqs_json || '[]'),
+    contact: JSON.parse(row.contact_json || '{}'),
+    terms_content: row.terms_content,
+    privacy_content: row.privacy_content,
+    mig_logo_url: row.mig_logo_url,
+    bizcon_logo_url: row.bizcon_logo_url,
+    registration_open: Boolean(row.registration_open),
+    registration_closed_message: row.registration_closed_message,
+    max_capacity: row.max_capacity,
+    map_city_min_threshold: row.map_city_min_threshold,
+    wall_settings: JSON.parse(row.wall_settings_json || '{}'),
+  };
+}
+
+function getActiveBadgeTemplate() {
+  let row = db.prepare('SELECT * FROM BadgeTemplates WHERE is_active = 1 ORDER BY updated_at DESC LIMIT 1').get() as Record<string, any> | undefined;
+  if (!row) {
+    row = db.prepare('SELECT * FROM BadgeTemplates LIMIT 1').get() as Record<string, any>;
+  }
+  const settings = getParsedEventSettings();
+  return {
+    id: row.id,
+    name: row.name,
+    version: row.version,
+    is_active: Boolean(row.is_active),
+    show_designation: Boolean(row.show_designation),
+    show_city: Boolean(row.show_city),
+    mig_logo_url: row.mig_logo_url || settings.mig_logo_url || '',
+    bizcon_logo_url: row.bizcon_logo_url || settings.bizcon_logo_url || '',
+    square_config: JSON.parse(row.square_config_json),
+    portrait_config: JSON.parse(row.portrait_config_json),
+    updated_at: row.updated_at,
+  };
+}
+
+function getGatewayCredentials() {
+  const row = db.prepare('SELECT * FROM GatewayConfig WHERE id = 1').get() as Record<string, any>;
+  return {
+    provider: row.provider,
+    mode: (row.mode || 'TEST') as 'TEST' | 'LIVE',
+    keyId: process.env.RAZORPAY_KEY_ID || row.key_id || '',
+    keySecret: process.env.RAZORPAY_KEY_SECRET || row.key_secret || '',
+    webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || row.webhook_secret || '',
+    connectionStatus: row.connection_status,
+    lastWebhookAt: row.last_webhook_at,
+    lastTestAt: row.last_test_at,
+  };
+}
+
+function sendTransactionalEmail(params: {
+  registrationId: string;
+  recipientEmail: string;
+  templateType:
+    | 'REGISTRATION_RECEIVED'
+    | 'PAYMENT_PENDING'
+    | 'PAYMENT_CONFIRMATION'
+    | 'REGISTRATION_CONFIRMATION'
+    | 'QR_TICKET'
+    | 'BADGE_READY'
+    | 'PAYMENT_FAILURE_RETRY'
+    | 'EVENT_REMINDER';
+  subject: string;
+  heading: string;
+  bodyLines: string[];
+  ctaLabel?: string;
+  ctaUrl?: string;
+}) {
+  const settings = getParsedEventSettings();
+  const html = `
+    <div style="font-family: 'Plus Jakarta Sans', Arial, sans-serif; max-width: 620px; margin: 0 auto; background: #14073A; color: #FFFFFF; border: 1px solid #00AEEF; border-radius: 8px; overflow: hidden;">
+      <div style="background: #1E0B54; padding: 24px 28px; border-bottom: 2px solid #00AEEF;">
+        <div style="font-size: 12px; font-weight: 800; letter-spacing: 2px; color: #00AEEF;">${settings.organiser_name.toUpperCase()}</div>
+        <div style="font-size: 28px; font-weight: 800; letter-spacing: -0.5px; margin-top: 4px;">${settings.event_title} <span style="color: #00AEEF;">| ${settings.tagline}</span></div>
+        <div style="font-size: 13px; color: #CBD5E1; margin-top: 4px;">${settings.dates_display} · ${settings.venue_name}</div>
+      </div>
+      <div style="padding: 28px;">
+        <h2 style="margin: 0 0 16px 0; font-size: 20px; color: #00AEEF;">${params.heading}</h2>
+        ${params.bodyLines.map((line) => `<p style="margin: 0 0 12px 0; font-size: 14px; line-height: 1.6; color: #E2E8F0;">${line}</p>`).join('')}
+        ${
+          params.ctaLabel && params.ctaUrl
+            ? `<div style="margin-top: 24px;">
+                <a href="${params.ctaUrl}" style="display: inline-block; background: #00AEEF; color: #0B0426; font-weight: 800; text-decoration: none; padding: 12px 22px; border-radius: 4px; font-size: 14px;">${params.ctaLabel} &gt;&gt;</a>
+              </div>`
+            : ''
+        }
+      </div>
+      <div style="background: #0B0324; padding: 16px 28px; font-size: 12px; color: #94A3B8; border-top: 1px solid rgba(255,255,255,0.1);">
+        Official communication from ${settings.event_title} Secretariat (${settings.contact.email}) · ${settings.venue_name}
+      </div>
+    </div>
+  `;
+
+  db.prepare(`
+    INSERT INTO EmailNotifications (id, registration_id, recipient_email, template_type, subject, body_html, delivery_status, sent_at)
+    VALUES (@id, @registration_id, @recipient_email, @template_type, @subject, @body_html, 'SENT', @sent_at)
+  `).run({
+    id: `eml_${crypto.randomUUID()}`,
+    registration_id: params.registrationId,
+    recipient_email: params.recipientEmail,
+    template_type: params.templateType,
+    subject: params.subject,
+    body_html: html,
+    sent_at: new Date().toISOString(),
+  });
+}
+
+// ============================================================================
+// 4. CORE WEBHOOK & PAYMENT CONFIRMATION ENGINE
+// ============================================================================
+async function processRazorpayWebhookEvent(
+  rawBody: string,
+  signatureHeader: string,
+  expectedSecret: string
+): Promise<{ status: number; ok: boolean; message: string; registrationNumber?: string }> {
+  let payload: any;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    return { status: 400, ok: false, message: 'Malformed JSON payload' };
+  }
+
+  const eventId = String(payload.id || payload.event_id || `evt_${crypto.randomUUID()}`);
+  const eventType = String(payload.event || 'unknown');
+  const now = new Date().toISOString();
+
+  // 1. Verify HMAC-SHA256 signature against original raw request body
+  let signatureValid = false;
+  if (expectedSecret && signatureHeader) {
+    const expectedHmac = crypto.createHmac('sha256', expectedSecret).update(rawBody).digest('hex');
+    const a = Buffer.from(expectedHmac, 'utf8');
+    const b = Buffer.from(signatureHeader, 'utf8');
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+      signatureValid = true;
+    }
+  }
+
+  if (!signatureValid) {
+    // Log rejected webhook attempt
+    const rejectEventId = `${eventId}_invalid_${Date.now()}`;
+    db.prepare(`
+      INSERT OR IGNORE INTO WebhookEvents (
+        id, gateway_event_id, event_type, signature_valid, processing_status, received_at, processing_result, payload_summary_json
+      ) VALUES (@id, @gateway_event_id, @event_type, 0, 'REJECTED_INVALID_SIGNATURE', @received_at, 'Invalid HMAC-SHA256 signature', @payload_summary_json)
+    `).run({
+      id: `wh_${crypto.randomUUID()}`,
+      gateway_event_id: rejectEventId,
+      event_type: eventType,
+      received_at: now,
+      payload_summary_json: JSON.stringify({ event: eventType }),
+    });
+    return { status: 400, ok: false, message: 'Webhook HMAC-SHA256 signature verification failed.' };
+  }
+
+  // 2. Idempotency check by unique gateway_event_id
+  const existingEvent = db.prepare('SELECT * FROM WebhookEvents WHERE gateway_event_id = ?').get(eventId) as Record<string, any> | undefined;
+  if (existingEvent) {
+    return {
+      status: 200,
+      ok: true,
+      message: `Idempotent duplicate webhook event (${eventId}) ignored safely.`,
+    };
+  }
+
+  // Extract payment link & payment entity
+  const plEntity = payload?.payload?.payment_link?.entity || {};
+  const payEntity = payload?.payload?.payment?.entity || {};
+  const referenceId = plEntity.reference_id || payEntity.notes?.reference_id || '';
+  const paymentLinkId = plEntity.id || '';
+  const transactionId = payEntity.id || plEntity.payment_id || `pay_${crypto.randomBytes(6).toString('hex')}`;
+  const paidAmountPaise = Number(plEntity.amount_paid ?? payEntity.amount ?? plEntity.amount ?? 0);
+
+  if (!referenceId) {
+    db.prepare(`
+      INSERT INTO WebhookEvents (
+        id, gateway_event_id, event_type, signature_valid, processing_status, received_at, processing_result, payload_summary_json
+      ) VALUES (@id, @gateway_event_id, @event_type, 1, 'IGNORED_NO_REFERENCE', @received_at, 'Missing payment_link reference_id', @payload_summary_json)
+    `).run({
+      id: `wh_${crypto.randomUUID()}`,
+      gateway_event_id: eventId,
+      event_type: eventType,
+      received_at: now,
+      payload_summary_json: JSON.stringify({ eventType }),
+    });
+    return { status: 400, ok: false, message: 'Missing payment link reference_id in webhook payload.' };
+  }
+
+  const txRow = db.prepare('SELECT * FROM PaymentTransactions WHERE reference_id = ?').get(referenceId) as Record<string, any> | undefined;
+  if (!txRow) {
+    db.prepare(`
+      INSERT INTO WebhookEvents (
+        id, gateway_event_id, event_type, signature_valid, processing_status, received_at, processing_result, payload_summary_json
+      ) VALUES (@id, @gateway_event_id, @event_type, 1, 'ERROR_UNKNOWN_REFERENCE', @received_at, @result, @payload_summary_json)
+    `).run({
+      id: `wh_${crypto.randomUUID()}`,
+      gateway_event_id: eventId,
+      event_type: eventType,
+      received_at: now,
+      result: `No PaymentTransaction found for reference_id ${referenceId}`,
+      payload_summary_json: JSON.stringify({ referenceId, eventType }),
+    });
+    return { status: 404, ok: false, message: `Unknown payment reference_id: ${referenceId}` };
+  }
+
+  const regRow = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(txRow.registration_id) as Record<string, any>;
+  const expectedPaise = Number(regRow.locked_fee_inr) * 100;
+
+  if (eventType === 'payment_link.paid') {
+    // 3. Verify payment amount matches locked registration fee
+    if (paidAmountPaise !== expectedPaise) {
+      db.prepare(`
+        INSERT INTO WebhookEvents (
+          id, gateway_event_id, event_type, signature_valid, processing_status, received_at, processing_result, payload_summary_json
+        ) VALUES (@id, @gateway_event_id, @event_type, 1, 'REJECTED_AMOUNT_MISMATCH', @received_at, @result, @payload_summary_json)
+      `).run({
+        id: `wh_${crypto.randomUUID()}`,
+        gateway_event_id: eventId,
+        event_type: eventType,
+        received_at: now,
+        result: `Amount mismatch: expected ${expectedPaise} paise, got ${paidAmountPaise} paise`,
+        payload_summary_json: JSON.stringify({ referenceId, expectedPaise, paidAmountPaise }),
+      });
+      return {
+        status: 400,
+        ok: false,
+        message: `Payment amount mismatch: expected ${expectedPaise} paise, received ${paidAmountPaise} paise.`,
+      };
+    }
+
+    // 4. Generate unique sequential Registration Number if not already assigned
+    let registrationNumber = regRow.registration_number;
+    if (!registrationNumber) {
+      const confirmedCount = (
+        db.prepare('SELECT COUNT(*) as c FROM Registrations WHERE registration_number IS NOT NULL').get() as {
+          c: number;
+        }
+      ).c;
+      registrationNumber = `MIG27-${1001 + confirmedCount}`;
+    }
+
+    // 5. Commit payment transaction, registration confirmation, and webhook event atomically
+    const confirmTx = db.transaction(() => {
+      db.prepare(`
+        UPDATE PaymentTransactions
+        SET status = 'PAID',
+            payment_link_id = COALESCE(NULLIF(@payment_link_id, ''), payment_link_id),
+            transaction_id = @transaction_id,
+            gateway_response_json = @gateway_response_json,
+            updated_at = @now
+        WHERE id = @tx_id
+      `).run({
+        payment_link_id: paymentLinkId,
+        transaction_id: transactionId,
+        gateway_response_json: JSON.stringify(payload),
+        now,
+        tx_id: txRow.id,
+      });
+
+      db.prepare(`
+        UPDATE Registrations
+        SET registration_status = 'CONFIRMED',
+            payment_status = 'PAID',
+            registration_number = @registration_number,
+            confirmed_at = COALESCE(confirmed_at, @now)
+        WHERE id = @reg_id
+      `).run({
+        registration_number: registrationNumber,
+        now,
+        reg_id: regRow.id,
+      });
+
+      db.prepare(`
+        INSERT INTO WebhookEvents (
+          id, gateway_event_id, event_type, signature_valid, processing_status, received_at, processing_result, payload_summary_json
+        ) VALUES (@id, @gateway_event_id, @event_type, 1, 'PROCESSED', @now, @result, @payload_summary_json)
+      `).run({
+        id: `wh_${crypto.randomUUID()}`,
+        gateway_event_id: eventId,
+        event_type: eventType,
+        now,
+        result: `Confirmed registration ${registrationNumber} (${regRow.full_name})`,
+        payload_summary_json: JSON.stringify({
+          referenceId,
+          transactionId,
+          registrationNumber,
+          amountInr: regRow.locked_fee_inr,
+        }),
+      });
+
+      db.prepare('UPDATE GatewayConfig SET last_webhook_at = ? WHERE id = 1').run(now);
+    });
+
+    confirmTx();
+
+    const appUrl = process.env.APP_URL || `http://localhost:${PORT}`;
+    const ticketUrl = `${appUrl}/?ticket=${regRow.opaque_qr_token}`;
+
+    // 6. Send branded transactional emails (Payment Confirmation, Registration Confirmation + QR Ticket + Badge Ready)
+    sendTransactionalEmail({
+      registrationId: regRow.id,
+      recipientEmail: regRow.email,
+      templateType: 'PAYMENT_CONFIRMATION',
+      subject: `Payment Verified: ₹${regRow.locked_fee_inr.toLocaleString('en-IN')} for MIG BIZCON 2027`,
+      heading: 'Payment Successfully Verified',
+      bodyLines: [
+        `Dear ${regRow.full_name},`,
+        `We have verified your payment of <strong>₹${regRow.locked_fee_inr.toLocaleString('en-IN')}</strong> (Transaction ID: <code>${transactionId}</code>, Reference: <code>${referenceId}</code>).`,
+        `Category: <strong>${regRow.category_name_snapshot}</strong>`,
+      ],
+      ctaLabel: 'VIEW TICKET & RECEIPT',
+      ctaUrl: ticketUrl,
+    });
+
+    sendTransactionalEmail({
+      registrationId: regRow.id,
+      recipientEmail: regRow.email,
+      templateType: 'REGISTRATION_CONFIRMATION',
+      subject: `Confirmed [${registrationNumber}] — Your MIG BIZCON 2027 Delegate Pass & #IRegistered Badges`,
+      heading: `You're Confirmed for MIG BIZCON 2027!`,
+      bodyLines: [
+        `Welcome to <strong>MIG BIZCON 2027 — FUTURE FORWARD &gt;&gt;</strong>!`,
+        `<strong>Registration ID:</strong> ${registrationNumber}`,
+        `<strong>Delegate:</strong> ${regRow.full_name} (${regRow.designation}, ${regRow.company})`,
+        `<strong>Category:</strong> ${regRow.category_name_snapshot}`,
+        `<strong>Dates & Venue:</strong> 6–8 January 2027 · FLAME University, Lavale, Pune`,
+        `Your individual QR Check-In Ticket and your personalised 1080×1080 Square and 1080×1920 Story <strong>#IRegistered</strong> social media badges are now ready for download.`,
+      ],
+      ctaLabel: 'ACCESS QR TICKET & #IREGISTERED BADGES',
+      ctaUrl: ticketUrl,
+    });
+
+    return {
+      status: 200,
+      ok: true,
+      message: `Payment verified and registration ${registrationNumber} confirmed.`,
+      registrationNumber,
+    };
+  } else if (
+    eventType === 'payment_link.cancelled' ||
+    eventType === 'payment_link.expired' ||
+    eventType === 'payment.failed'
+  ) {
+    const mappedStatus =
+      eventType === 'payment_link.cancelled'
+        ? 'CANCELLED'
+        : eventType === 'payment_link.expired'
+        ? 'EXPIRED'
+        : 'FAILED';
+
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE PaymentTransactions
+        SET status = @status, gateway_response_json = @json, updated_at = @now
+        WHERE id = @tx_id
+      `).run({
+        status: mappedStatus,
+        json: JSON.stringify(payload),
+        now,
+        tx_id: txRow.id,
+      });
+
+      // Do not overwrite an already confirmed registration
+      if (regRow.registration_status !== 'CONFIRMED') {
+        db.prepare(`
+          UPDATE Registrations
+          SET payment_status = @status
+          WHERE id = @reg_id
+        `).run({
+          status: mappedStatus,
+          reg_id: regRow.id,
+        });
+      }
+
+      db.prepare(`
+        INSERT INTO WebhookEvents (
+          id, gateway_event_id, event_type, signature_valid, processing_status, received_at, processing_result, payload_summary_json
+        ) VALUES (@id, @gateway_event_id, @event_type, 1, 'PROCESSED', @now, @result, @payload_summary_json)
+      `).run({
+        id: `wh_${crypto.randomUUID()}`,
+        gateway_event_id: eventId,
+        event_type: eventType,
+        now,
+        result: `Updated payment status to ${mappedStatus} for ${regRow.email}`,
+        payload_summary_json: JSON.stringify({ referenceId, status: mappedStatus }),
+      });
+
+      db.prepare('UPDATE GatewayConfig SET last_webhook_at = ? WHERE id = 1').run(now);
+    })();
+
+    const appUrl = process.env.APP_URL || `http://localhost:${PORT}`;
+    sendTransactionalEmail({
+      registrationId: regRow.id,
+      recipientEmail: regRow.email,
+      templateType: 'PAYMENT_FAILURE_RETRY',
+      subject: `Action Required: Complete Your MIG BIZCON 2027 Registration Payment`,
+      heading: `Payment ${mappedStatus} — Retry Available`,
+      bodyLines: [
+        `Dear ${regRow.full_name},`,
+        `Your recent payment attempt for MIG BIZCON 2027 (${regRow.category_name_snapshot} — ₹${regRow.locked_fee_inr.toLocaleString('en-IN')}) was marked as <strong>${mappedStatus}</strong>.`,
+        `Your registration details have been saved. You can retry your payment using the link below.`,
+      ],
+      ctaLabel: 'RETRY PAYMENT NOW',
+      ctaUrl: `${appUrl}/?ticket=${regRow.opaque_qr_token}`,
+    });
+
+    return {
+      status: 200,
+      ok: true,
+      message: `Recorded ${mappedStatus} lifecycle webhook for reference ${referenceId}.`,
+    };
+  }
+
+  return { status: 200, ok: true, message: `Webhook event ${eventType} acknowledged.` };
+}
+
+// ============================================================================
+// 5. EXPRESS APPLICATION & ROUTES
+// ============================================================================
+const app = express();
+
+// Capture raw body specifically on the Razorpay webhook endpoint for HMAC-SHA256 verification
+app.post(
+  '/api/webhooks/razorpay',
+  express.raw({ type: 'application/json', limit: '2mb' }),
+  async (req: Request, res: Response) => {
+    const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body || {});
+    const signature = String(req.headers['x-razorpay-signature'] || '');
+    const gw = getGatewayCredentials();
+
+    const result = await processRazorpayWebhookEvent(rawBody, signature, gw.webhookSecret);
+    res.status(result.status).json(result);
+  }
+);
+
+// Standard JSON middleware for all other endpoints (with 12MB limit for profile photos and badge PNGs)
+app.use(express.json({ limit: '12mb' }));
+
+// ----------------------------------------------------------------------------
+// A. PUBLIC SAFE ENDPOINTS (STRICT PRIVACY SEPARATION)
+// ----------------------------------------------------------------------------
+app.get('/api/public/bootstrap', (_req: Request, res: Response) => {
+  const settings = getParsedEventSettings();
+  const rawCategories = db
+    .prepare('SELECT * FROM RegistrationCategories ORDER BY sort_order ASC')
+    .all() as Record<string, any>[];
+
+  const categories = rawCategories.map((c) => {
+    const confirmedCount = (
+      db
+        .prepare(
+          "SELECT COUNT(*) as cnt FROM Registrations WHERE category_id = ? AND registration_status = 'CONFIRMED' AND payment_status = 'PAID'"
+        )
+        .get(c.id) as { cnt: number }
+    ).cnt;
+
+    return {
+      id: c.id,
+      name: c.name,
+      description: c.description,
+      fee_inr: c.fee_inr,
+      early_bird_fee_inr: c.early_bird_fee_inr,
+      early_bird_until: c.early_bird_until,
+      discount_percent: c.discount_percent,
+      discount_label: c.discount_label,
+      capacity: c.capacity,
+      active: Boolean(c.active),
+      sort_order: c.sort_order,
+      effective_fee_inr: computeEffectiveCategoryFee(c as any),
+      confirmed_count: confirmedCount,
+    };
+  });
+
+  const totalConfirmed = (
+    db
+      .prepare(
+        "SELECT COUNT(*) as cnt FROM Registrations WHERE registration_status = 'CONFIRMED' AND payment_status = 'PAID'"
+      )
+      .get() as { cnt: number }
+  ).cnt;
+
+  const statesRepresented = (
+    db
+      .prepare(
+        "SELECT COUNT(DISTINCT state) as cnt FROM Registrations WHERE registration_status = 'CONFIRMED' AND payment_status = 'PAID'"
+      )
+      .get() as { cnt: number }
+  ).cnt;
+
+  const citiesRepresented = (
+    db
+      .prepare(
+        "SELECT COUNT(DISTINCT city) as cnt FROM Registrations WHERE registration_status = 'CONFIRMED' AND payment_status = 'PAID'"
+      )
+      .get() as { cnt: number }
+  ).cnt;
+
+  const badgeTemplate = getActiveBadgeTemplate();
+
+  res.json({
+    settings,
+    categories,
+    stats: {
+      totalConfirmed,
+      statesRepresented,
+      citiesRepresented,
+    },
+    badgeTemplate,
+  });
+});
+
+// Privacy-Safe Public 3D/2D India Map Aggregation Endpoint
+app.get('/api/public/map', (req: Request, res: Response) => {
+  const settings = getParsedEventSettings();
+  const minThreshold = Math.max(1, Number(settings.map_city_min_threshold || 3));
+
+  const filterState = String(req.query.state || '').trim();
+  const filterCity = String(req.query.city || '').trim();
+  const filterIndustry = String(req.query.industry || '').trim();
+  const filterCategory = String(req.query.category || '').trim();
+
+  // Select ONLY non-sensitive columns from confirmed & paid registrations
+  let sql = `
+    SELECT
+      id, registration_number, full_name, company, designation, industry,
+      city, state, category_id, category_name_snapshot,
+      profile_image_data, consent_public_profile, consent_public_photo, confirmed_at
+    FROM Registrations
+    WHERE registration_status = 'CONFIRMED' AND payment_status = 'PAID'
+  `;
+  const params: Record<string, any> = {};
+
+  if (filterState) {
+    sql += ' AND state = @state';
+    params.state = filterState;
+  }
+  if (filterCity) {
+    sql += ' AND city = @city';
+    params.city = filterCity;
+  }
+  if (filterIndustry) {
+    sql += ' AND industry = @industry';
+    params.industry = filterIndustry;
+  }
+  if (filterCategory) {
+    sql += ' AND (category_id = @category OR category_name_snapshot = @category)';
+    params.category = filterCategory;
+  }
+
+  sql += ' ORDER BY confirmed_at DESC';
+  const rows = db.prepare(sql).all(params) as Record<string, any>[];
+
+  const stateMap = new Map<
+    string,
+    {
+      state: string;
+      code: string;
+      totalCount: number;
+      aggregatedMinorCitiesCount: number;
+      categories: Record<string, number>;
+      industries: Record<string, number>;
+      citiesMap: Map<
+        string,
+        {
+          city: string;
+          state: string;
+          lat: number;
+          lng: number;
+          count: number;
+          aggregatedIntoState: boolean;
+          publicDelegates: any[];
+        }
+      >;
+    }
+  >();
+
+  const categoryBreakdown: Record<string, number> = {};
+  const industryBreakdown: Record<string, number> = {};
+
+  for (const r of rows) {
+    const stateName = r.state || 'Maharashtra';
+    const cityName = r.city || 'Pune';
+    const catName = r.category_name_snapshot || 'Delegate';
+    const indName = r.industry || 'General Business';
+
+    categoryBreakdown[catName] = (categoryBreakdown[catName] || 0) + 1;
+    industryBreakdown[indName] = (industryBreakdown[indName] || 0) + 1;
+
+    if (!stateMap.has(stateName)) {
+      const geoState = INDIA_STATES_GEOMETRY.find((s) => s.name.toLowerCase() === stateName.toLowerCase());
+      stateMap.set(stateName, {
+        state: stateName,
+        code: geoState ? geoState.code : stateName.slice(0, 2).toUpperCase(),
+        totalCount: 0,
+        aggregatedMinorCitiesCount: 0,
+        categories: {},
+        industries: {},
+        citiesMap: new Map(),
+      });
+    }
+
+    const stObj = stateMap.get(stateName)!;
+    stObj.totalCount += 1;
+    stObj.categories[catName] = (stObj.categories[catName] || 0) + 1;
+    stObj.industries[indName] = (stObj.industries[indName] || 0) + 1;
+
+    const cityKey = cityName.toLowerCase();
+    if (!stObj.citiesMap.has(cityKey)) {
+      const coords = findCityCoordinates(cityName, stateName);
+      stObj.citiesMap.set(cityKey, {
+        city: cityName,
+        state: stateName,
+        lat: coords.lat,
+        lng: coords.lng,
+        count: 0,
+        aggregatedIntoState: false,
+        publicDelegates: [],
+      });
+    }
+
+    const cityObj = stObj.citiesMap.get(cityKey)!;
+    cityObj.count += 1;
+
+    // PRIVACY GUARANTEE: Only include individual delegate profile if consent_public_profile == 1
+    // And only include profile_image if consent_public_photo == 1
+    if (Boolean(r.consent_public_profile)) {
+      cityObj.publicDelegates.push({
+        id: r.id,
+        registration_number: r.registration_number,
+        full_name: r.full_name,
+        company: r.company,
+        designation: r.designation,
+        industry: r.industry,
+        city: r.city,
+        state: r.state,
+        category_name: r.category_name_snapshot,
+        profile_image: Boolean(r.consent_public_photo) ? r.profile_image_data : null,
+        confirmed_at: r.confirmed_at,
+      });
+    }
+  }
+
+  const statesResult: any[] = [];
+  const citiesResult: any[] = [];
+
+  for (const st of stateMap.values()) {
+    const stateCities: any[] = [];
+    for (const ct of st.citiesMap.values()) {
+      if (ct.count < minThreshold && minThreshold > 1) {
+        ct.aggregatedIntoState = true;
+        st.aggregatedMinorCitiesCount += ct.count;
+      }
+      stateCities.push(ct);
+      citiesResult.push(ct);
+    }
+    stateCities.sort((a, b) => b.count - a.count);
+    statesResult.push({
+      state: st.state,
+      code: st.code,
+      totalCount: st.totalCount,
+      aggregatedMinorCitiesCount: st.aggregatedMinorCitiesCount,
+      categories: st.categories,
+      industries: st.industries,
+      cities: stateCities,
+    });
+  }
+
+  statesResult.sort((a, b) => b.totalCount - a.totalCount);
+  citiesResult.sort((a, b) => b.count - a.count);
+
+  res.json({
+    totalConfirmed: rows.length,
+    statesRepresented: statesResult.length,
+    citiesRepresented: citiesResult.length,
+    minAggregationThreshold: minThreshold,
+    categoryBreakdown,
+    industryBreakdown,
+    states: statesResult,
+    cities: citiesResult,
+  });
+});
+
+// Privacy-Safe Public Live Registration Wall Endpoint
+app.get('/api/public/wall', (req: Request, res: Response) => {
+  const settings = getParsedEventSettings();
+  if (!settings.wall_settings?.enabled) {
+    res.json({ enabled: false, delegates: [], totalOptedIn: 0 });
+    return;
+  }
+
+  const search = String(req.query.search || '').trim();
+  const state = String(req.query.state || '').trim();
+  const city = String(req.query.city || '').trim();
+  const industry = String(req.query.industry || '').trim();
+  const category = String(req.query.category || '').trim();
+
+  // Strictly enforce server-side filtering:
+  // ONLY confirmed & paid registrations AND consent_public_profile = 1
+  let sql = `
+    SELECT
+      id, registration_number, full_name, company, designation, industry,
+      city, state, category_name_snapshot, profile_image_data, consent_public_photo, confirmed_at
+    FROM Registrations
+    WHERE registration_status = 'CONFIRMED'
+      AND payment_status = 'PAID'
+      AND consent_public_profile = 1
+  `;
+  const params: Record<string, any> = {};
+
+  if (state) {
+    sql += ' AND state = @state';
+    params.state = state;
+  }
+  if (city) {
+    sql += ' AND city = @city';
+    params.city = city;
+  }
+  if (industry) {
+    sql += ' AND industry = @industry';
+    params.industry = industry;
+  }
+  if (category) {
+    sql += ' AND (category_id = @category OR category_name_snapshot = @category)';
+    params.category = category;
+  }
+  if (search) {
+    sql += ' AND (full_name LIKE @search OR company LIKE @search OR city LIKE @search OR industry LIKE @search)';
+    params.search = `%${search}%`;
+  }
+
+  const maxCards = Math.min(200, Math.max(12, Number(settings.wall_settings?.maxCards || 60)));
+  sql += ` ORDER BY confirmed_at DESC LIMIT ${maxCards}`;
+
+  const rows = db.prepare(sql).all(params) as Record<string, any>[];
+
+  const delegates = rows.map((r) => ({
+    id: r.id,
+    registration_number: r.registration_number,
+    full_name: r.full_name,
+    company: settings.wall_settings.showCompany !== false ? r.company : '',
+    designation: settings.wall_settings.showDesignation !== false ? r.designation : '',
+    industry: r.industry,
+    city: r.city,
+    state: r.state,
+    category_name: settings.wall_settings.showCategory !== false ? r.category_name_snapshot : '',
+    // Never return profile_image_data if consent_public_photo is false!
+    profile_image: Boolean(r.consent_public_photo) ? r.profile_image_data : null,
+    confirmed_at: r.confirmed_at,
+  }));
+
+  res.json({
+    enabled: true,
+    delegates,
+    totalOptedIn: delegates.length,
+  });
+});
+
+// ----------------------------------------------------------------------------
+// B. REGISTRATION SUBMISSION, RAZORPAY PAYMENT LINK & ATTENDEE PORTAL
+// ----------------------------------------------------------------------------
+async function createPaymentLinkForRegistration(regRow: Record<string, any>): Promise<{
+  referenceId: string;
+  paymentLinkId: string;
+  paymentLinkUrl: string;
+  mode: 'TEST' | 'LIVE';
+  usedLiveRazorpayApi: boolean;
+}> {
+  const gw = getGatewayCredentials();
+  const referenceId = `BIZ27_${regRow.id.slice(0, 8).toUpperCase()}_${Date.now().toString(36).toUpperCase()}`;
+  const amountInr = Number(regRow.locked_fee_inr);
+  const amountPaise = amountInr * 100;
+  const now = new Date().toISOString();
+  const appUrl = process.env.APP_URL || `http://localhost:${PORT}`;
+
+  let paymentLinkId = `plink_sandbox_${crypto.randomBytes(6).toString('hex')}`;
+  let paymentLinkUrl = `${appUrl}/?ticket=${regRow.opaque_qr_token}&checkout=1`;
+  let usedLiveRazorpayApi = false;
+
+  // If Razorpay Key ID and Key Secret are configured, call official Razorpay Payment Links API:
+  // POST https://api.razorpay.com/v1/payment_links
+  if (gw.keyId && gw.keySecret) {
+    try {
+      const authHeader = Buffer.from(`${gw.keyId}:${gw.keySecret}`).toString('base64');
+      const rzpResponse = await fetch('https://api.razorpay.com/v1/payment_links', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${authHeader}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: amountPaise,
+          currency: 'INR',
+          accept_partial: false,
+          reference_id: referenceId,
+          description: `MIG BIZCON 2027 Registration — ${regRow.category_name_snapshot} (${regRow.full_name})`,
+          customer: {
+            name: regRow.full_name,
+            email: regRow.email,
+            contact: regRow.phone,
+          },
+          notify: {
+            sms: false,
+            email: false,
+          },
+          reminder_enable: true,
+          notes: {
+            registration_id: regRow.id,
+            reference_id: referenceId,
+            category: regRow.category_name_snapshot,
+          },
+          callback_url: `${appUrl}/?ticket=${regRow.opaque_qr_token}`,
+          callback_method: 'get',
+        }),
+      });
+
+      if (rzpResponse.ok) {
+        const rzpData = (await rzpResponse.json()) as Record<string, any>;
+        if (rzpData.id && rzpData.short_url) {
+          paymentLinkId = rzpData.id;
+          paymentLinkUrl = rzpData.short_url;
+          usedLiveRazorpayApi = true;
+        }
+      }
+    } catch {
+      // Fallback to hosted sandbox checkout page if external network call fails in test mode
+    }
+  }
+
+  db.prepare(`
+    INSERT INTO PaymentTransactions (
+      id, registration_id, gateway, mode, payment_link_id, reference_id,
+      amount_paise, amount_inr, currency, payment_link_url, status, created_at, updated_at
+    ) VALUES (
+      @id, @registration_id, 'RAZORPAY', @mode, @payment_link_id, @reference_id,
+      @amount_paise, @amount_inr, 'INR', @payment_link_url, 'PENDING', @now, @now
+    )
+  `).run({
+    id: `tx_${crypto.randomUUID()}`,
+    registration_id: regRow.id,
+    mode: gw.mode,
+    payment_link_id: paymentLinkId,
+    reference_id: referenceId,
+    amount_paise: amountPaise,
+    amount_inr: amountInr,
+    payment_link_url: paymentLinkUrl,
+    now,
+  });
+
+  return {
+    referenceId,
+    paymentLinkId,
+    paymentLinkUrl,
+    mode: gw.mode,
+    usedLiveRazorpayApi,
+  };
+}
+
+app.post('/api/registrations', async (req: Request, res: Response) => {
+  try {
+    const settings = getParsedEventSettings();
+    if (!settings.registration_open) {
+      res.status(403).json({
+        error: settings.registration_closed_message || 'Registration is currently closed.',
+      });
+      return;
+    }
+
+    // Check overall event capacity
+    const confirmedTotal = (
+      db
+        .prepare("SELECT COUNT(*) as c FROM Registrations WHERE registration_status = 'CONFIRMED'")
+        .get() as { c: number }
+    ).c;
+    if (settings.max_capacity && confirmedTotal >= settings.max_capacity) {
+      res.status(403).json({
+        error: 'MIG BIZCON 2027 has reached maximum delegate capacity.',
+      });
+      return;
+    }
+
+    const {
+      full_name,
+      email,
+      phone,
+      company,
+      designation,
+      industry,
+      city,
+      state,
+      category_id,
+      profile_image_data,
+      consent_processing,
+      consent_terms,
+      consent_public_profile,
+      consent_public_photo,
+    } = req.body || {};
+
+    // Input validation
+    if (!full_name || String(full_name).trim().length < 2) {
+      res.status(400).json({ error: 'Please enter your full name.' });
+      return;
+    }
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    const cleanPhone = String(phone || '').replace(/[^\d+]/g, '');
+    if (cleanPhone.length < 10) {
+      res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
+      return;
+    }
+    if (!company || !designation || !industry) {
+      res.status(400).json({ error: 'Please complete your company, designation, and industry details.' });
+      return;
+    }
+    if (!city || !state) {
+      res.status(400).json({ error: 'Please select both your city and state.' });
+      return;
+    }
+    if (!profile_image_data || !String(profile_image_data).startsWith('data:image/')) {
+      res.status(400).json({ error: 'Please upload a valid profile photograph for your delegate badge.' });
+      return;
+    }
+    if (!consent_processing || !consent_terms) {
+      res.status(400).json({
+        error: 'Mandatory consent for processing registration information and event terms is required.',
+      });
+      return;
+    }
+
+    const category = db
+      .prepare('SELECT * FROM RegistrationCategories WHERE id = ? AND active = 1')
+      .get(category_id) as Record<string, any> | undefined;
+
+    if (!category) {
+      res.status(400).json({ error: 'Selected registration category is invalid or inactive.' });
+      return;
+    }
+
+    if (category.capacity) {
+      const catConfirmed = (
+        db
+          .prepare(
+            "SELECT COUNT(*) as c FROM Registrations WHERE category_id = ? AND registration_status = 'CONFIRMED'"
+          )
+          .get(category.id) as { c: number }
+      ).c;
+      if (catConfirmed >= category.capacity) {
+        res.status(400).json({ error: `The ${category.name} category has reached its capacity limit.` });
+        return;
+      }
+    }
+
+    // Prevent duplicate registrations from repeated form submissions
+    const existingReg = db
+      .prepare(
+        "SELECT * FROM Registrations WHERE LOWER(email) = ? AND registration_status IN ('CONFIRMED', 'PENDING_PAYMENT') ORDER BY created_at DESC LIMIT 1"
+      )
+      .get(cleanEmail) as Record<string, any> | undefined;
+
+    if (existingReg && existingReg.registration_status === 'CONFIRMED') {
+      res.status(409).json({
+        error: 'A confirmed registration already exists for this email address.',
+        existingToken: existingReg.opaque_qr_token,
+      });
+      return;
+    }
+
+    const lockedFeeInr = computeEffectiveCategoryFee(category as any);
+    const gw = getGatewayCredentials();
+    const isTestPayment = gw.mode === 'TEST' ? 1 : 0;
+    const now = new Date().toISOString();
+
+    let regId: string;
+    let opaqueToken: string;
+
+    if (existingReg && existingReg.registration_status === 'PENDING_PAYMENT') {
+      // Reuse and update the pending registration record rather than creating duplicate records
+      regId = existingReg.id;
+      opaqueToken = existingReg.opaque_qr_token;
+      db.prepare(`
+        UPDATE Registrations
+        SET full_name = @full_name,
+            phone = @phone,
+            company = @company,
+            designation = @designation,
+            industry = @industry,
+            city = @city,
+            state = @state,
+            category_id = @category_id,
+            category_name_snapshot = @category_name_snapshot,
+            locked_fee_inr = @locked_fee_inr,
+            profile_image_data = @profile_image_data,
+            consent_public_profile = @consent_public_profile,
+            consent_public_photo = @consent_public_photo,
+            payment_status = 'PENDING',
+            is_test_payment = @is_test_payment
+        WHERE id = @id
+      `).run({
+        id: regId,
+        full_name: String(full_name).trim(),
+        phone: cleanPhone,
+        company: String(company).trim(),
+        designation: String(designation).trim(),
+        industry: String(industry).trim(),
+        city: String(city).trim(),
+        state: String(state).trim(),
+        category_id: category.id,
+        category_name_snapshot: category.name,
+        locked_fee_inr: lockedFeeInr,
+        profile_image_data,
+        consent_public_profile: consent_public_profile ? 1 : 0,
+        consent_public_photo: consent_public_photo ? 1 : 0,
+        is_test_payment: isTestPayment,
+      });
+    } else {
+      regId = `reg_${crypto.randomUUID()}`;
+      opaqueToken = crypto.randomBytes(24).toString('hex');
+
+      db.prepare(`
+        INSERT INTO Registrations (
+          id, registration_number, opaque_qr_token, full_name, email, phone,
+          company, designation, industry, city, state,
+          category_id, category_name_snapshot, locked_fee_inr, profile_image_data,
+          consent_processing, consent_terms, consent_public_profile, consent_public_photo,
+          registration_status, payment_status, is_test_payment, created_at
+        ) VALUES (
+          @id, NULL, @opaque_qr_token, @full_name, @email, @phone,
+          @company, @designation, @industry, @city, @state,
+          @category_id, @category_name_snapshot, @locked_fee_inr, @profile_image_data,
+          1, 1, @consent_public_profile, @consent_public_photo,
+          'PENDING_PAYMENT', 'PENDING', @is_test_payment, @created_at
+        )
+      `).run({
+        id: regId,
+        opaque_qr_token: opaqueToken,
+        full_name: String(full_name).trim(),
+        email: cleanEmail,
+        phone: cleanPhone,
+        company: String(company).trim(),
+        designation: String(designation).trim(),
+        industry: String(industry).trim(),
+        city: String(city).trim(),
+        state: String(state).trim(),
+        category_id: category.id,
+        category_name_snapshot: category.name,
+        locked_fee_inr: lockedFeeInr,
+        profile_image_data,
+        consent_public_profile: consent_public_profile ? 1 : 0,
+        consent_public_photo: consent_public_photo ? 1 : 0,
+        is_test_payment: isTestPayment,
+        created_at: now,
+      });
+    }
+
+    const regRow = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(regId) as Record<string, any>;
+    const paymentLinkInfo = await createPaymentLinkForRegistration(regRow);
+
+    // Send Registration Received & Payment Pending emails
+    sendTransactionalEmail({
+      registrationId: regRow.id,
+      recipientEmail: regRow.email,
+      templateType: 'REGISTRATION_RECEIVED',
+      subject: `Registration Initiated — MIG BIZCON 2027 (${regRow.category_name_snapshot})`,
+      heading: 'Registration Details Received — Awaiting Payment Confirmation',
+      bodyLines: [
+        `Dear ${regRow.full_name},`,
+        `Your registration details for <strong>MIG BIZCON 2027</strong> (${regRow.category_name_snapshot}) have been recorded with status <code>PENDING_PAYMENT</code>.`,
+        `Locked Registration Fee: <strong>₹${lockedFeeInr.toLocaleString('en-IN')}</strong> (Reference: <code>${paymentLinkInfo.referenceId}</code>).`,
+        `Please complete your payment via the Razorpay Payment Link to confirm your registration and generate your QR Ticket and #IRegistered badges.`,
+      ],
+      ctaLabel: 'COMPLETE PAYMENT NOW',
+      ctaUrl: paymentLinkInfo.paymentLinkUrl,
+    });
+
+    res.status(201).json({
+      registrationId: regRow.id,
+      opaqueQrToken: opaqueToken,
+      lockedFeeInr,
+      categoryName: category.name,
+      paymentLinkUrl: paymentLinkInfo.paymentLinkUrl,
+      paymentLinkId: paymentLinkInfo.paymentLinkId,
+      referenceId: paymentLinkInfo.referenceId,
+      gatewayMode: paymentLinkInfo.mode,
+      usedLiveRazorpayApi: paymentLinkInfo.usedLiveRazorpayApi,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to create registration.' });
+  }
+});
+
+// Lookup Registration / Ticket by Email + Mobile or Reference ID
+app.post('/api/public/lookup-ticket', (req: Request, res: Response) => {
+  const { email, phoneOrRef } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanQuery = String(phoneOrRef || '').trim();
+
+  if (!cleanEmail || !cleanQuery) {
+    res.status(400).json({ error: 'Please enter your registered email address and mobile number or Registration ID.' });
+    return;
+  }
+
+  const reg = db
+    .prepare(
+      `SELECT opaque_qr_token, full_name, registration_status, registration_number
+       FROM Registrations
+       WHERE LOWER(email) = @email
+         AND (phone LIKE @phoneLike OR UPPER(registration_number) = @upperQuery OR opaque_qr_token = @rawQuery)
+       ORDER BY created_at DESC LIMIT 1`
+    )
+    .get({
+      email: cleanEmail,
+      phoneLike: `%${cleanQuery.replace(/[^\d]/g, '').slice(-10)}%`,
+      upperQuery: cleanQuery.toUpperCase(),
+      rawQuery: cleanQuery,
+    }) as Record<string, any> | undefined;
+
+  if (!reg) {
+    res.status(404).json({ error: 'No matching registration found. Please verify your email and mobile number.' });
+    return;
+  }
+
+  res.json({
+    opaqueQrToken: reg.opaque_qr_token,
+    fullName: reg.full_name,
+    registrationStatus: reg.registration_status,
+    registrationNumber: reg.registration_number,
+  });
+});
+
+// Get Attendee Ticket, Payment Status, QR Code & Badge Template by Opaque Token
+app.get('/api/tickets/:token', async (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as Record<string, any> | undefined;
+  if (!reg) {
+    res.status(404).json({ error: 'Registration ticket not found.' });
+    return;
+  }
+
+  const latestTx = db
+    .prepare('SELECT * FROM PaymentTransactions WHERE registration_id = ? ORDER BY created_at DESC LIMIT 1')
+    .get(reg.id) as Record<string, any> | undefined;
+
+  // Generate QR code ONLY for confirmed & paid registrations
+  // The QR code encodes ONLY the opaque registration token (never raw personal info)
+  let qrCodeDataUrl: string | null = null;
+  if (reg.registration_status === 'CONFIRMED' && reg.payment_status === 'PAID') {
+    qrCodeDataUrl = await QRCode.toDataURL(reg.opaque_qr_token, {
+      errorCorrectionLevel: 'H',
+      margin: 2,
+      width: 360,
+      color: {
+        dark: '#120736',
+        light: '#FFFFFF',
+      },
+    });
+  }
+
+  const savedBadge = db
+    .prepare('SELECT * FROM GeneratedBadges WHERE registration_id = ?')
+    .get(reg.id) as Record<string, any> | undefined;
+
+  const attendance = db
+    .prepare('SELECT event_date, check_in_time, status FROM AttendanceRecords WHERE registration_id = ? ORDER BY event_date ASC')
+    .all(reg.id);
+
+  res.json({
+    id: reg.id,
+    registration_number: reg.registration_number,
+    opaque_qr_token: reg.opaque_qr_token,
+    full_name: reg.full_name,
+    company: reg.company,
+    designation: reg.designation,
+    industry: reg.industry,
+    city: reg.city,
+    state: reg.state,
+    category_id: reg.category_id,
+    category_name: reg.category_name_snapshot,
+    locked_fee_inr: reg.locked_fee_inr,
+    profile_image_data: reg.profile_image_data,
+    consent_public_profile: Boolean(reg.consent_public_profile),
+    consent_public_photo: Boolean(reg.consent_public_photo),
+    registration_status: reg.registration_status,
+    payment_status: reg.payment_status,
+    is_test_payment: Boolean(reg.is_test_payment),
+    created_at: reg.created_at,
+    confirmed_at: reg.confirmed_at,
+    payment_link_url: latestTx?.payment_link_url || null,
+    payment_reference_id: latestTx?.reference_id || null,
+    qr_code_data_url: qrCodeDataUrl,
+    badge_template: getActiveBadgeTemplate(),
+    generated_badge: savedBadge
+      ? {
+          square_image_data: savedBadge.square_image_data,
+          portrait_image_data: savedBadge.portrait_image_data,
+          template_version: savedBadge.template_version,
+          generated_at: savedBadge.generated_at,
+        }
+      : null,
+    attendance,
+  });
+});
+
+// Persist Generated Square & Portrait Badge PNGs for Confirmed Delegate
+app.post('/api/tickets/:token/save-badges', (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as Record<string, any> | undefined;
+  if (!reg || reg.registration_status !== 'CONFIRMED') {
+    res.status(403).json({ error: 'Badges can only be saved for confirmed registrations.' });
+    return;
+  }
+
+  const { square_image_data, portrait_image_data, template_version } = req.body || {};
+  if (!square_image_data || !portrait_image_data) {
+    res.status(400).json({ error: 'Both square and portrait badge images are required.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO GeneratedBadges (id, registration_id, template_version, square_image_data, portrait_image_data, generated_at)
+    VALUES (@id, @registration_id, @template_version, @square_image_data, @portrait_image_data, @generated_at)
+    ON CONFLICT(registration_id) DO UPDATE SET
+      template_version = excluded.template_version,
+      square_image_data = excluded.square_image_data,
+      portrait_image_data = excluded.portrait_image_data,
+      generated_at = excluded.generated_at
+  `).run({
+    id: `bdg_${crypto.randomUUID()}`,
+    registration_id: reg.id,
+    template_version: Number(template_version || 1),
+    square_image_data,
+    portrait_image_data,
+    generated_at: now,
+  });
+
+  res.json({ ok: true, generated_at: now });
+});
+
+// Attendee Self-Service Privacy Preference Update
+app.patch('/api/tickets/:token/privacy', (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as Record<string, any> | undefined;
+  if (!reg) {
+    res.status(404).json({ error: 'Registration not found.' });
+    return;
+  }
+
+  const { consent_public_profile, consent_public_photo } = req.body || {};
+  db.prepare(`
+    UPDATE Registrations
+    SET consent_public_profile = @consent_public_profile,
+        consent_public_photo = @consent_public_photo
+    WHERE id = @id
+  `).run({
+    consent_public_profile: consent_public_profile ? 1 : 0,
+    consent_public_photo: consent_public_profile && consent_public_photo ? 1 : 0,
+    id: reg.id,
+  });
+
+  res.json({
+    ok: true,
+    consent_public_profile: Boolean(consent_public_profile),
+    consent_public_photo: Boolean(consent_public_profile && consent_public_photo),
+  });
+});
+
+// Retry Unsuccessful / Abandoned Payment
+app.post('/api/tickets/:token/retry-payment', async (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as Record<string, any> | undefined;
+  if (!reg) {
+    res.status(404).json({ error: 'Registration not found.' });
+    return;
+  }
+  if (reg.registration_status === 'CONFIRMED' && reg.payment_status === 'PAID') {
+    res.status(400).json({ error: 'This registration is already paid and confirmed.' });
+    return;
+  }
+
+  db.prepare("UPDATE Registrations SET payment_status = 'PENDING' WHERE id = ?").run(reg.id);
+  const linkInfo = await createPaymentLinkForRegistration(reg);
+
+  res.json({
+    ok: true,
+    paymentLinkUrl: linkInfo.paymentLinkUrl,
+    referenceId: linkInfo.referenceId,
+    mode: linkInfo.mode,
+  });
+});
+
+// Sandbox Test Mode Webhook Trigger for Attendee Test Checkout (Only active when Gateway Mode === 'TEST')
+app.post('/api/tickets/:token/test-webhook-checkout', async (req: Request, res: Response) => {
+  const gw = getGatewayCredentials();
+  if (gw.mode !== 'TEST') {
+    res.status(403).json({
+      error: 'Test sandbox checkout is disabled when Payment Gateway is in LIVE mode.',
+    });
+    return;
+  }
+
+  const token = String(req.params.token || '').trim();
+  const { outcome } = req.body || {}; // 'paid' | 'failed'
+  const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as Record<string, any> | undefined;
+  if (!reg) {
+    res.status(404).json({ error: 'Registration not found.' });
+    return;
+  }
+
+  const latestTx = db
+    .prepare('SELECT * FROM PaymentTransactions WHERE registration_id = ? ORDER BY created_at DESC LIMIT 1')
+    .get(reg.id) as Record<string, any> | undefined;
+
+  if (!latestTx) {
+    res.status(400).json({ error: 'No payment transaction found for this registration.' });
+    return;
+  }
+
+  const eventType = outcome === 'failed' ? 'payment.failed' : 'payment_link.paid';
+  const webhookPayload = {
+    id: `evt_test_${crypto.randomUUID()}`,
+    entity: 'event',
+    event: eventType,
+    created_at: Math.floor(Date.now() / 1000),
+    payload: {
+      payment_link: {
+        entity: {
+          id: latestTx.payment_link_id,
+          reference_id: latestTx.reference_id,
+          amount: latestTx.amount_paise,
+          amount_paid: outcome === 'failed' ? 0 : latestTx.amount_paise,
+          currency: 'INR',
+          status: outcome === 'failed' ? 'failed' : 'paid',
+        },
+      },
+      payment: {
+        entity: {
+          id: `pay_test_${crypto.randomBytes(6).toString('hex')}`,
+          amount: latestTx.amount_paise,
+          currency: 'INR',
+          status: outcome === 'failed' ? 'failed' : 'captured',
+          notes: {
+            reference_id: latestTx.reference_id,
+          },
+        },
+      },
+    },
+  };
+
+  const rawBody = JSON.stringify(webhookPayload);
+  const signature = crypto.createHmac('sha256', gw.webhookSecret).update(rawBody).digest('hex');
+
+  const result = await processRazorpayWebhookEvent(rawBody, signature, gw.webhookSecret);
+  res.status(result.status).json(result);
+});
+
+// ----------------------------------------------------------------------------
+// C. AUTHENTICATION & FIRST-RUN SUPER ADMIN CLAIM (STRICT CREDENTIAL LOGIN)
+// ----------------------------------------------------------------------------
+app.get('/api/auth/status', (_req: Request, res: Response) => {
+  const superAdminCount = (
+    db.prepare("SELECT COUNT(*) as c FROM AdminUsers WHERE role = 'SUPER_ADMIN' AND active = 1").get() as {
+      c: number;
+    }
+  ).c;
+  const hasEnvPasscode = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
+  res.json({
+    needsFirstRunSetup: superAdminCount === 0 && !hasEnvPasscode,
+    hasSuperAdmin: superAdminCount > 0 || hasEnvPasscode,
+  });
+});
+
+app.post('/api/auth/claim-super-admin', (req: Request, res: Response) => {
+  const superAdminCount = (
+    db.prepare("SELECT COUNT(*) as c FROM AdminUsers WHERE role = 'SUPER_ADMIN'").get() as { c: number }
+  ).c;
+  const hasEnvPasscode = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
+
+  if (superAdminCount > 0 || hasEnvPasscode) {
+    res.status(403).json({
+      error: 'Super Admin account has already been claimed. Please sign in with your credentials.',
+    });
+    return;
+  }
+
+  const { name, email, password } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!name || !cleanEmail || !password || String(password).length < 8) {
+    res.status(400).json({
+      error: 'Please provide your name, email address, and a password of at least 8 characters.',
+    });
+    return;
+  }
+
+  const userId = `adm_${crypto.randomUUID()}`;
+  const passwordHash = hashPassword(String(password));
+  const now = new Date().toISOString();
+
+  db.prepare(`
+    INSERT INTO AdminUsers (id, name, email, password_hash, role, active, created_at)
+    VALUES (@id, @name, @email, @password_hash, 'SUPER_ADMIN', 1, @created_at)
+  `).run({
+    id: userId,
+    name: String(name).trim(),
+    email: cleanEmail,
+    password_hash: passwordHash,
+    created_at: now,
+  });
+
+  recordAuditLog(
+    { userId, email: cleanEmail, role: 'SUPER_ADMIN' },
+    'CLAIM_SUPER_ADMIN',
+    'AdminUsers',
+    { name: String(name).trim(), email: cleanEmail }
+  );
+
+  const token = crypto.randomBytes(32).toString('hex');
+  const session: AdminSession = {
+    token,
+    userId,
+    name: String(name).trim(),
+    email: cleanEmail,
+    role: 'SUPER_ADMIN',
+    expiresAt: Date.now() + 12 * 60 * 60 * 1000,
+  };
+  activeSessions.set(token, session);
+
+  res.status(201).json({
+    token,
+    user: {
+      id: userId,
+      name: session.name,
+      email: session.email,
+      role: session.role,
+    },
+  });
+});
+
+app.post('/api/auth/login', (req: Request, res: Response) => {
+  const { email, password } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const rawPassword = String(password || '');
+
+  if (!cleanEmail || !rawPassword) {
+    res.status(400).json({ error: 'Email and password are required.' });
+    return;
+  }
+
+  // Check optional server-side ADMIN_PASSCODE environment override first
+  const envPasscode = process.env.ADMIN_PASSCODE ? process.env.ADMIN_PASSCODE.trim() : '';
+  if (envPasscode && rawPassword === envPasscode) {
+    const token = crypto.randomBytes(32).toString('hex');
+    const session: AdminSession = {
+      token,
+      userId: 'adm_env_super',
+      name: 'MIG Super Admin',
+      email: cleanEmail,
+      role: 'SUPER_ADMIN',
+      expiresAt: Date.now() + 12 * 60 * 60 * 1000,
+    };
+    activeSessions.set(token, session);
+    recordAuditLog(session, 'ADMIN_LOGIN', 'AdminUsers', { method: 'ENV_PASSCODE' });
+    res.json({
+      token,
+      user: {
+        id: session.userId,
+        name: session.name,
+        email: session.email,
+        role: session.role,
+      },
+    });
+    return;
+  }
+
+  const userRow = db
+    .prepare('SELECT * FROM AdminUsers WHERE LOWER(email) = ? AND active = 1')
+    .get(cleanEmail) as Record<string, any> | undefined;
+
+  if (!userRow || !verifyPassword(rawPassword, userRow.password_hash)) {
+    res.status(401).json({ error: 'Invalid administrator email or password.' });
+    return;
+  }
+
+  const token = crypto.randomBytes(32).toString('hex');
+  const session: AdminSession = {
+    token,
+    userId: userRow.id,
+    name: userRow.name,
+    email: userRow.email,
+    role: userRow.role,
+    expiresAt: Date.now() + 12 * 60 * 60 * 1000,
+  };
+  activeSessions.set(token, session);
+
+  recordAuditLog(session, 'ADMIN_LOGIN', 'AdminUsers', { role: session.role });
+
+  res.json({
+    token,
+    user: {
+      id: session.userId,
+      name: session.name,
+      email: session.email,
+      role: session.role,
+    },
+  });
+});
+
+app.post('/api/auth/logout', (req: Request, res: Response) => {
+  const auth = String(req.headers.authorization || '');
+  if (auth.startsWith('Bearer ')) {
+    activeSessions.delete(auth.slice(7));
+  }
+  res.json({ ok: true });
+});
+
+// Role-Based Access Control (RBAC) Middleware
+function requireRole(allowedRoles: ('SUPER_ADMIN' | 'REGISTRATION_ADMIN' | 'EVENT_STAFF')[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const authHeader = String(req.headers.authorization || '');
+    if (!authHeader.startsWith('Bearer ')) {
+      res.status(401).json({ error: 'Authentication required. Please sign in.' });
+      return;
+    }
+    const token = authHeader.slice(7).trim();
+    const session = activeSessions.get(token);
+    if (!session || session.expiresAt < Date.now()) {
+      activeSessions.delete(token);
+      res.status(401).json({ error: 'Session expired. Please sign in again.' });
+      return;
+    }
+    if (!allowedRoles.includes(session.role)) {
+      res.status(403).json({
+        error: `Access denied. Your role (${session.role}) is not permitted to perform this operation.`,
+      });
+      return;
+    }
+    (req as any).adminSession = session;
+    next();
+  };
+}
+
+// ----------------------------------------------------------------------------
+// D. ADMIN DASHBOARD: ANALYTICS (REAL DATABASE RECORDS ONLY)
+// ----------------------------------------------------------------------------
+app.get(
+  '/api/admin/analytics',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const includeTest = req.query.includeTest === 'true';
+    const categoryFilter = String(req.query.category || '').trim();
+    const stateFilter = String(req.query.state || '').trim();
+
+    let whereClause = 'WHERE 1=1';
+    const params: Record<string, any> = {};
+
+    if (!includeTest) {
+      whereClause += ' AND is_test_payment = 0';
+    }
+    if (categoryFilter) {
+      whereClause += ' AND (category_id = @category OR category_name_snapshot = @category)';
+      params.category = categoryFilter;
+    }
+    if (stateFilter) {
+      whereClause += ' AND state = @state';
+      params.state = stateFilter;
+    }
+
+    const allRegs = db.prepare(`SELECT * FROM Registrations ${whereClause} ORDER BY created_at DESC`).all(params) as Record<string, any>[];
+
+    let totalRegistrations = allRegs.length;
+    let confirmedRegistrations = 0;
+    let pendingPayments = 0;
+    let failedPayments = 0;
+    let cancelledRegistrations = 0;
+    let refundedRegistrations = 0;
+
+    let totalConfirmedRevenue = 0;
+    let pendingPaymentAmount = 0;
+
+    const byCategory: Record<string, { count: number; confirmed: number; revenue: number }> = {};
+    const byState: Record<string, number> = {};
+    const byCity: Record<string, { city: string; state: string; count: number }> = {};
+    const byIndustry: Record<string, number> = {};
+    const byDesignation: Record<string, number> = {};
+    const dailyRevenue: Record<string, number> = {};
+    const uniqueCompanies = new Set<string>();
+
+    for (const r of allRegs) {
+      const cat = r.category_name_snapshot || 'Other';
+      if (!byCategory[cat]) {
+        byCategory[cat] = { count: 0, confirmed: 0, revenue: 0 };
+      }
+      byCategory[cat].count += 1;
+
+      if (r.payment_status === 'REFUNDED') {
+        refundedRegistrations += 1;
+      } else if (r.registration_status === 'CANCELLED' || r.payment_status === 'CANCELLED') {
+        cancelledRegistrations += 1;
+      } else if (r.registration_status === 'CONFIRMED' && r.payment_status === 'PAID') {
+        confirmedRegistrations += 1;
+        // Net confirmed revenue (excluding refunded transactions)
+        totalConfirmedRevenue += Number(r.locked_fee_inr || 0);
+        byCategory[cat].confirmed += 1;
+        byCategory[cat].revenue += Number(r.locked_fee_inr || 0);
+
+        const dayKey = (r.confirmed_at || r.created_at).slice(0, 10);
+        dailyRevenue[dayKey] = (dailyRevenue[dayKey] || 0) + Number(r.locked_fee_inr || 0);
+
+        byState[r.state] = (byState[r.state] || 0) + 1;
+        const cKey = `${r.city}|${r.state}`;
+        if (!byCity[cKey]) {
+          byCity[cKey] = { city: r.city, state: r.state, count: 0 };
+        }
+        byCity[cKey].count += 1;
+
+        byIndustry[r.industry] = (byIndustry[r.industry] || 0) + 1;
+        byDesignation[r.designation] = (byDesignation[r.designation] || 0) + 1;
+        if (r.company) uniqueCompanies.add(r.company.trim().toLowerCase());
+      } else if (r.payment_status === 'FAILED' || r.payment_status === 'EXPIRED') {
+        failedPayments += 1;
+      } else {
+        pendingPayments += 1;
+        pendingPaymentAmount += Number(r.locked_fee_inr || 0);
+      }
+    }
+
+    // Attendance Overview across 6, 7, 8 Jan 2027
+    const attendanceRows = db
+      .prepare(
+        `SELECT a.event_date, a.registration_id, r.category_name_snapshot
+         FROM AttendanceRecords a
+         JOIN Registrations r ON r.id = a.registration_id`
+      )
+      .all() as Record<string, any>[];
+
+    const dailyAttendance: Record<string, number> = {
+      '2027-01-06': 0,
+      '2027-01-07': 0,
+      '2027-01-08': 0,
+    };
+    const attendanceByCategory: Record<string, number> = {};
+    const checkedInUniqueDelegates = new Set<string>();
+
+    for (const a of attendanceRows) {
+      dailyAttendance[a.event_date] = (dailyAttendance[a.event_date] || 0) + 1;
+      const cat = a.category_name_snapshot || 'Delegate';
+      attendanceByCategory[cat] = (attendanceByCategory[cat] || 0) + 1;
+      checkedInUniqueDelegates.add(a.registration_id);
+    }
+
+    res.json({
+      registrationOverview: {
+        totalRegistrations,
+        confirmedRegistrations,
+        pendingPayments,
+        failedPayments,
+        cancelledRegistrations,
+        refundedRegistrations,
+        byCategory,
+      },
+      financialOverview: {
+        totalConfirmedRevenue,
+        pendingPaymentAmount,
+        failedPaymentsCount: failedPayments,
+        dailyRevenue,
+      },
+      geographicalOverview: {
+        byState: Object.entries(byState)
+          .map(([state, count]) => ({ state, count }))
+          .sort((a, b) => b.count - a.count),
+        topCities: Object.values(byCity)
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 10),
+      },
+      businessOverview: {
+        uniqueCompaniesCount: uniqueCompanies.size,
+        byIndustry: Object.entries(byIndustry)
+          .map(([industry, count]) => ({ industry, count }))
+          .sort((a, b) => b.count - a.count),
+        byDesignation: Object.entries(byDesignation)
+          .map(([designation, count]) => ({ designation, count }))
+          .sort((a, b) => b.count - a.count),
+      },
+      attendanceOverview: {
+        totalConfirmed: confirmedRegistrations,
+        uniqueCheckedIn: checkedInUniqueDelegates.size,
+        notYetCheckedIn: Math.max(0, confirmedRegistrations - checkedInUniqueDelegates.size),
+        checkInCompletionRate:
+          confirmedRegistrations > 0
+            ? Math.round((checkedInUniqueDelegates.size / confirmedRegistrations) * 100)
+            : 0,
+        dailyAttendance,
+        attendanceByCategory,
+      },
+    });
+  }
+);
+
+// ----------------------------------------------------------------------------
+// E. ADMIN REGISTRATIONS & PAYMENTS MANAGEMENT
+// ----------------------------------------------------------------------------
+app.get(
+  '/api/admin/registrations',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const search = String(req.query.search || '').trim();
+    const status = String(req.query.status || '').trim();
+    const category = String(req.query.category || '').trim();
+    const state = String(req.query.state || '').trim();
+
+    let sql = 'SELECT * FROM Registrations WHERE 1=1';
+    const params: Record<string, any> = {};
+
+    if (status) {
+      sql += ' AND (registration_status = @status OR payment_status = @status)';
+      params.status = status;
+    }
+    if (category) {
+      sql += ' AND (category_id = @category OR category_name_snapshot = @category)';
+      params.category = category;
+    }
+    if (state) {
+      sql += ' AND state = @state';
+      params.state = state;
+    }
+    if (search) {
+      sql += ` AND (
+        full_name LIKE @search OR
+        email LIKE @search OR
+        phone LIKE @search OR
+        company LIKE @search OR
+        city LIKE @search OR
+        registration_number LIKE @search
+      )`;
+      params.search = `%${search}%`;
+    }
+
+    sql += ' ORDER BY created_at DESC';
+    const registrations = db.prepare(sql).all(params);
+    const transactions = db.prepare('SELECT * FROM PaymentTransactions ORDER BY created_at DESC').all();
+    const emails = db.prepare('SELECT id, registration_id, recipient_email, template_type, subject, delivery_status, sent_at FROM EmailNotifications ORDER BY sent_at DESC LIMIT 100').all();
+
+    res.json({ registrations, transactions, emails });
+  }
+);
+
+app.patch(
+  '/api/admin/registrations/:id',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const regId = String(req.params.id);
+    const existing = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(regId) as Record<string, any> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Registration not found.' });
+      return;
+    }
+
+    const {
+      full_name,
+      company,
+      designation,
+      industry,
+      city,
+      state,
+      consent_public_profile,
+      consent_public_photo,
+      registration_status,
+      payment_status,
+    } = req.body || {};
+
+    db.prepare(`
+      UPDATE Registrations
+      SET full_name = COALESCE(@full_name, full_name),
+          company = COALESCE(@company, company),
+          designation = COALESCE(@designation, designation),
+          industry = COALESCE(@industry, industry),
+          city = COALESCE(@city, city),
+          state = COALESCE(@state, state),
+          consent_public_profile = COALESCE(@consent_public_profile, consent_public_profile),
+          consent_public_photo = COALESCE(@consent_public_photo, consent_public_photo),
+          registration_status = COALESCE(@registration_status, registration_status),
+          payment_status = COALESCE(@payment_status, payment_status)
+      WHERE id = @id
+    `).run({
+      id: regId,
+      full_name: full_name !== undefined ? String(full_name).trim() : null,
+      company: company !== undefined ? String(company).trim() : null,
+      designation: designation !== undefined ? String(designation).trim() : null,
+      industry: industry !== undefined ? String(industry).trim() : null,
+      city: city !== undefined ? String(city).trim() : null,
+      state: state !== undefined ? String(state).trim() : null,
+      consent_public_profile:
+        consent_public_profile !== undefined ? (consent_public_profile ? 1 : 0) : null,
+      consent_public_photo:
+        consent_public_photo !== undefined ? (consent_public_photo ? 1 : 0) : null,
+      registration_status: registration_status || null,
+      payment_status: payment_status || null,
+    });
+
+    recordAuditLog(session, 'UPDATE_REGISTRATION', `Registrations/${regId}`, req.body || {});
+    res.json({ ok: true });
+  }
+);
+
+app.post(
+  '/api/admin/registrations/:id/resend-email',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const regId = String(req.params.id);
+    const reg = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(regId) as Record<string, any> | undefined;
+    if (!reg) {
+      res.status(404).json({ error: 'Registration not found.' });
+      return;
+    }
+
+    const appUrl = process.env.APP_URL || `http://localhost:${PORT}`;
+    const ticketUrl = `${appUrl}/?ticket=${reg.opaque_qr_token}`;
+
+    if (reg.registration_status === 'CONFIRMED' && reg.payment_status === 'PAID') {
+      sendTransactionalEmail({
+        registrationId: reg.id,
+        recipientEmail: reg.email,
+        templateType: 'REGISTRATION_CONFIRMATION',
+        subject: `[Resent] Confirmed [${reg.registration_number}] — MIG BIZCON 2027 Pass & Badges`,
+        heading: 'Your MIG BIZCON 2027 Confirmed Pass & #IRegistered Badges',
+        bodyLines: [
+          `Dear ${reg.full_name},`,
+          `Here is your confirmed registration pass for <strong>MIG BIZCON 2027</strong> (${reg.registration_number}).`,
+          `Category: ${reg.category_name_snapshot} · Dates: 6–8 January 2027 · FLAME University, Pune.`,
+        ],
+        ctaLabel: 'ACCESS QR TICKET & #IREGISTERED BADGES',
+        ctaUrl: ticketUrl,
+      });
+    } else {
+      sendTransactionalEmail({
+        registrationId: reg.id,
+        recipientEmail: reg.email,
+        templateType: 'PAYMENT_PENDING',
+        subject: `Reminder: Complete Your MIG BIZCON 2027 Registration Payment`,
+        heading: 'Complete Your Pending Registration Payment',
+        bodyLines: [
+          `Dear ${reg.full_name},`,
+          `Your registration for MIG BIZCON 2027 (${reg.category_name_snapshot}) is awaiting payment of ₹${reg.locked_fee_inr.toLocaleString('en-IN')}.`,
+        ],
+        ctaLabel: 'COMPLETE PAYMENT',
+        ctaUrl: ticketUrl,
+      });
+    }
+
+    recordAuditLog(session, 'RESEND_EMAIL', `Registrations/${regId}`, { email: reg.email });
+    res.json({ ok: true });
+  }
+);
+
+// Refund execution / reconciliation (Super Admin only)
+app.post(
+  '/api/admin/registrations/:id/refund',
+  requireRole(['SUPER_ADMIN']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const regId = String(req.params.id);
+    const reg = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(regId) as Record<string, any> | undefined;
+    if (!reg) {
+      res.status(404).json({ error: 'Registration not found.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    db.transaction(() => {
+      db.prepare(`
+        UPDATE Registrations
+        SET payment_status = 'REFUNDED',
+            registration_status = 'CANCELLED'
+        WHERE id = ?
+      `).run(regId);
+
+      db.prepare(`
+        UPDATE PaymentTransactions
+        SET status = 'REFUNDED', updated_at = ?
+        WHERE registration_id = ? AND status = 'PAID'
+      `).run(now, regId);
+    })();
+
+    recordAuditLog(session, 'REFUND_REGISTRATION', `Registrations/${regId}`, {
+      email: reg.email,
+      amountInr: reg.locked_fee_inr,
+    });
+
+    res.json({ ok: true });
+  }
+);
+
+// ----------------------------------------------------------------------------
+// F. ADMIN CATEGORIES & PRICING MANAGEMENT
+// ----------------------------------------------------------------------------
+app.post(
+  '/api/admin/categories',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const {
+      id,
+      name,
+      description,
+      fee_inr,
+      early_bird_fee_inr,
+      early_bird_until,
+      discount_percent,
+      discount_label,
+      capacity,
+      active,
+      sort_order,
+    } = req.body || {};
+
+    if (!name || fee_inr === undefined || Number(fee_inr) < 0) {
+      res.status(400).json({ error: 'Category name and valid INR fee are required.' });
+      return;
+    }
+
+    const catId = id || `cat_${crypto.randomUUID().slice(0, 8)}`;
+    const existing = db.prepare('SELECT id FROM RegistrationCategories WHERE id = ?').get(catId);
+
+    if (existing) {
+      db.prepare(`
+        UPDATE RegistrationCategories
+        SET name = @name,
+            description = @description,
+            fee_inr = @fee_inr,
+            early_bird_fee_inr = @early_bird_fee_inr,
+            early_bird_until = @early_bird_until,
+            discount_percent = @discount_percent,
+            discount_label = @discount_label,
+            capacity = @capacity,
+            active = @active,
+            sort_order = @sort_order
+        WHERE id = @id
+      `).run({
+        id: catId,
+        name: String(name).trim(),
+        description: String(description || '').trim(),
+        fee_inr: Number(fee_inr),
+        early_bird_fee_inr: early_bird_fee_inr ? Number(early_bird_fee_inr) : null,
+        early_bird_until: early_bird_until || null,
+        discount_percent: Number(discount_percent || 0),
+        discount_label: String(discount_label || '').trim(),
+        capacity: capacity ? Number(capacity) : null,
+        active: active ? 1 : 0,
+        sort_order: Number(sort_order || 1),
+      });
+      recordAuditLog(session, 'UPDATE_CATEGORY', `RegistrationCategories/${catId}`, {
+        name,
+        fee_inr,
+      });
+    } else {
+      db.prepare(`
+        INSERT INTO RegistrationCategories (
+          id, name, description, fee_inr, early_bird_fee_inr, early_bird_until,
+          discount_percent, discount_label, capacity, active, sort_order
+        ) VALUES (
+          @id, @name, @description, @fee_inr, @early_bird_fee_inr, @early_bird_until,
+          @discount_percent, @discount_label, @capacity, @active, @sort_order
+        )
+      `).run({
+        id: catId,
+        name: String(name).trim(),
+        description: String(description || '').trim(),
+        fee_inr: Number(fee_inr),
+        early_bird_fee_inr: early_bird_fee_inr ? Number(early_bird_fee_inr) : null,
+        early_bird_until: early_bird_until || null,
+        discount_percent: Number(discount_percent || 0),
+        discount_label: String(discount_label || '').trim(),
+        capacity: capacity ? Number(capacity) : null,
+        active: active !== false ? 1 : 0,
+        sort_order: Number(sort_order || 5),
+      });
+      recordAuditLog(session, 'CREATE_CATEGORY', `RegistrationCategories/${catId}`, {
+        name,
+        fee_inr,
+      });
+    }
+
+    res.json({ ok: true, id: catId });
+  }
+);
+
+// ----------------------------------------------------------------------------
+// G. ADMIN PAYMENT GATEWAY SETTINGS & SIGNED WEBHOOK SIMULATOR (SUPER ADMIN ONLY)
+// ----------------------------------------------------------------------------
+app.get('/api/admin/payment-gateway', requireRole(['SUPER_ADMIN']), (_req: Request, res: Response) => {
+  const row = db.prepare('SELECT * FROM GatewayConfig WHERE id = 1').get() as Record<string, any>;
+  const gw = getGatewayCredentials();
+  const webhookEvents = db
+    .prepare('SELECT * FROM WebhookEvents ORDER BY received_at DESC LIMIT 50')
+    .all();
+  const pendingTransactions = db
+    .prepare(
+      `SELECT t.*, r.full_name, r.email, r.category_name_snapshot
+       FROM PaymentTransactions t
+       JOIN Registrations r ON r.id = t.registration_id
+       ORDER BY t.created_at DESC LIMIT 30`
+    )
+    .all();
+
+  const appUrl = process.env.APP_URL || `http://localhost:${PORT}`;
+
+  // NEVER expose raw key_secret or webhook_secret to the frontend!
+  res.json({
+    provider: row.provider,
+    mode: gw.mode,
+    keyId: gw.keyId,
+    hasKeySecret: Boolean(gw.keySecret && gw.keySecret.length > 0),
+    hasWebhookSecret: Boolean(gw.webhookSecret && gw.webhookSecret.length > 0),
+    webhookEndpointUrl: `${appUrl}/api/webhooks/razorpay`,
+    connectionStatus: row.connection_status,
+    lastWebhookAt: row.last_webhook_at,
+    lastTestAt: row.last_test_at,
+    webhookEvents,
+    pendingTransactions,
+  });
+});
+
+app.put('/api/admin/payment-gateway', requireRole(['SUPER_ADMIN']), (req: Request, res: Response) => {
+  const session = (req as any).adminSession as AdminSession;
+  const { mode, keyId, keySecret, webhookSecret } = req.body || {};
+  const existing = db.prepare('SELECT * FROM GatewayConfig WHERE id = 1').get() as Record<string, any>;
+
+  const nextMode = mode === 'LIVE' ? 'LIVE' : 'TEST';
+  const nextKeyId = keyId !== undefined ? String(keyId).trim() : existing.key_id;
+  // Only overwrite secret if a non-empty replacement string was entered
+  const nextKeySecret =
+    keySecret && String(keySecret).trim().length > 0 ? String(keySecret).trim() : existing.key_secret;
+  const nextWebhookSecret =
+    webhookSecret && String(webhookSecret).trim().length > 0
+      ? String(webhookSecret).trim()
+      : existing.webhook_secret;
+
+  const status =
+    nextKeyId && nextKeySecret ? `CONFIGURED_${nextMode}_MODE` : 'TEST_SIMULATOR_READY';
+
+  db.prepare(`
+    UPDATE GatewayConfig
+    SET mode = @mode,
+        key_id = @key_id,
+        key_secret = @key_secret,
+        webhook_secret = @webhook_secret,
+        connection_status = @status,
+        updated_at = @now
+    WHERE id = 1
+  `).run({
+    mode: nextMode,
+    key_id: nextKeyId,
+    key_secret: nextKeySecret,
+    webhook_secret: nextWebhookSecret,
+    status,
+    now: new Date().toISOString(),
+  });
+
+  recordAuditLog(session, 'UPDATE_PAYMENT_GATEWAY', 'GatewayConfig/1', {
+    mode: nextMode,
+    keyIdConfigured: Boolean(nextKeyId),
+    secretsUpdated: Boolean(keySecret || webhookSecret),
+  });
+
+  res.json({ ok: true, connectionStatus: status });
+});
+
+app.post(
+  '/api/admin/payment-gateway/test-connection',
+  requireRole(['SUPER_ADMIN']),
+  async (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const gw = getGatewayCredentials();
+    const now = new Date().toISOString();
+
+    let status = 'TEST_SIMULATOR_READY';
+    let message =
+      'Built-in HMAC-SHA256 Webhook Pipeline is active. Add Razorpay Key ID & Secret to enable outbound live Payment Links API calls.';
+
+    if (gw.keyId && gw.keySecret) {
+      try {
+        const authHeader = Buffer.from(`${gw.keyId}:${gw.keySecret}`).toString('base64');
+        const rzpRes = await fetch('https://api.razorpay.com/v1/payment_links?count=1', {
+          method: 'GET',
+          headers: { Authorization: `Basic ${authHeader}` },
+        });
+        if (rzpRes.ok) {
+          status = `CONNECTED_${gw.mode}_VERIFIED`;
+          message = `Successfully authenticated with Razorpay Payment Links API in ${gw.mode} mode.`;
+        } else {
+          status = 'AUTH_ERROR';
+          message = `Razorpay API returned HTTP ${rzpRes.status}. Verify your Key ID and Key Secret.`;
+        }
+      } catch (err: any) {
+        status = 'NETWORK_FALLBACK_READY';
+        message = `Local Webhook Simulator active (${err?.message || 'Razorpay API unreachable'}).`;
+      }
+    }
+
+    db.prepare(`
+      UPDATE GatewayConfig
+      SET connection_status = @status, last_test_at = @now
+      WHERE id = 1
+    `).run({ status, now });
+
+    recordAuditLog(session, 'TEST_PAYMENT_GATEWAY', 'GatewayConfig/1', { status });
+    res.json({ ok: true, status, message, lastTestAt: now });
+  }
+);
+
+// Admin Signed Webhook Simulator (Tests valid paid, invalid signature, duplicate event idempotency, failure)
+app.post(
+  '/api/admin/webhooks/simulate',
+  requireRole(['SUPER_ADMIN']),
+  async (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const { referenceId, scenario, customEventId } = req.body || {};
+    // scenario: 'VALID_PAID' | 'INVALID_SIGNATURE' | 'DUPLICATE_EVENT' | 'PAYMENT_FAILED' | 'AMOUNT_MISMATCH'
+
+    const tx = db
+      .prepare('SELECT * FROM PaymentTransactions WHERE reference_id = ?')
+      .get(referenceId) as Record<string, any> | undefined;
+
+    if (!tx) {
+      res.status(404).json({ error: 'Select a valid Payment Transaction Reference ID to simulate.' });
+      return;
+    }
+
+    const gw = getGatewayCredentials();
+    const eventId =
+      scenario === 'DUPLICATE_EVENT' && customEventId
+        ? String(customEventId)
+        : `evt_sim_${crypto.randomUUID()}`;
+
+    const eventType = scenario === 'PAYMENT_FAILED' ? 'payment.failed' : 'payment_link.paid';
+    const simulatedAmount =
+      scenario === 'AMOUNT_MISMATCH' ? Math.max(100, tx.amount_paise - 5000) : tx.amount_paise;
+
+    const payload = {
+      id: eventId,
+      entity: 'event',
+      event: eventType,
+      created_at: Math.floor(Date.now() / 1000),
+      payload: {
+        payment_link: {
+          entity: {
+            id: tx.payment_link_id || `plink_${crypto.randomBytes(5).toString('hex')}`,
+            reference_id: tx.reference_id,
+            amount: tx.amount_paise,
+            amount_paid: simulatedAmount,
+            currency: 'INR',
+            status: eventType === 'payment_link.paid' ? 'paid' : 'failed',
+          },
+        },
+        payment: {
+          entity: {
+            id: `pay_sim_${crypto.randomBytes(5).toString('hex')}`,
+            amount: simulatedAmount,
+            currency: 'INR',
+            status: eventType === 'payment_link.paid' ? 'captured' : 'failed',
+            notes: { reference_id: tx.reference_id },
+          },
+        },
+      },
+    };
+
+    const rawBody = JSON.stringify(payload);
+    const signingSecret =
+      scenario === 'INVALID_SIGNATURE' ? ' forged_invalid_secret_key ' : gw.webhookSecret;
+    const signature = crypto.createHmac('sha256', signingSecret).update(rawBody).digest('hex');
+
+    const result = await processRazorpayWebhookEvent(rawBody, signature, gw.webhookSecret);
+
+    recordAuditLog(session, 'SIMULATE_WEBHOOK', `PaymentTransactions/${tx.reference_id}`, {
+      scenario,
+      eventId,
+      resultOk: result.ok,
+      message: result.message,
+    });
+
+    res.status(200).json({
+      ...result,
+      simulatedEventId: eventId,
+      scenario,
+    });
+  }
+);
+
+// ----------------------------------------------------------------------------
+// H. ADMIN EVENT CMS SETTINGS & BADGE TEMPLATES
+// ----------------------------------------------------------------------------
+app.put(
+  '/api/admin/settings',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const current = getParsedEventSettings();
+    const b = req.body || {};
+
+    db.prepare(`
+      UPDATE EventSettings
+      SET event_title = @event_title,
+          tagline = @tagline,
+          organiser_name = @organiser_name,
+          start_date = @start_date,
+          end_date = @end_date,
+          dates_display = @dates_display,
+          venue_name = @venue_name,
+          venue_city = @venue_city,
+          venue_address = @venue_address,
+          venue_map_url = @venue_map_url,
+          hero_heading = @hero_heading,
+          hero_subheading = @hero_subheading,
+          early_bird_banner = @early_bird_banner,
+          about_title = @about_title,
+          about_content = @about_content,
+          about_ecosystem = @about_ecosystem,
+          why_attend_json = @why_attend_json,
+          highlights_json = @highlights_json,
+          target_audience_json = @target_audience_json,
+          faqs_json = @faqs_json,
+          contact_json = @contact_json,
+          terms_content = @terms_content,
+          privacy_content = @privacy_content,
+          mig_logo_url = @mig_logo_url,
+          bizcon_logo_url = @bizcon_logo_url,
+          registration_open = @registration_open,
+          registration_closed_message = @registration_closed_message,
+          max_capacity = @max_capacity,
+          map_city_min_threshold = @map_city_min_threshold,
+          wall_settings_json = @wall_settings_json
+      WHERE id = 1
+    `).run({
+      event_title: b.event_title ?? current.event_title,
+      tagline: b.tagline ?? current.tagline,
+      organiser_name: b.organiser_name ?? current.organiser_name,
+      start_date: b.start_date ?? current.start_date,
+      end_date: b.end_date ?? current.end_date,
+      dates_display: b.dates_display ?? current.dates_display,
+      venue_name: b.venue_name ?? current.venue_name,
+      venue_city: b.venue_city ?? current.venue_city,
+      venue_address: b.venue_address ?? current.venue_address,
+      venue_map_url: b.venue_map_url ?? current.venue_map_url,
+      hero_heading: b.hero_heading ?? current.hero_heading,
+      hero_subheading: b.hero_subheading ?? current.hero_subheading,
+      early_bird_banner: b.early_bird_banner ?? current.early_bird_banner,
+      about_title: b.about_title ?? current.about_title,
+      about_content: b.about_content ?? current.about_content,
+      about_ecosystem: b.about_ecosystem ?? current.about_ecosystem,
+      why_attend_json: JSON.stringify(b.why_attend ?? current.why_attend),
+      highlights_json: JSON.stringify(b.highlights ?? current.highlights),
+      target_audience_json: JSON.stringify(b.target_audience ?? current.target_audience),
+      faqs_json: JSON.stringify(b.faqs ?? current.faqs),
+      contact_json: JSON.stringify(b.contact ?? current.contact),
+      terms_content: b.terms_content ?? current.terms_content,
+      privacy_content: b.privacy_content ?? current.privacy_content,
+      mig_logo_url: b.mig_logo_url ?? current.mig_logo_url,
+      bizcon_logo_url: b.bizcon_logo_url ?? current.bizcon_logo_url,
+      registration_open: (b.registration_open ?? current.registration_open) ? 1 : 0,
+      registration_closed_message:
+        b.registration_closed_message ?? current.registration_closed_message,
+      max_capacity: Number(b.max_capacity ?? current.max_capacity),
+      map_city_min_threshold: Number(b.map_city_min_threshold ?? current.map_city_min_threshold),
+      wall_settings_json: JSON.stringify(b.wall_settings ?? current.wall_settings),
+    });
+
+    recordAuditLog(session, 'UPDATE_EVENT_SETTINGS', 'EventSettings/1', {
+      registration_open: b.registration_open ?? current.registration_open,
+      event_title: b.event_title ?? current.event_title,
+    });
+
+    res.json({ ok: true, settings: getParsedEventSettings() });
+  }
+);
+
+app.get('/api/admin/badge-templates', requireRole(['SUPER_ADMIN']), (_req: Request, res: Response) => {
+  const rows = db.prepare('SELECT * FROM BadgeTemplates ORDER BY updated_at DESC').all() as Record<string, any>[];
+  const templates = rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    version: r.version,
+    is_active: Boolean(r.is_active),
+    show_designation: Boolean(r.show_designation),
+    show_city: Boolean(r.show_city),
+    mig_logo_url: r.mig_logo_url,
+    bizcon_logo_url: r.bizcon_logo_url,
+    square_config: JSON.parse(r.square_config_json),
+    portrait_config: JSON.parse(r.portrait_config_json),
+    updated_at: r.updated_at,
+  }));
+  res.json({ templates });
+});
+
+app.post('/api/admin/badge-templates', requireRole(['SUPER_ADMIN']), (req: Request, res: Response) => {
+  const session = (req as any).adminSession as AdminSession;
+  const {
+    id,
+    name,
+    is_active,
+    show_designation,
+    show_city,
+    mig_logo_url,
+    bizcon_logo_url,
+    square_config,
+    portrait_config,
+  } = req.body || {};
+
+  if (!name || !square_config || !portrait_config) {
+    res.status(400).json({ error: 'Template name, square layout, and portrait layout are required.' });
+    return;
+  }
+
+  const tplId = id || `tpl_${crypto.randomUUID().slice(0, 8)}`;
+  const existing = db.prepare('SELECT * FROM BadgeTemplates WHERE id = ?').get(tplId) as Record<string, any> | undefined;
+  const now = new Date().toISOString();
+
+  db.transaction(() => {
+    if (is_active) {
+      db.prepare('UPDATE BadgeTemplates SET is_active = 0').run();
+    }
+
+    if (existing) {
+      const nextVersion = Number(existing.version || 1) + 1;
+      db.prepare(`
+        UPDATE BadgeTemplates
+        SET name = @name,
+            version = @version,
+            is_active = @is_active,
+            show_designation = @show_designation,
+            show_city = @show_city,
+            mig_logo_url = @mig_logo_url,
+            bizcon_logo_url = @bizcon_logo_url,
+            square_config_json = @square_config_json,
+            portrait_config_json = @portrait_config_json,
+            updated_at = @now
+        WHERE id = @id
+      `).run({
+        id: tplId,
+        name: String(name).trim(),
+        version: nextVersion,
+        is_active: is_active ? 1 : existing.is_active,
+        show_designation: show_designation !== false ? 1 : 0,
+        show_city: show_city !== false ? 1 : 0,
+        mig_logo_url: mig_logo_url || '',
+        bizcon_logo_url: bizcon_logo_url || '',
+        square_config_json: JSON.stringify(square_config),
+        portrait_config_json: JSON.stringify(portrait_config),
+        now,
+      });
+    } else {
+      db.prepare(`
+        INSERT INTO BadgeTemplates (
+          id, name, version, is_active, show_designation, show_city,
+          mig_logo_url, bizcon_logo_url, square_config_json, portrait_config_json, updated_at
+        ) VALUES (
+          @id, @name, 1, @is_active, @show_designation, @show_city,
+          @mig_logo_url, @bizcon_logo_url, @square_config_json, @portrait_config_json, @now
+        )
+      `).run({
+        id: tplId,
+        name: String(name).trim(),
+        is_active: is_active ? 1 : 0,
+        show_designation: show_designation !== false ? 1 : 0,
+        show_city: show_city !== false ? 1 : 0,
+        mig_logo_url: mig_logo_url || '',
+        bizcon_logo_url: bizcon_logo_url || '',
+        square_config_json: JSON.stringify(square_config),
+        portrait_config_json: JSON.stringify(portrait_config),
+        now,
+      });
+    }
+  })();
+
+  recordAuditLog(session, 'SAVE_BADGE_TEMPLATE', `BadgeTemplates/${tplId}`, {
+    name,
+    is_active: Boolean(is_active),
+  });
+
+  res.json({ ok: true, id: tplId, activeTemplate: getActiveBadgeTemplate() });
+});
+
+// ----------------------------------------------------------------------------
+// I. EVENT STAFF QR CHECK-IN & MULTI-DAY ATTENDANCE (6, 7, 8 JAN 2027)
+// ----------------------------------------------------------------------------
+app.get(
+  '/api/admin/checkin/overview',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN', 'EVENT_STAFF']),
+  (_req: Request, res: Response) => {
+    const totalConfirmed = (
+      db
+        .prepare(
+          "SELECT COUNT(*) as c FROM Registrations WHERE registration_status = 'CONFIRMED' AND payment_status = 'PAID'"
+        )
+        .get() as { c: number }
+    ).c;
+
+    const attendanceRecords = db
+      .prepare(
+        `SELECT a.*, r.registration_number, r.full_name, r.company, r.category_name_snapshot, r.city
+         FROM AttendanceRecords a
+         JOIN Registrations r ON r.id = a.registration_id
+         ORDER BY a.check_in_time DESC`
+      )
+      .all() as Record<string, any>[];
+
+    const byDay: Record<string, number> = {
+      '2027-01-06': 0,
+      '2027-01-07': 0,
+      '2027-01-08': 0,
+    };
+    const byCategory: Record<string, number> = {};
+
+    for (const a of attendanceRecords) {
+      byDay[a.event_date] = (byDay[a.event_date] || 0) + 1;
+      const cat = a.category_name_snapshot || 'Delegate';
+      byCategory[cat] = (byCategory[cat] || 0) + 1;
+    }
+
+    res.json({
+      totalConfirmed,
+      byDay,
+      byCategory,
+      recentCheckIns: attendanceRecords.slice(0, 60),
+    });
+  }
+);
+
+app.post(
+  '/api/admin/checkin/lookup',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN', 'EVENT_STAFF']),
+  (req: Request, res: Response) => {
+    const { query } = req.body || {};
+    const q = String(query || '').trim();
+    if (!q) {
+      res.status(400).json({ error: 'Enter a QR token, Registration ID (e.g. MIG27-1001), or Delegate Name.' });
+      return;
+    }
+
+    // Lookup by exact QR token, Registration Number, or Full Name match
+    const matches = db
+      .prepare(
+        `SELECT id, registration_number, opaque_qr_token, full_name, company, designation,
+                city, state, category_name_snapshot, profile_image_data,
+                registration_status, payment_status, confirmed_at
+         FROM Registrations
+         WHERE opaque_qr_token = @exact
+            OR UPPER(registration_number) = @upper
+            OR full_name LIKE @like
+         ORDER BY confirmed_at DESC LIMIT 10`
+      )
+      .all({
+        exact: q,
+        upper: q.toUpperCase(),
+        like: `%${q}%`,
+      }) as Record<string, any>[];
+
+    const enriched = matches.map((m) => {
+      const attendance = db
+        .prepare('SELECT * FROM AttendanceRecords WHERE registration_id = ? ORDER BY event_date ASC')
+        .all(m.id);
+      return { ...m, attendance };
+    });
+
+    res.json({ matches: enriched });
+  }
+);
+
+app.post(
+  '/api/admin/checkin/record',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN', 'EVENT_STAFF']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const { registrationId, opaqueQrToken, eventDate, forceOverride, overrideNotes } = req.body || {};
+
+    const validDates = ['2027-01-06', '2027-01-07', '2027-01-08'];
+    if (!validDates.includes(eventDate)) {
+      res.status(400).json({ error: 'Select a valid event day: 6, 7, or 8 January 2027.' });
+      return;
+    }
+
+    const reg = (
+      registrationId
+        ? db.prepare('SELECT * FROM Registrations WHERE id = ?').get(registrationId)
+        : db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(opaqueQrToken)
+    ) as Record<string, any> | undefined;
+
+    if (!reg) {
+      res.status(404).json({
+        status: 'INVALID_TICKET',
+        error: 'Invalid QR Ticket — No matching registration record found.',
+      });
+      return;
+    }
+
+    if (reg.registration_status !== 'CONFIRMED' || reg.payment_status !== 'PAID') {
+      res.status(400).json({
+        status: 'UNCONFIRMED_TICKET',
+        error: `Check-In Blocked: Delegate status is ${reg.registration_status} (Payment: ${reg.payment_status}). Only PAID & CONFIRMED tickets are valid for entry.`,
+        delegate: {
+          full_name: reg.full_name,
+          company: reg.company,
+          category_name: reg.category_name_snapshot,
+          registration_status: reg.registration_status,
+          payment_status: reg.payment_status,
+        },
+      });
+      return;
+    }
+
+    const existingAttendance = db
+      .prepare('SELECT * FROM AttendanceRecords WHERE registration_id = ? AND event_date = ?')
+      .get(reg.id, eventDate) as Record<string, any> | undefined;
+
+    if (existingAttendance && !forceOverride) {
+      res.status(409).json({
+        status: 'DUPLICATE_CHECKIN',
+        error: `Already Checked In for ${eventDate} at ${new Date(existingAttendance.check_in_time).toLocaleTimeString()} by ${existingAttendance.staff_name}.`,
+        existingAttendance,
+        delegate: {
+          id: reg.id,
+          registration_number: reg.registration_number,
+          full_name: reg.full_name,
+          company: reg.company,
+          designation: reg.designation,
+          category_name: reg.category_name_snapshot,
+          profile_image_data: reg.profile_image_data,
+        },
+      });
+      return;
+    }
+
+    if (existingAttendance && forceOverride) {
+      if (session.role === 'EVENT_STAFF') {
+        res.status(403).json({
+          error: 'Only Super Admin or Registration Admin can override an existing check-in record.',
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      db.prepare(`
+        UPDATE AttendanceRecords
+        SET check_in_time = @now,
+            staff_user_id = @staff_id,
+            staff_name = @staff_name,
+            status = 'OVERRIDDEN',
+            notes = @notes
+        WHERE id = @id
+      `).run({
+        now,
+        staff_id: session.userId,
+        staff_name: session.name,
+        notes: String(overrideNotes || 'Admin override check-in'),
+        id: existingAttendance.id,
+      });
+
+      recordAuditLog(session, 'OVERRIDE_CHECKIN', `AttendanceRecords/${existingAttendance.id}`, {
+        registration_number: reg.registration_number,
+        eventDate,
+        overrideNotes,
+      });
+
+      res.json({
+        ok: true,
+        status: 'OVERRIDDEN',
+        message: `Check-in override recorded for ${reg.full_name} (${reg.registration_number}) on ${eventDate}.`,
+        delegate: reg,
+      });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const attId = `att_${crypto.randomUUID()}`;
+    db.prepare(`
+      INSERT INTO AttendanceRecords (id, registration_id, event_date, check_in_time, staff_user_id, staff_name, status, notes)
+      VALUES (@id, @registration_id, @event_date, @check_in_time, @staff_user_id, @staff_name, 'CHECKED_IN', '')
+    `).run({
+      id: attId,
+      registration_id: reg.id,
+      event_date: eventDate,
+      check_in_time: now,
+      staff_user_id: session.userId,
+      staff_name: session.name,
+    });
+
+    recordAuditLog(session, 'DELEGATE_CHECKIN', `AttendanceRecords/${attId}`, {
+      registration_number: reg.registration_number,
+      full_name: reg.full_name,
+      eventDate,
+    });
+
+    res.json({
+      ok: true,
+      status: 'CHECKED_IN',
+      message: `Checked in ${reg.full_name} (${reg.registration_number}) for ${eventDate}.`,
+      checkInTime: now,
+      staffName: session.name,
+      delegate: {
+        id: reg.id,
+        registration_number: reg.registration_number,
+        full_name: reg.full_name,
+        company: reg.company,
+        designation: reg.designation,
+        city: reg.city,
+        state: reg.state,
+        category_name: reg.category_name_snapshot,
+        profile_image_data: reg.profile_image_data,
+      },
+    });
+  }
+);
+
+// ----------------------------------------------------------------------------
+// J. SUPER ADMIN: RBAC USER MANAGEMENT & AUDIT LOGS
+// ----------------------------------------------------------------------------
+app.get('/api/admin/users', requireRole(['SUPER_ADMIN']), (_req: Request, res: Response) => {
+  const users = db
+    .prepare('SELECT id, name, email, role, active, created_at FROM AdminUsers ORDER BY created_at DESC')
+    .all();
+  const auditLogs = db
+    .prepare('SELECT * FROM AuditLogs ORDER BY timestamp DESC LIMIT 100')
+    .all();
+  res.json({ users, auditLogs });
+});
+
+app.post('/api/admin/users', requireRole(['SUPER_ADMIN']), (req: Request, res: Response) => {
+  const session = (req as any).adminSession as AdminSession;
+  const { name, email, password, role } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const validRoles = ['SUPER_ADMIN', 'REGISTRATION_ADMIN', 'EVENT_STAFF'];
+
+  if (!name || !cleanEmail || !password || String(password).length < 8 || !validRoles.includes(role)) {
+    res.status(400).json({
+      error: 'Provide name, valid email, role, and a password of at least 8 characters.',
+    });
+    return;
+  }
+
+  const existing = db.prepare('SELECT id FROM AdminUsers WHERE LOWER(email) = ?').get(cleanEmail);
+  if (existing) {
+    res.status(409).json({ error: 'An admin user with this email already exists.' });
+    return;
+  }
+
+  const userId = `adm_${crypto.randomUUID()}`;
+  db.prepare(`
+    INSERT INTO AdminUsers (id, name, email, password_hash, role, active, created_at)
+    VALUES (@id, @name, @email, @password_hash, @role, 1, @created_at)
+  `).run({
+    id: userId,
+    name: String(name).trim(),
+    email: cleanEmail,
+    password_hash: hashPassword(String(password)),
+    role,
+    created_at: new Date().toISOString(),
+  });
+
+  recordAuditLog(session, 'CREATE_ADMIN_USER', `AdminUsers/${userId}`, {
+    name,
+    email: cleanEmail,
+    role,
+  });
+
+  res.status(201).json({ ok: true, id: userId });
+});
+
+app.patch('/api/admin/users/:id', requireRole(['SUPER_ADMIN']), (req: Request, res: Response) => {
+  const session = (req as any).adminSession as AdminSession;
+  const targetId = String(req.params.id);
+  const { role, active } = req.body || {};
+
+  db.prepare(`
+    UPDATE AdminUsers
+    SET role = COALESCE(@role, role),
+        active = COALESCE(@active, active)
+    WHERE id = @id
+  `).run({
+    id: targetId,
+    role: role || null,
+    active: active !== undefined ? (active ? 1 : 0) : null,
+  });
+
+  recordAuditLog(session, 'UPDATE_ADMIN_USER', `AdminUsers/${targetId}`, { role, active });
+  res.json({ ok: true });
+});
+
+// ============================================================================
+// 6. MOUNT VITE DEV SERVER OR STATIC PRODUCTION ASSETS
+// ============================================================================
+async function startServer() {
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(process.cwd(), 'dist');
+    if (fs.existsSync(distPath)) {
+      app.use(express.static(distPath));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distPath, 'index.html'));
+      });
+    }
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`MIG BIZCON 2027 Server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();
