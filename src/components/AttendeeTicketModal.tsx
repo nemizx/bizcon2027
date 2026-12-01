@@ -73,7 +73,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
 
   // Direct Email Login State (wired to default email nladdad2003@gmail.com)
   const [authMode, setAuthMode] = useState<'DIRECT' | 'LOOKUP'>('DIRECT');
-  const [loginEmail, setLoginEmail] = useState<string>(DEFAULT_OTP_EMAIL);
+  const [loginEmail, setLoginEmail] = useState<string>('');
 
   // Classic Lookup Fallback
   const [lookupEmail, setLookupEmail] = useState<string>('');
@@ -268,35 +268,6 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
       setError(err?.message || 'Lookup failed.');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleTestWebhookCheckout = async (outcome: 'paid' | 'failed') => {
-    if (!ticket) return;
-    setProcessingPaymentAction(true);
-    setError('');
-    setStatusBanner('');
-    try {
-      const res = await fetch(
-        `/api/tickets/${encodeURIComponent(ticket.opaque_qr_token)}/test-webhook-checkout`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ outcome }),
-        }
-      );
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || data.message || 'Webhook verification failed.');
-      } else {
-        setStatusBanner(data.message || 'Payment confirmed.');
-        await fetchTicket(ticket.opaque_qr_token);
-        onDataUpdated();
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Error processing test webhook.');
-    } finally {
-      setProcessingPaymentAction(false);
     }
   };
 
@@ -597,8 +568,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   MY PASS · DELEGATE SIGN IN
                 </h3>
                 <p className="text-xs text-slate-300 mt-1">
-                  Enter your registered email address (default:{' '}
-                  <span className="text-[#CCFF00] font-mono">{DEFAULT_OTP_EMAIL}</span>)
+                  Enter your registered email address to access your delegate pass
                 </p>
               </div>
 
@@ -613,7 +583,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                       required
                       value={loginEmail}
                       onChange={(e) => setLoginEmail(e.target.value)}
-                      placeholder={DEFAULT_OTP_EMAIL}
+                      placeholder="name@company.com"
                       className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
                     />
                   </div>
@@ -772,40 +742,6 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                     )}
                   </div>
                 </div>
-
-                {ticket.is_test_payment && (
-                  <div className="bg-[#15083B] border border-[#00AEEF]/40 rounded-lg p-5 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-display text-xl font-bold uppercase text-white">
-                        CCAVENUE SANDBOX CHECKOUT (AES-128-CBC ENCRESP)
-                      </h4>
-                      <span className="text-xs font-mono text-[#CCFF00]">TEST MODE</span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3">
-                      <button
-                        type="button"
-                        disabled={processingPaymentAction}
-                        onClick={() => handleTestWebhookCheckout('paid')}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded transition-colors"
-                      >
-                        <CheckCircle2 className="w-4 h-4" />
-                        {processingPaymentAction
-                          ? 'VERIFYING...'
-                          : `CONFIRM PAYMENT (₹${ticket.locked_fee_inr.toLocaleString('en-IN')}) >>`}
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={processingPaymentAction}
-                        onClick={() => handleTestWebhookCheckout('failed')}
-                        className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#3B0A26] hover:bg-[#520E35] text-white border border-[#E11D74] font-bold text-xs uppercase tracking-wider rounded transition-colors"
-                      >
-                        Simulate Failure
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
             )}
 

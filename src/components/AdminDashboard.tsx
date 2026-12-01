@@ -138,10 +138,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     'https://api.ccavenue.com/apis/servlet/DoWebTrans'
   );
   const [gwTestStatusMsg, setGwTestStatusMsg] = useState<string>('');
-  const [simRefId, setSimRefId] = useState<string>('');
-  const [simScenario, setSimScenario] = useState<string>('VALID_PAID');
-  const [lastSimEventId, setLastSimEventId] = useState<string>('');
-  const [simResultBanner, setSimResultBanner] = useState<string>('');
 
   // CMS Settings Form State
   const [cmsDraft, setCmsDraft] = useState<EventSettings>(settings);
@@ -303,11 +299,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       );
       setGwAccessCode(data.accessCode || '');
       setGwApiUrl(data.apiUrl || 'https://api.ccavenue.com/apis/servlet/DoWebTrans');
-      if (!simRefId && data.pendingTransactions?.length > 0) {
-        setSimRefId(data.pendingTransactions[0].reference_id);
-      }
     }
-  }, [authToken, currentUser?.role, simRefId]);
+  }, [authToken, currentUser?.role]);
 
   const loadUsersAndAudit = useCallback(async () => {
     if (!authToken || currentUser?.role !== 'SUPER_ADMIN') return;
@@ -558,14 +551,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <div>
                 <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
-                  Admin Email *
+                  Admin User ID / Email *
                 </label>
                 <input
-                  type="email"
+                  type="text"
                   required
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="admin@migindia.org"
+                  placeholder="admin"
                   className="w-full bg-[#1C0B50] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
                 />
               </div>
@@ -1832,7 +1825,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* ================================================================= */}
         {activeTab === 'PAYMENT_GATEWAY' && currentUser.role === 'SUPER_ADMIN' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-6 bg-[#160840] border border-[#00AEEF]/35 rounded-lg p-6 space-y-4">
+            <div className="lg:col-span-12 max-w-3xl bg-[#160840] border border-[#00AEEF]/35 rounded-lg p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="font-display text-3xl font-extrabold uppercase text-white">
@@ -1843,7 +1836,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </p>
                 </div>
                 <span className="font-mono text-xs px-2.5 py-1 rounded bg-[#1F0D54] border border-[#00AEEF]/40 text-[#CCFF00]">
-                  {gatewayInfo?.connectionStatus || 'CCAVENUE_SANDBOX_READY'}
+                  {gatewayInfo?.connectionStatus || 'CCAVENUE_LIVE_READY'}
                 </span>
               </div>
 
@@ -1853,38 +1846,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Environment Mode
                   </label>
                   <div className="inline-flex bg-[#120636] p-1 rounded border border-white/15">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setGwMode('TEST');
-                        if (gwGatewayUrl.includes('secure.ccavenue.com')) {
-                          setGwGatewayUrl(
-                            'https://test.ccavenue.com/transaction/transaction.do?command=initiateTransaction'
-                          );
-                        }
-                      }}
-                      className={`px-4 py-1.5 rounded font-bold uppercase ${
-                        gwMode === 'TEST' ? 'bg-[#00AEEF] text-[#0B0426]' : 'text-slate-300'
-                      }`}
-                    >
-                      Test / Sandbox
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setGwMode('LIVE');
-                        if (gwGatewayUrl.includes('test.ccavenue.com')) {
-                          setGwGatewayUrl(
-                            'https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction'
-                          );
-                        }
-                      }}
-                      className={`px-4 py-1.5 rounded font-bold uppercase ${
-                        gwMode === 'LIVE' ? 'bg-[#E11D74] text-white' : 'text-slate-300'
-                      }`}
-                    >
+                    <span className="px-4 py-1.5 rounded font-bold uppercase bg-[#E11D74] text-white">
                       Live Production
-                    </button>
+                    </span>
                   </div>
                 </div>
 
@@ -2021,89 +1985,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {gwTestStatusMsg}
                 </div>
               )}
-            </div>
-
-            <div className="lg:col-span-6 bg-[#160840] border border-[#CCFF00]/40 rounded-lg p-6 space-y-4">
-              <div>
-                <h2 className="font-display text-3xl font-extrabold uppercase text-white">
-                  CCAVENUE ENCRESP SIMULATOR
-                </h2>
-                <p className="text-[11px] text-slate-400 font-mono">
-                  Encrypts order response with AES-128-CBC Working Key &amp; tests /ccavResponseHandler
-                </p>
-              </div>
-
-              <div className="space-y-3 text-xs">
-                <div>
-                  <label className="block font-bold uppercase text-slate-300 mb-1">
-                    Order ID (Reference ID)
-                  </label>
-                  <select
-                    value={simRefId}
-                    onChange={(e) => setSimRefId(e.target.value)}
-                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono"
-                  >
-                    <option value="">-- Select Order Transaction --</option>
-                    {(gatewayInfo?.pendingTransactions || []).map((tx: any) => (
-                      <option key={tx.id} value={tx.reference_id}>
-                        {tx.reference_id} · {tx.full_name} (₹{tx.amount_inr} · {tx.status})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold uppercase text-slate-300 mb-1">
-                    CCAvenue Callback Scenario
-                  </label>
-                  <select
-                    value={simScenario}
-                    onChange={(e) => setSimScenario(e.target.value)}
-                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
-                  >
-                    <option value="VALID_PAID">order_status=Success (Valid AES-128-CBC encResp)</option>
-                    <option value="INVALID_SIGNATURE">Invalid Working Key Cipher (Reject 400)</option>
-                    <option value="DUPLICATE_EVENT">Duplicate Tracking ID Delivery (Idempotent)</option>
-                    <option value="PAYMENT_FAILED">order_status=Failure (Bank Declined)</option>
-                  </select>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={!simRefId}
-                  onClick={async () => {
-                    const res = await fetch('/api/admin/webhooks/simulate', {
-                      method: 'POST',
-                      headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${authToken}`,
-                      },
-                      body: JSON.stringify({
-                        referenceId: simRefId,
-                        scenario: simScenario,
-                        customEventId:
-                          simScenario === 'DUPLICATE_EVENT' ? lastSimEventId : undefined,
-                      }),
-                    });
-                    const data = await res.json();
-                    if (data.simulatedEventId && simScenario === 'VALID_PAID') {
-                      setLastSimEventId(data.simulatedEventId);
-                    }
-                    setSimResultBanner(`[${simScenario}] ${data.message}`);
-                    loadPaymentGateway();
-                    onPublicDataChanged();
-                  }}
-                  className="w-full py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] disabled:opacity-40 text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded flex items-center justify-center gap-2"
-                >
-                  <Play className="w-4 h-4" /> DISPATCH ENCRYPTED ENCRESP &gt;&gt;
-                </button>
-
-                {simResultBanner && (
-                  <div className="bg-[#0B2E38] border border-[#00AEEF] p-3 rounded text-xs text-white font-mono">
-                    {simResultBanner}
-                  </div>
-                )}
-              </div>
             </div>
           </div>
         )}

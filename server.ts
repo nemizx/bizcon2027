@@ -1209,6 +1209,24 @@ function hashPassword(password: string): string {
   return `${salt}:${derived}`;
 }
 
+// Seed default Site Admin account (admin / 12345678) if not already present
+const existingDefaultAdmin = db
+  .prepare("SELECT id FROM AdminUsers WHERE LOWER(email) = 'admin'")
+  .get() as { id: string } | undefined;
+
+if (!existingDefaultAdmin) {
+  db.prepare(`
+    INSERT INTO AdminUsers (id, name, email, password_hash, role, active, created_at)
+    VALUES (@id, @name, @email, @password_hash, 'SUPER_ADMIN', 1, @created_at)
+  `).run({
+    id: `adm_${crypto.randomUUID()}`,
+    name: 'Site Admin',
+    email: 'admin',
+    password_hash: hashPassword('12345678'),
+    created_at: new Date().toISOString(),
+  });
+}
+
 function verifyPassword(password: string, storedHash: string): boolean {
   const parts = storedHash.split(':');
   if (parts.length !== 2) return false;
@@ -1362,18 +1380,22 @@ function getActiveBadgeTemplate() {
 }
 
 function resolvePublicOrigin(req?: Request): string {
+  const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
   if (req) {
     const xfProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
     const xfHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
       .split(',')[0]
       .trim();
-    if (xfHost && !xfHost.includes('migindia.org')) {
-      const proto = xfProto || (xfHost.includes('localhost') ? 'http' : 'https');
+    if (xfHost) {
+      const isLocal = xfHost.startsWith('localhost') || xfHost.startsWith('127.0.0.1');
+      if (isLocal && envUrl) {
+        return envUrl;
+      }
+      const proto = xfProto || (isLocal ? 'http' : 'https');
       return `${proto}://${xfHost}`.replace(/\/+$/, '');
     }
   }
-  const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-  if (envUrl && !envUrl.includes('migindia.org')) {
+  if (envUrl) {
     return envUrl;
   }
   return `http://localhost:${PORT}`;
@@ -1519,7 +1541,6 @@ function buildCcavenueMerchantParamString(
 ): string {
   const gw = getGatewayCredentials();
   const appUrl = resolvePublicOrigin(req);
-  // Explicitly enforce this system's /ccavResponseHandler callback so CCAvenue returns directly to this system (never to migindia.org)
   const redirectUrl = `${appUrl}/ccavResponseHandler`;
   const cancelUrl = `${appUrl}/ccavResponseHandler`;
   const amountFormatted = Number(regRow.locked_fee_inr || 0).toFixed(2);
@@ -1887,6 +1908,7 @@ async function processCcavenueEncResponse(
 // 5. EXPRESS APPLICATION & CCAVENUE KIT ROUTES
 // ============================================================================
 const app = express();
+app.set('trust proxy', 1);
 
 // Parse URL-encoded bodies (required for CCAvenue POST callbacks to /ccavResponseHandler and /ccavRequestHandler)
 app.use(express.urlencoded({ extended: true, limit: '12mb' }));
@@ -1913,8 +1935,8 @@ app.post('/ccavRequestHandler', (req: Request, res: Response) => {
   const accessCode = gw.accessCode || 'CCAV_SANDBOX_ACCESS_CODE';
   const orderId = bodyParams.get('order_id') || '';
 
-  if (!gw.isConfigured && orderId) {
-    res.redirect(`/api/payments/ccavenue/redirect/${encodeURIComponent(orderId)}`);
+  if (!gw.isConfigured) {
+    res.status(503).send('CCAvenue Payment Gateway is not configured for live transactions. Please contact the administrator.');
     return;
   }
 
@@ -1966,9 +1988,12 @@ const handleCcavenueSystemCheckout = (req: Request, res: Response) => {
   const appUrl = resolvePublicOrigin(req);
   const bundle = buildCcavenueCheckoutBundle(regRow, referenceId, req);
 
-  // If live CCAvenue MID + Access Code + Working Key are configured AND user didn't force local simulator
-  if (gw.isConfigured && req.query.simulator !== '1') {
-    const formHtml = `<!DOCTYPE html>
+  if (!gw.isConfigured) {
+    res.status(503).send('CCAvenue Payment Gateway is not configured for live transactions. Please contact the administrator.');
+    return;
+  }
+
+  const formHtml = `<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
@@ -1987,229 +2012,7 @@ const handleCcavenueSystemCheckout = (req: Request, res: Response) => {
 </body>
 </html>`;
 
-    res.status(200).setHeader('Content-Type', 'text/html').send(formHtml);
-    return;
-  }
-
-  // Self-Contained In-System CCAvenue AES-128-CBC Checkout Page (encrypts real encResp and posts directly to /ccavResponseHandler on this system)
-  const trackingSuccess = `11200${Date.now().toString().slice(-7)}`;
-  const bankRefSuccess = `CCAV${Date.now().toString().slice(-6)}`;
-  const successRespQuery = new URLSearchParams({
-    order_id: referenceId,
-    tracking_id: trackingSuccess,
-    bank_ref_no: bankRefSuccess,
-    order_status: 'Success',
-    failure_message: '',
-    payment_mode: 'Unified Payments (UPI / NetBanking)',
-    card_name: 'CCAvenue Secure',
-    status_code: '0',
-    status_message: 'Transaction Successful',
-    currency: 'INR',
-    amount: Number(regRow.locked_fee_inr).toFixed(2),
-    billing_name: String(regRow.full_name || ''),
-    billing_email: String(regRow.email || ''),
-    billing_tel: String(regRow.phone || ''),
-    merchant_param1: String(regRow.opaque_qr_token || ''),
-    merchant_param2: String(regRow.id || ''),
-    merchant_param3: String(regRow.category_name_snapshot || ''),
-  }).toString();
-  const encRespSuccess = ccavEncrypt(successRespQuery, gw.effectiveWorkingKey);
-
-  const failRespQuery = new URLSearchParams({
-    order_id: referenceId,
-    tracking_id: `11209${Date.now().toString().slice(-7)}`,
-    bank_ref_no: '',
-    order_status: 'Failure',
-    failure_message: 'Payment Declined / Cancelled by User',
-    payment_mode: 'Unified Payments (UPI)',
-    card_name: 'CCAvenue Secure',
-    status_code: '1',
-    status_message: 'Transaction Declined',
-    currency: 'INR',
-    amount: Number(regRow.locked_fee_inr).toFixed(2),
-    billing_name: String(regRow.full_name || ''),
-    billing_email: String(regRow.email || ''),
-    billing_tel: String(regRow.phone || ''),
-    merchant_param1: String(regRow.opaque_qr_token || ''),
-  }).toString();
-  const encRespFailure = ccavEncrypt(failRespQuery, gw.effectiveWorkingKey);
-
-  const inSystemCheckoutHtml = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>CCAvenue Secure Payment Checkout — MIG BIZCON 2027</title>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      background: radial-gradient(circle at top, #1E0B54 0%, #0B0324 100%);
-      color: #FFFFFF;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-    }
-    .card {
-      width: 100%;
-      max-width: 560px;
-      background: #14073A;
-      border: 2px solid #00AEEF;
-      border-radius: 12px;
-      overflow: hidden;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.65);
-    }
-    .header {
-      background: #1C0A50;
-      padding: 20px 24px;
-      border-bottom: 1px solid rgba(0, 174, 239, 0.35);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .badge {
-      background: #CCFF00;
-      color: #0B0324;
-      font-family: monospace;
-      font-size: 11px;
-      font-weight: 800;
-      padding: 4px 8px;
-      border-radius: 4px;
-      text-transform: uppercase;
-    }
-    .content { padding: 24px; }
-    .row {
-      display: flex;
-      justify-content: space-between;
-      padding: 10px 0;
-      border-bottom: 1px solid rgba(255,255,255,0.1);
-      font-size: 13px;
-    }
-    .label { color: #94A3B8; }
-    .val { font-weight: 700; color: #FFFFFF; text-align: right; }
-    .amount-box {
-      background: #1B0B4C;
-      border: 1px solid rgba(0, 174, 239, 0.4);
-      border-radius: 8px;
-      padding: 16px;
-      margin: 18px 0;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .amount {
-      font-family: monospace;
-      font-size: 26px;
-      font-weight: 900;
-      color: #CCFF00;
-    }
-    .btn-pay {
-      width: 100%;
-      background: #CCFF00;
-      color: #0B0324;
-      border: none;
-      padding: 15px 20px;
-      font-size: 15px;
-      font-weight: 900;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      border-radius: 6px;
-      cursor: pointer;
-      margin-bottom: 10px;
-    }
-    .btn-pay:hover { background: #d9ff33; }
-    .btn-fail {
-      width: 100%;
-      background: transparent;
-      color: #FDA4AF;
-      border: 1px solid rgba(225, 29, 116, 0.5);
-      padding: 11px 16px;
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      border-radius: 6px;
-      cursor: pointer;
-    }
-    .meta {
-      margin-top: 16px;
-      padding: 12px;
-      background: rgba(0,0,0,0.3);
-      border-radius: 6px;
-      font-family: monospace;
-      font-size: 11px;
-      color: #94A3B8;
-      word-break: break-all;
-    }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <div class="header">
-      <div>
-        <div style="font-size:11px;font-family:monospace;color:#00AEEF;letter-spacing:1.5px;font-weight:700;">CCAVENUE INTEGRATED SYSTEM CHECKOUT</div>
-        <div style="font-size:20px;font-weight:900;margin-top:2px;">MIG BIZCON 2027</div>
-      </div>
-      <span class="badge">AES-128-CBC ACTIVE</span>
-    </div>
-    <div class="content">
-      <div class="row">
-        <span class="label">Order ID (Reference)</span>
-        <span class="val" style="font-family:monospace;color:#00AEEF;">${referenceId}</span>
-      </div>
-      <div class="row">
-        <span class="label">Delegate Name</span>
-        <span class="val">${regRow.full_name}</span>
-      </div>
-      <div class="row">
-        <span class="label">Email &amp; Mobile</span>
-        <span class="val">${regRow.email} · ${regRow.phone}</span>
-      </div>
-      <div class="row">
-        <span class="label">Pass Category</span>
-        <span class="val">${regRow.category_name_snapshot}</span>
-      </div>
-      <div class="row">
-        <span class="label">Return Callback Handler</span>
-        <span class="val" style="font-family:monospace;font-size:11px;">${appUrl}/ccavResponseHandler</span>
-      </div>
-
-      <div class="amount-box">
-        <div>
-          <div style="font-size:11px;color:#CBD5E1;text-transform:uppercase;">Total Payable (Incl. 18% GST)</div>
-          <div style="font-size:11px;color:#00AEEF;font-family:monospace;">Currency: INR</div>
-        </div>
-        <div class="amount">₹${Number(regRow.locked_fee_inr).toLocaleString('en-IN')}</div>
-      </div>
-
-      <form method="post" action="${appUrl}/ccavResponseHandler">
-        <input type="hidden" name="encResp" value="${encRespSuccess}" />
-        <input type="hidden" name="orderNo" value="${referenceId}" />
-        <button type="submit" class="btn-pay">
-          AUTHORIZE &amp; COMPLETE CCAVENUE PAYMENT (₹${Number(regRow.locked_fee_inr).toLocaleString('en-IN')}) &gt;&gt;
-        </button>
-      </form>
-
-      <form method="post" action="${appUrl}/ccavResponseHandler">
-        <input type="hidden" name="encResp" value="${encRespFailure}" />
-        <input type="hidden" name="orderNo" value="${referenceId}" />
-        <button type="submit" class="btn-fail">
-          Simulate Cancelled / Failed Transaction
-        </button>
-      </form>
-
-      <div class="meta">
-        <div><strong>AES-128-CBC encRequest Preview:</strong> ${bundle.encRequest.slice(0, 64)}...</div>
-        <div style="margin-top:4px;">Posts encrypted <code>encResp</code> directly to <code>/ccavResponseHandler</code> inside this system and unlocks your QR Pass &amp; GST Invoice immediately.</div>
-      </div>
-    </div>
-  </div>
-</body>
-</html>`;
-
-  res.status(200).setHeader('Content-Type', 'text/html').send(inSystemCheckoutHtml);
+  res.status(200).setHeader('Content-Type', 'text/html').send(formHtml);
 };
 
 app.get('/api/payments/ccavenue/redirect/:referenceId', handleCcavenueSystemCheckout);
@@ -3687,63 +3490,6 @@ app.post('/api/tickets/:token/retry-payment', async (req: Request, res: Response
   });
 });
 
-// Sandbox Test Mode CCAvenue encResp Trigger for Attendee Test Checkout (Only active when Gateway Mode === 'TEST')
-app.post('/api/tickets/:token/test-webhook-checkout', async (req: Request, res: Response) => {
-  const gw = getGatewayCredentials();
-  if (gw.mode !== 'TEST') {
-    res.status(403).json({
-      error: 'Test sandbox checkout is disabled when CCAvenue Payment Gateway is in LIVE mode.',
-    });
-    return;
-  }
-
-  const token = String(req.params.token || '').trim();
-  const { outcome } = req.body || {}; // 'paid' | 'failed'
-  const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as Record<string, any> | undefined;
-  if (!reg) {
-    res.status(404).json({ error: 'Registration not found.' });
-    return;
-  }
-
-  const latestTx = db
-    .prepare('SELECT * FROM PaymentTransactions WHERE registration_id = ? ORDER BY created_at DESC LIMIT 1')
-    .get(reg.id) as Record<string, any> | undefined;
-
-  if (!latestTx) {
-    res.status(400).json({ error: 'No payment transaction found for this registration.' });
-    return;
-  }
-
-  const trackingId = `11200${Date.now().toString().slice(-7)}`;
-  const bankRefNo = `CCAV${Date.now().toString().slice(-6)}`;
-  const orderStatus = outcome === 'failed' ? 'Failure' : 'Success';
-  const statusMessage = outcome === 'failed' ? 'Transaction Declined by Bank' : 'Transaction Successful';
-
-  const ccavRespParams = new URLSearchParams({
-    order_id: String(latestTx.reference_id),
-    tracking_id: trackingId,
-    bank_ref_no: bankRefNo,
-    order_status: orderStatus,
-    failure_message: outcome === 'failed' ? 'Simulated Bank Decline' : '',
-    payment_mode: 'Unified Payments (UPI)',
-    card_name: 'UPI',
-    status_code: '0',
-    status_message: statusMessage,
-    currency: 'INR',
-    amount: Number(latestTx.amount_inr).toFixed(2),
-    billing_name: String(reg.full_name || ''),
-    billing_email: String(reg.email || ''),
-    billing_tel: String(reg.phone || ''),
-    merchant_param1: String(reg.opaque_qr_token || ''),
-    merchant_param2: String(reg.id || ''),
-    merchant_param3: String(reg.category_name_snapshot || ''),
-  }).toString();
-
-  const encResp = ccavEncrypt(ccavRespParams, gw.effectiveWorkingKey);
-  const result = await processCcavenueEncResponse(encResp, gw.effectiveWorkingKey);
-  res.status(result.status).json(result);
-});
-
 // ----------------------------------------------------------------------------
 // C. AUTHENTICATION: USER E-MAIL OTP LOGIN & SITE ADMIN CREDENTIAL LOGIN
 // ----------------------------------------------------------------------------
@@ -4791,74 +4537,6 @@ app.post(
 
     recordAuditLog(session, 'TEST_PAYMENT_GATEWAY', 'GatewayConfig/1', { status });
     res.json({ ok: true, status, message, lastTestAt: now });
-  }
-);
-
-// Admin CCAvenue AES-128-CBC encResp Callback Simulator
-app.post(
-  '/api/admin/webhooks/simulate',
-  requireRole(['SUPER_ADMIN']),
-  async (req: Request, res: Response) => {
-    const session = (req as any).adminSession as AdminSession;
-    const { referenceId, scenario, customEventId } = req.body || {};
-    // scenario: 'VALID_PAID' | 'INVALID_SIGNATURE' | 'DUPLICATE_EVENT' | 'PAYMENT_FAILED' | 'AMOUNT_MISMATCH'
-
-    const tx = db
-      .prepare('SELECT * FROM PaymentTransactions WHERE reference_id = ?')
-      .get(referenceId) as Record<string, any> | undefined;
-
-    if (!tx) {
-      res.status(404).json({ error: 'Select a valid Payment Transaction Order ID to simulate.' });
-      return;
-    }
-
-    const gw = getGatewayCredentials();
-    const trackingId =
-      scenario === 'DUPLICATE_EVENT' && customEventId
-        ? String(customEventId).replace(/^ccav_[^_]+_/, '')
-        : `11200${Date.now().toString().slice(-7)}`;
-
-    const orderStatus = scenario === 'PAYMENT_FAILED' ? 'Failure' : 'Success';
-    const simulatedAmountInr =
-      scenario === 'AMOUNT_MISMATCH'
-        ? Math.max(1, Number(tx.amount_inr) - 500)
-        : Number(tx.amount_inr);
-
-    const ccavRespString = new URLSearchParams({
-      order_id: String(tx.reference_id),
-      tracking_id: trackingId,
-      bank_ref_no: `CCAV${Date.now().toString().slice(-6)}`,
-      order_status: orderStatus,
-      failure_message: scenario === 'PAYMENT_FAILED' ? 'Simulated Bank Decline' : '',
-      payment_mode: 'Net Banking',
-      card_name: 'HDFC Bank',
-      status_code: '0',
-      status_message:
-        orderStatus === 'Success' ? 'Transaction Successful' : 'Transaction Declined',
-      currency: 'INR',
-      amount: simulatedAmountInr.toFixed(2),
-    }).toString();
-
-    const encryptionKeyToUse =
-      scenario === 'INVALID_SIGNATURE'
-        ? 'forged_invalid_ccavenue_working_key_0000'
-        : gw.effectiveWorkingKey;
-
-    const encResp = ccavEncrypt(ccavRespString, encryptionKeyToUse);
-    const result = await processCcavenueEncResponse(encResp, gw.effectiveWorkingKey);
-
-    recordAuditLog(session, 'SIMULATE_CCAVENUE_CALLBACK', `PaymentTransactions/${tx.reference_id}`, {
-      scenario,
-      trackingId,
-      resultOk: result.ok,
-      message: result.message,
-    });
-
-    res.status(200).json({
-      ...result,
-      simulatedEventId: `ccav_${tx.reference_id}_${trackingId}_${orderStatus.toUpperCase()}`,
-      scenario,
-    });
   }
 );
 

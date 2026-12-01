@@ -521,7 +521,7 @@ export default function App() {
               }}
               className="block text-[#00AEEF] font-bold"
             >
-              MIG Awards 2027 (/awards)
+              MIG Awards 2027
             </a>
             <button
               type="button"
@@ -1185,7 +1185,7 @@ export default function App() {
                   }}
                   className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded-sm transition-colors inline-flex items-center gap-2"
                 >
-                  <span>VIEW /AWARDS &amp; QR CODE</span>
+                  <span>VIEW AWARDS &amp; QR CODE</span>
                   <ArrowRight className="w-4 h-4" />
                 </a>
                 <a

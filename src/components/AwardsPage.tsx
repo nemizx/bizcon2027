@@ -5,7 +5,6 @@ import {
   BizconLogoLockup,
   FlameUniversityLogo,
   MigOfficialCrest,
-  PartnerSponsorStrip,
 } from './BrandGraphics';
 import {
   Award,
@@ -16,8 +15,6 @@ import {
   MessageCircle,
   QrCode,
   ArrowLeft,
-  Sparkles,
-  Trophy,
   Building2,
   TrendingUp,
 } from 'lucide-react';
@@ -27,9 +24,6 @@ export const NOMINATION_GOOGLE_FORM_URL =
 
 export const AWARDS_WHATSAPP_SHARE_URL =
   'https://api.whatsapp.com/send/?text=MIG+Awards+2027+%E2%80%93+Nominations+Open%21+Apply+by+10th+December+2026%3A+https%3A%2F%2Fmigindia.org%2Fawards%2Fmig-awards-2027%2F&type=custom_url&app_absent=0';
-
-export const OFFICIAL_AWARDS_FLYER_URL =
-  '/assets/aistudio/WhatsApp_Image_2026-12-01_at_16.56.12_8040b62a.jpeg';
 
 export interface AwardCategoryItem {
   number: string;
@@ -149,26 +143,23 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#14073A]">
       {/* =================================================================== */}
-      {/* HERO BANNER — MIG AWARDS 2027 (ROYAL INDIGO + GOLD + CYAN ACCENTS)  */}
+      {/* HERO BANNER — MIG AWARDS 2027                                       */}
       {/* =================================================================== */}
-      <section className="relative overflow-hidden bizcon-hero-surface border-b-2 border-[#00AEEF]/35 text-white">
+      <section className="relative overflow-hidden bg-white border-b-2 border-[#00AEEF]/35 text-[#14073A]">
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-16">
-          {/* Top Breadcrumb & Back to Conclave link */}
-          <div className="flex flex-wrap items-center justify-between gap-4 pb-6 mb-6 border-b border-white/15">
+          {/* Top Back to Conclave link */}
+          <div className="flex flex-wrap items-center justify-between gap-4 pb-6 mb-6 border-b border-slate-200">
             <button
               type="button"
               onClick={onBackToConclave}
-              className="inline-flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-[#00AEEF] hover:text-white transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 text-sm font-mono font-bold uppercase tracking-wider text-[#14073A] hover:text-[#0088CC] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" /> Back to MIG BIZCON 2027 Conclave
             </button>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded bg-white/10 border border-[#CCFF00]/40 text-xs font-mono font-bold uppercase tracking-widest text-[#CCFF00]">
-              <Trophy className="w-3.5 h-3.5" /> /awards · MIG AWARDS 2027
-            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-            {/* Left 7 Columns: Call for Nominations, Key Dates & Primary CTAs */}
+            {/* Left 7 Columns: Key Dates & Primary CTAs */}
             <div className="lg:col-span-7 space-y-6">
               <div className="flex flex-wrap items-center gap-5">
                 <BizconLogoLockup
@@ -182,26 +173,22 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
                 />
               </div>
 
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded bg-[#00AEEF]/15 border border-[#00AEEF]/45 text-xs font-mono font-extrabold uppercase tracking-[0.2em] text-[#00AEEF]">
-                <Sparkles className="w-3.5 h-3.5" /> CALL FOR NOMINATIONS · MAHESHWARI ONLY
-              </div>
-
               <div className="space-y-2">
-                <h1 className="font-display text-5xl sm:text-6xl lg:text-7xl font-black uppercase tracking-tight leading-none text-white">
-                  MIG AWARDS <span className="text-[#00AEEF]">2027</span> &gt;&gt;
+                <h1 className="font-display text-5xl sm:text-6xl lg:text-7xl font-black uppercase tracking-tight leading-none text-[#14073A]">
+                  MIG AWARDS <span className="text-[#0088CC]">2027</span> &gt;&gt;
                 </h1>
-                <p className="font-display text-2xl sm:text-3xl font-extrabold uppercase tracking-wide text-[#CCFF00]">
+                <p className="font-display text-2xl sm:text-4xl font-black uppercase tracking-wide text-[#14073A]">
                   Honoring Visionaries, Inspirers &amp; Change Makers
                 </p>
               </div>
 
-              <div className="space-y-3 text-sm sm:text-base text-slate-200 leading-relaxed max-w-2xl">
+              <div className="space-y-3 text-base sm:text-lg font-bold text-[#14073A] leading-relaxed max-w-2xl">
                 <p>
-                  <strong className="text-white">
+                  <strong className="font-black text-[#14073A]">
                     Mahesh Industrial Group (MIG)
                   </strong>{' '}
                   invites entries for the{' '}
-                  <strong className="text-[#00AEEF]">MIG Awards 2027</strong>{' '}
+                  <strong className="font-black text-[#0088CC]">MIG Awards 2027</strong>{' '}
                   from all eligible Maheshwari members across India.
                 </p>
                 <p>
@@ -270,11 +257,9 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
                   <span>Share via Whatsapp</span>
                 </a>
               </div>
-
-              <PartnerSponsorStrip />
             </div>
 
-            {/* Right 5 Columns: Scannable QR Code Card & Official Flyer Preview */}
+            {/* Right 5 Columns: Scannable QR Code Card */}
             <div className="lg:col-span-5">
               <div className="bg-[#15083E]/95 border-2 border-[#00AEEF] rounded-2xl p-6 shadow-2xl space-y-5">
                 <div className="flex items-center justify-between border-b border-white/15 pb-3.5">
@@ -306,31 +291,8 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
                     MIG AWARDS 2027 · NOMINATION FORM
                   </div>
                   <div className="text-xs text-slate-600 mt-0.5">
-                    Scan with your phone camera or click below to open the
-                    official Google Form
+                    Scan with your phone camera to open the official Google Form
                   </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <a
-                    href={NOMINATION_GOOGLE_FORM_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full py-3 px-4 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded text-center inline-flex items-center justify-center gap-1.5"
-                  >
-                    <span>Apply/Nominate now</span>
-                    <ExternalLink className="w-4 h-4" />
-                  </a>
-
-                  <a
-                    href={AWARDS_WHATSAPP_SHARE_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full py-3 px-4 bg-[#25D366] hover:bg-[#20bd5a] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded text-center inline-flex items-center justify-center gap-1.5"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>Share via Whatsapp</span>
-                  </a>
                 </div>
 
                 <div className="pt-3 border-t border-white/15 flex items-center justify-between text-xs text-slate-300">
@@ -356,32 +318,11 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div>
               <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#0088CC]">
-                ELIGIBILITY &amp; TURNOVER BENCHMARKS · (MAHESHWARI ONLY)
+                ELIGIBILITY &amp; TURNOVER BENCHMARKS
               </div>
               <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase text-[#14073A] mt-1">
                 AWARD CATEGORIES &gt;&gt;
               </h2>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <a
-                href={NOMINATION_GOOGLE_FORM_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-5 py-2.5 bg-[#14073A] hover:bg-[#00AEEF] text-white hover:text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded-sm transition-colors inline-flex items-center gap-2"
-              >
-                <span>Apply/Nominate now</span>
-                <ExternalLink className="w-4 h-4" />
-              </a>
-              <a
-                href={AWARDS_WHATSAPP_SHARE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-5 py-2.5 bg-[#25D366] hover:bg-[#20bd5a] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded-sm transition-colors inline-flex items-center gap-2"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>Share via Whatsapp</span>
-              </a>
             </div>
           </div>
 
@@ -420,7 +361,7 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-6 pt-4 border-t border-slate-200 space-y-3">
+                <div className="mt-6 pt-4 border-t border-slate-200">
                   <div className="bg-[#160840] text-white rounded-xl p-3.5 space-y-1">
                     <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-[#CCFF00]">
                       <TrendingUp className="w-3.5 h-3.5" /> REQUIREMENT / TURNOVER
@@ -429,16 +370,6 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
                       {cat.turnoverHeadline}
                     </div>
                   </div>
-
-                  <a
-                    href={NOMINATION_GOOGLE_FORM_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full py-2.5 bg-[#00AEEF] hover:bg-[#14073A] text-[#0B0426] hover:text-white font-display font-extrabold text-lg uppercase tracking-wider rounded-sm transition-colors flex items-center justify-center gap-2"
-                  >
-                    <span>Apply/Nominate now</span>
-                    <ExternalLink className="w-4 h-4" />
-                  </a>
                 </div>
               </div>
             ))}
@@ -447,11 +378,10 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
       </section>
 
       {/* =================================================================== */}
-      {/* OFFICIAL AWARDS POSTER & QR SHARE SECTION                           */}
+      {/* OFFICIAL ANNOUNCEMENT SECTION                                       */}
       {/* =================================================================== */}
       <section className="py-16 bizcon-indigo-section border-b border-[#00AEEF]/25 text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-6 space-y-6">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded bg-white/10 border border-white/15 text-xs font-mono font-bold uppercase tracking-widest text-[#CCFF00]">
               OFFICIAL ANNOUNCEMENT · MIG BIZCON 2027
             </div>
@@ -522,18 +452,6 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
                 <span>Register for BizCon 2027</span>
               </button>
             </div>
-          </div>
-
-          {/* Official MIG Awards 2027 Flyer Showcase */}
-          <div className="lg:col-span-6 flex justify-center">
-            <div className="bg-white p-3 rounded-2xl shadow-2xl border-2 border-[#00AEEF] max-w-md w-full">
-              <img
-                src={OFFICIAL_AWARDS_FLYER_URL}
-                alt="MIG Awards 2027 Official Call for Nominations Poster"
-                className="w-full h-auto rounded-xl object-contain"
-              />
-            </div>
-          </div>
         </div>
       </section>
 
