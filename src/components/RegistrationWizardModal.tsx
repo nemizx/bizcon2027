@@ -162,6 +162,8 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
   const [phone, setPhone] = useState<string>('');
   const [profileImageData, setProfileImageData] = useState<string>('');
   const [company, setCompany] = useState<string>('');
+  const [gstin, setGstin] = useState<string>('');
+  const [migMemberNumber, setMigMemberNumber] = useState<string>('');
   const [designation, setDesignation] = useState<string>('');
   const [industry, setIndustry] = useState<string>(INDUSTRIES_LIST[0]);
 
@@ -629,6 +631,16 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     [activeCategories, selectedCategoryId]
   );
 
+  const isMigMemberCategory = useMemo(() => {
+    if (!selectedCategory) return false;
+    const catName = selectedCategory.name.toLowerCase();
+    return (
+      selectedCategory.id === 'cat_member' ||
+      catName.includes('mig member') ||
+      (catName.includes('member') && !catName.includes('non-member'))
+    );
+  }, [selectedCategory]);
+
   // Prices are strictly what you see (no discounting) + 18% GST everywhere
   const basePassFeeInr = selectedCategory?.fee_inr ?? 5000;
   const selectedStayObj =
@@ -798,6 +810,8 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
           email: email.trim(),
           phone: phone.trim(),
           company: company.trim(),
+          gstin: gstin.trim().toUpperCase(),
+          mig_member_number: isMigMemberCategory ? migMemberNumber.trim() : '',
           designation: designation.trim(),
           industry,
           city: city.trim(),
@@ -1009,6 +1023,22 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                     DELEGATE DETAILS &gt;&gt;
                   </h3>
                 </div>
+
+                {/* MIG Member Number Input when registering under MIG Member category */}
+                {isMigMemberCategory && (
+                  <div className="bg-[#1B0B4E] border border-[#00AEEF]/50 rounded-lg p-4">
+                    <label className="block text-xs font-bold uppercase text-[#00AEEF] mb-1">
+                      MIG Member Number ({selectedCategory?.name})
+                    </label>
+                    <input
+                      type="text"
+                      value={migMemberNumber}
+                      onChange={(e) => setMigMemberNumber(e.target.value)}
+                      placeholder="Enter your MIG Membership Number (e.g. MIG-PUNE-1042)"
+                      className="w-full bg-[#130738] border border-[#00AEEF]/40 rounded px-3.5 py-2.5 text-sm font-mono text-white focus:outline-none focus:border-[#00AEEF]"
+                    />
+                  </div>
+                )}
 
                 {/* 3 Separate Name Inputs: First Name, Middle Name, Last Name */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -1293,6 +1323,20 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
 
                   <div>
                     <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                      GSTIN Number (Optional — For Company Tax Invoice)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={15}
+                      value={gstin}
+                      onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                      placeholder="e.g. 27AAAAA0000A1Z5 (Optional)"
+                      className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm font-mono uppercase text-white focus:outline-none focus:border-[#00AEEF]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
                       Designation / Role *
                     </label>
                     <input
@@ -1305,7 +1349,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                     />
                   </div>
 
-                  <div className="sm:col-span-2">
+                  <div>
                     <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
                       Industry Sector *
                     </label>
@@ -1508,13 +1552,13 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                     </div>
                   )}
 
-                  {/* Embedded Live Selfie Camera Viewfinder */}
+                  {/* Embedded Live Selfie Camera Viewfinder with On-Screen Portrait Framing Overlay */}
                   {isCameraOpen && (
                     <div className="bg-[#110633] border-2 border-[#00AEEF] rounded-lg p-4 flex flex-col items-center space-y-3">
-                      <div className="text-xs font-mono uppercase text-[#00AEEF]">
-                        LIVE SELFIE CAMERA — ALIGN YOUR FACE IN THE FRAME
+                      <div className="text-xs font-mono font-bold uppercase text-[#CCFF00]">
+                        ALIGN YOUR HEAD &amp; SHOULDERS INSIDE THE ON-SCREEN FRAME
                       </div>
-                      <div className="relative w-64 h-64 rounded-lg overflow-hidden border-2 border-[#CCFF00] bg-black">
+                      <div className="relative w-72 h-72 rounded-xl overflow-hidden border-2 border-[#00AEEF] bg-black shadow-2xl">
                         <video
                           ref={videoRef}
                           autoPlay
@@ -1524,6 +1568,82 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                             cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
                           }`}
                         />
+
+                        {/* On-Screen Selfie Portrait Alignment Frame Overlay */}
+                        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-between p-3">
+                          <svg
+                            viewBox="0 0 280 280"
+                            className="absolute inset-0 w-full h-full"
+                            aria-hidden="true"
+                          >
+                            {/* Subtle outer framing mask */}
+                            <rect
+                              x="20"
+                              y="20"
+                              width="240"
+                              height="240"
+                              rx="22"
+                              fill="none"
+                              stroke="rgba(0, 174, 239, 0.55)"
+                              strokeWidth="2"
+                              strokeDasharray="6 4"
+                            />
+                            {/* Corner Framing Brackets */}
+                            <path
+                              d="M 20 52 L 20 28 Q 20 20 28 20 L 52 20"
+                              fill="none"
+                              stroke="#CCFF00"
+                              strokeWidth="4"
+                              strokeLinecap="round"
+                            />
+                            <path
+                              d="M 228 20 L 252 20 Q 260 20 260 28 L 260 52"
+                              fill="none"
+                              stroke="#CCFF00"
+                              strokeWidth="4"
+                              strokeLinecap="round"
+                            />
+                            <path
+                              d="M 20 228 L 20 252 Q 20 260 28 260 L 52 260"
+                              fill="none"
+                              stroke="#CCFF00"
+                              strokeWidth="4"
+                              strokeLinecap="round"
+                            />
+                            <path
+                              d="M 228 260 L 252 260 Q 260 260 260 252 L 260 228"
+                              fill="none"
+                              stroke="#CCFF00"
+                              strokeWidth="4"
+                              strokeLinecap="round"
+                            />
+                            {/* Head Oval & Shoulders Alignment Guide */}
+                            <ellipse
+                              cx="140"
+                              cy="112"
+                              rx="46"
+                              ry="58"
+                              fill="none"
+                              stroke="#00AEEF"
+                              strokeWidth="2.5"
+                              strokeDasharray="5 5"
+                            />
+                            <path
+                              d="M 56 246 C 64 196, 100 182, 140 182 C 180 182, 216 196, 224 246"
+                              fill="none"
+                              stroke="#00AEEF"
+                              strokeWidth="2.5"
+                              strokeDasharray="5 5"
+                            />
+                          </svg>
+
+                          <span className="relative z-10 px-2.5 py-0.5 rounded bg-black/65 border border-[#00AEEF]/60 text-[10px] font-mono font-bold uppercase text-[#00AEEF]">
+                            BADGE PORTRAIT FRAME
+                          </span>
+                          <span className="relative z-10 px-2.5 py-0.5 rounded bg-black/65 border border-[#CCFF00]/60 text-[10px] font-mono font-bold uppercase text-[#CCFF00]">
+                            CENTER FACE &amp; SHOULDERS HERE
+                          </span>
+                        </div>
                       </div>
                       <div className="flex flex-wrap items-center justify-center gap-3">
                         <button

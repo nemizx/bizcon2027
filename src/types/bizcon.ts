@@ -46,6 +46,21 @@ export interface WallSettings {
   maxCards: number;
 }
 
+export interface SpeakerItem {
+  id: string;
+  name: string;
+  image_url: string;
+  time_label: string;
+  topic: string;
+}
+
+export interface SponsorItem {
+  id: string;
+  name: string;
+  logo_url?: string;
+  image_url?: string;
+}
+
 export type SessionType =
   | 'KEYNOTE'
   | 'MASTERCLASS'
@@ -106,6 +121,8 @@ export interface EventSettings {
   highlights: HighlightItem[];
   target_audience: TargetAudienceItem[];
   faqs: FaqItem[];
+  speakers?: SpeakerItem[];
+  sponsors?: SponsorItem[];
   contact: ContactInfo;
   terms_content: string;
   privacy_content: string;
@@ -241,6 +258,8 @@ export interface AttendeeTicketPayload {
   email?: string;
   phone?: string;
   company: string;
+  gstin?: string;
+  mig_member_number?: string;
   designation: string;
   industry: string;
   city: string;

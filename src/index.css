@@ -48,3 +48,50 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+.bizcon-indigo-section {
+  background: linear-gradient(180deg, #15073E 0%, #110533 100%);
+  background-image:
+    radial-gradient(circle at 82% 18%, rgba(0, 174, 239, 0.12) 0%, transparent 48%),
+    radial-gradient(circle at 14% 78%, rgba(123, 97, 255, 0.14) 0%, transparent 52%),
+    linear-gradient(180deg, #160842 0%, #10042E 100%);
+}
+
+@keyframes bizconMarqueeLR {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+@keyframes bizconMarqueeRL {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.bizcon-marquee-lr {
+  display: flex;
+  width: max-content;
+  animation: bizconMarqueeLR 48s linear infinite;
+}
+
+.bizcon-marquee-lr:hover {
+  animation-play-state: paused;
+}
+
+.bizcon-marquee-rl {
+  display: flex;
+  width: max-content;
+  animation: bizconMarqueeRL 42s linear infinite;
+}
+
+.bizcon-marquee-rl:hover {
+  animation-play-state: paused;
+}
+

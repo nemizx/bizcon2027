@@ -1,0 +1,504 @@
+import { AttendeeTicketPayload, EventSettings } from '../types/bizcon';
+import {
+  OFFICIAL_BIZCON_LOGO_ASSET,
+  OFFICIAL_MIG_LOGO_ASSET,
+} from '../components/BrandGraphics';
+
+/**
+ * Loads an image safely for offscreen canvas drawing
+ */
+function loadImageForPdf(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    if (!src) {
+      resolve(null);
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+/**
+ * Converts a JPEG data URL and pixel dimensions into a valid single-page PDF 1.4 Blob
+ */
+export function jpegDataUrlToPdfBlob(
+  jpegDataUrl: string,
+  widthPx: number,
+  heightPx: number
+): Blob {
+  const base64Data = jpegDataUrl.split(',')[1] || '';
+  const binaryStr = atob(base64Data);
+  const jpegBytes = new Uint8Array(binaryStr.length);
+  for (let i = 0; i < binaryStr.length; i++) {
+    jpegBytes[i] = binaryStr.charCodeAt(i);
+  }
+
+  // Scale pixel dimensions to PDF points (72 dpi base, scaled cleanly to fit standard page proportions)
+  const pdfWidth = Math.round(widthPx * 0.5);
+  const pdfHeight = Math.round(heightPx * 0.5);
+
+  const encoder = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  const offsets: number[] = [0];
+  let byteLength = 0;
+
+  const pushText = (txt: string) => {
+    const arr = encoder.encode(txt);
+    chunks.push(arr);
+    byteLength += arr.byteLength;
+  };
+
+  const pushBytes = (arr: Uint8Array) => {
+    chunks.push(arr);
+    byteLength += arr.byteLength;
+  };
+
+  const markObj = () => {
+    offsets.push(byteLength);
+  };
+
+  pushText('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n');
+
+  // Object 1: Catalog
+  markObj();
+  pushText('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+
+  // Object 2: Pages
+  markObj();
+  pushText('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+
+  // Object 3: Page
+  markObj();
+  pushText(
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Im0 4 0 R >> >> /MediaBox [0 0 ${pdfWidth} ${pdfHeight}] /Contents 5 0 R >>\nendobj\n`
+  );
+
+  // Object 4: JPEG XObject
+  markObj();
+  pushText(
+    `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${widthPx} /Height ${heightPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.byteLength} >>\nstream\n`
+  );
+  pushBytes(jpegBytes);
+  pushText('\nendstream\nendobj\n');
+
+  // Object 5: Content Stream
+  const contentStream = `q\n${pdfWidth} 0 0 ${pdfHeight} 0 0 cm\n/Im0 Do\nQ\n`;
+  markObj();
+  pushText(
+    `5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream\nendobj\n`
+  );
+
+  const xrefOffset = byteLength;
+  pushText(`xref\n0 ${offsets.length}\n`);
+  pushText('0000000000 65535 f \n');
+  for (let i = 1; i < offsets.length; i++) {
+    const offStr = String(offsets[i]).padStart(10, '0');
+    pushText(`${offStr} 00000 n \n`);
+  }
+
+  pushText(
+    `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`
+  );
+
+  return new Blob(chunks as unknown as BlobPart[], { type: 'application/pdf' });
+}
+
+/**
+ * Triggers a browser file download for a Blob
+ */
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/**
+ * Converts a rendered badge PNG/JPEG DataURL into a downloadable PDF document
+ */
+export async function downloadBadgeAsPdf(
+  badgeImageDataUrl: string,
+  filename: string
+): Promise<void> {
+  const img = await loadImageForPdf(badgeImageDataUrl);
+  const width = img?.naturalWidth || 1080;
+  const height = img?.naturalHeight || 1350;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.fillStyle = '#120636';
+  ctx.fillRect(0, 0, width, height);
+  if (img) {
+    ctx.drawImage(img, 0, 0, width, height);
+  }
+
+  const jpegUrl = canvas.toDataURL('image/jpeg', 0.96);
+  const pdfBlob = jpegDataUrlToPdfBlob(jpegUrl, width, height);
+  triggerBlobDownload(pdfBlob, filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
+}
+
+/**
+ * Generates and downloads an official Company GST Tax Invoice PDF containing both the
+ * BIZCON Logo and MIG Crest Logo, Company Name, GSTIN, Delegate Details, and 18% GST Breakdown.
+ */
+export async function downloadCompanyGstInvoicePdf(
+  ticket: AttendeeTicketPayload,
+  settings: EventSettings | null
+): Promise<void> {
+  const width = 1240;
+  const height = 1754; // A4 @ 150 DPI
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  // Crisp White Page Background
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+
+  // Deep Royal Indigo Top Banner Header
+  const headerGrad = ctx.createLinearGradient(0, 0, width, 240);
+  headerGrad.addColorStop(0, '#130738');
+  headerGrad.addColorStop(1, '#1E0D54');
+  ctx.fillStyle = headerGrad;
+  ctx.fillRect(0, 0, width, 240);
+
+  // Cyan Bottom Rule on Header
+  ctx.fillStyle = '#00AEEF';
+  ctx.fillRect(0, 240, width, 6);
+
+  // Load Official BIZCON and MIG Logos
+  const bizconLogoUrl = settings?.bizcon_logo_url || OFFICIAL_BIZCON_LOGO_ASSET;
+  const migLogoUrl = settings?.mig_logo_url || OFFICIAL_MIG_LOGO_ASSET;
+  const [bizconImg, migImg] = await Promise.all([
+    loadImageForPdf(bizconLogoUrl),
+    loadImageForPdf(migLogoUrl),
+  ]);
+
+  // Draw BIZCON Logo on Left of Header
+  if (bizconImg) {
+    const targetH = 115;
+    const ratio = bizconImg.width / Math.max(1, bizconImg.height);
+    const targetW = Math.min(360, targetH * ratio);
+    ctx.drawImage(bizconImg, 64, 62, targetW, targetH);
+  } else {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '900 44px "Big Shoulders Display", sans-serif';
+    ctx.fillText('MIG BIZCON 2027', 64, 130);
+  }
+
+  // Draw MIG Crest inside White Circular Badge on Right of Header
+  const crestCenterX = width - 135;
+  const crestCenterY = 120;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(crestCenterX, crestCenterY, 64, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#D4AF37';
+  ctx.stroke();
+  ctx.restore();
+
+  if (migImg) {
+    ctx.drawImage(migImg, crestCenterX - 52, crestCenterY - 52, 104, 104);
+  }
+
+  // Center-Right Title in Header
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#00AEEF';
+  ctx.font = '700 18px "JetBrains Mono", monospace';
+  ctx.fillText('TAX INVOICE / OFFICIAL RECEIPT', width - 225, 108);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 42px "Big Shoulders Display", sans-serif';
+  ctx.fillText('MIG BIZCON 2027', width - 225, 152);
+  ctx.fillStyle = '#C4B8F0';
+  ctx.font = '500 16px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('08–09 Jan 2027 • FLAME University, Pune', width - 225, 180);
+
+  ctx.textAlign = 'left';
+
+  // Invoice Metadata Strip
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillRect(64, 280, width - 128, 110);
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(64, 280, width - 128, 110);
+
+  const invoiceNo = `INV-${ticket.registration_number || ticket.id.slice(0, 8).toUpperCase()}`;
+  const invoiceDate = ticket.confirmed_at
+    ? new Date(ticket.confirmed_at).toLocaleDateString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      })
+    : new Date().toLocaleDateString('en-IN', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+
+  const metaCols = [
+    { label: 'INVOICE NUMBER', value: invoiceNo, x: 92 },
+    { label: 'INVOICE DATE', value: invoiceDate, x: 390 },
+    {
+      label: 'REGISTRATION NO.',
+      value: ticket.registration_number || 'CONFIRMED',
+      x: 660,
+    },
+    {
+      label: 'PAYMENT STATUS',
+      value: ticket.payment_status === 'PAID' ? 'PAID (CONFIRMED)' : ticket.payment_status,
+      x: 940,
+    },
+  ];
+
+  metaCols.forEach((col) => {
+    ctx.fillStyle = '#64748B';
+    ctx.font = '700 13px "JetBrains Mono", monospace';
+    ctx.fillText(col.label, col.x, 322);
+    ctx.fillStyle = '#0F172A';
+    ctx.font = '800 20px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(col.value, col.x, 356);
+  });
+
+  // Two-Column Organiser vs Billed To Box
+  const colW = (width - 156) / 2;
+  const boxY = 425;
+  const boxH = 260;
+
+  // Left Box: Organiser Details
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(64, boxY, colW, boxH);
+  ctx.strokeStyle = '#CBD5E1';
+  ctx.strokeRect(64, boxY, colW, boxH);
+
+  ctx.fillStyle = '#0284C7';
+  ctx.font = '700 14px "JetBrains Mono", monospace';
+  ctx.fillText('ISSUED BY (ORGANISER)', 90, boxY + 40);
+
+  ctx.fillStyle = '#0F172A';
+  ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('Mahesh Industrial Group (MIG)', 90, boxY + 78);
+
+  ctx.fillStyle = '#334155';
+  ctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('MIG BIZCON 2027 Secretariat', 90, boxY + 112);
+  ctx.fillText('Pune, Maharashtra, India', 90, boxY + 140);
+  ctx.fillText(`Phone: ${settings?.contact?.phone || '+91 849 898 0000'}`, 90, boxY + 174);
+  ctx.fillText(`Email: ${settings?.contact?.email || 'secretary@migindia.org'}`, 90, boxY + 202);
+  ctx.fillStyle = '#475569';
+  ctx.font = '700 15px "JetBrains Mono", monospace';
+  ctx.fillText('SAC Code: 998596 (Convention & Event Services)', 90, boxY + 234);
+
+  // Right Box: Billed To Company / Delegate
+  const rightX = 64 + colW + 28;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(rightX, boxY, colW, boxH);
+  ctx.strokeStyle = '#CBD5E1';
+  ctx.strokeRect(rightX, boxY, colW, boxH);
+
+  ctx.fillStyle = '#0284C7';
+  ctx.font = '700 14px "JetBrains Mono", monospace';
+  ctx.fillText('BILLED TO (COMPANY / DELEGATE)', rightX + 26, boxY + 40);
+
+  ctx.fillStyle = '#0F172A';
+  ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText((ticket.company || ticket.full_name).slice(0, 34), rightX + 26, boxY + 78);
+
+  ctx.fillStyle = '#1E293B';
+  ctx.font = '700 17px "JetBrains Mono", monospace';
+  ctx.fillText(
+    `COMPANY GSTIN: ${ticket.gstin && ticket.gstin.trim() ? ticket.gstin.trim().toUpperCase() : 'NOT PROVIDED'}`,
+    rightX + 26,
+    boxY + 114
+  );
+
+  ctx.fillStyle = '#334155';
+  ctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(`Delegate: ${ticket.full_name} (${ticket.designation})`, rightX + 26, boxY + 148);
+  ctx.fillText(`Location: ${ticket.city}, ${ticket.state}`, rightX + 26, boxY + 176);
+  if (ticket.mig_member_number && ticket.mig_member_number.trim()) {
+    ctx.fillText(`MIG Member No: ${ticket.mig_member_number.trim()}`, rightX + 26, boxY + 204);
+  }
+  ctx.fillText(
+    `Contact: ${ticket.phone || ''} ${ticket.email ? `• ${ticket.email}` : ''}`.slice(0, 48),
+    rightX + 26,
+    boxY + 234
+  );
+
+  // Itemized Fee Table
+  const tableY = 735;
+  ctx.fillStyle = '#130738';
+  ctx.fillRect(64, tableY, width - 128, 56);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 15px "JetBrains Mono", monospace';
+  ctx.fillText('DESCRIPTION OF SERVICE', 92, tableY + 34);
+  ctx.fillText('SAC', 740, tableY + 34);
+  ctx.textAlign = 'right';
+  ctx.fillText('AMOUNT (INR)', width - 92, tableY + 34);
+  ctx.textAlign = 'left';
+
+  const baseFee =
+    typeof ticket.base_fee_inr === 'number' && ticket.base_fee_inr > 0
+      ? ticket.base_fee_inr
+      : Math.round(ticket.locked_fee_inr / 1.18);
+  const stayFee = typeof ticket.stay_fee_inr === 'number' ? ticket.stay_fee_inr : 0;
+  const subtotal =
+    typeof ticket.subtotal_fee_inr === 'number' && ticket.subtotal_fee_inr > 0
+      ? ticket.subtotal_fee_inr
+      : baseFee + stayFee;
+  const gstAmount =
+    typeof ticket.gst_amount_inr === 'number' && ticket.gst_amount_inr > 0
+      ? ticket.gst_amount_inr
+      : Math.round(subtotal * 0.18);
+  const totalAmount = ticket.locked_fee_inr || subtotal + gstAmount;
+
+  let curRowY = tableY + 56;
+
+  // Row 1: Delegate Pass Category
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(64, curRowY, width - 128, 86);
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.strokeRect(64, curRowY, width - 128, 86);
+
+  ctx.fillStyle = '#0F172A';
+  ctx.font = '700 20px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(`MIG BIZCON 2027 Delegate Registration — ${ticket.category_name}`, 92, curRowY + 36);
+  ctx.fillStyle = '#64748B';
+  ctx.font = '500 15px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('Access to Summit Sessions, Keynotes, Expo & Networking Dinner', 92, curRowY + 64);
+  ctx.fillStyle = '#334155';
+  ctx.font = '600 16px "JetBrains Mono", monospace';
+  ctx.fillText('998596', 740, curRowY + 48);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#0F172A';
+  ctx.font = '700 20px "JetBrains Mono", monospace';
+  ctx.fillText(`INR ${baseFee.toLocaleString('en-IN')}.00`, width - 92, curRowY + 48);
+  ctx.textAlign = 'left';
+  curRowY += 86;
+
+  // Row 2: Optional Accommodation Add-on
+  const stayLabel =
+    ticket.stay_option === 'FLAME_UNIVERSITY'
+      ? 'Accommodation Add-On: FLAME University Campus Stay'
+      : ticket.stay_option === 'OXFORD_GOLF_CLUB'
+      ? 'Accommodation Add-On: Oxford Golf Resort Executive Stay'
+      : 'Accommodation Add-On: None Selected (Event Pass Only)';
+
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillRect(64, curRowY, width - 128, 76);
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.strokeRect(64, curRowY, width - 128, 76);
+
+  ctx.fillStyle = '#0F172A';
+  ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(stayLabel, 92, curRowY + 44);
+  ctx.fillStyle = '#334155';
+  ctx.font = '600 16px "JetBrains Mono", monospace';
+  ctx.fillText('996311', 740, curRowY + 44);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#0F172A';
+  ctx.font = '700 20px "JetBrains Mono", monospace';
+  ctx.fillText(`INR ${stayFee.toLocaleString('en-IN')}.00`, width - 92, curRowY + 44);
+  ctx.textAlign = 'left';
+  curRowY += 76;
+
+  // Totals & GST Summary Box
+  const sumX = 640;
+  const sumW = width - 64 - sumX;
+  let sumY = curRowY + 32;
+
+  const drawSummaryLine = (label: string, val: string, bold = false, highlight = false) => {
+    ctx.fillStyle = highlight ? '#130738' : '#F8FAFC';
+    ctx.fillRect(sumX, sumY, sumW, 54);
+    ctx.strokeStyle = '#CBD5E1';
+    ctx.strokeRect(sumX, sumY, sumW, 54);
+
+    ctx.fillStyle = highlight ? '#FFFFFF' : bold ? '#0F172A' : '#475569';
+    ctx.font = `${bold || highlight ? '800' : '600'} 17px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText(label, sumX + 24, sumY + 33);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = highlight ? '#00AEEF' : '#0F172A';
+    ctx.font = `${bold || highlight ? '800' : '700'} 19px "JetBrains Mono", monospace`;
+    ctx.fillText(val, sumX + sumW - 24, sumY + 34);
+    ctx.textAlign = 'left';
+    sumY += 54;
+  };
+
+  drawSummaryLine('Taxable Subtotal', `INR ${subtotal.toLocaleString('en-IN')}.00`, true, false);
+  drawSummaryLine(
+    'CGST (9%) + SGST (9%) / IGST (18%)',
+    `INR ${gstAmount.toLocaleString('en-IN')}.00`,
+    false,
+    false
+  );
+  drawSummaryLine(
+    'TOTAL AMOUNT PAID (INCL. 18% GST)',
+    `INR ${totalAmount.toLocaleString('en-IN')}.00`,
+    true,
+    true
+  );
+
+  // Payment Transaction Reference Box on Left of Summary
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillRect(64, curRowY + 32, 540, 162);
+  ctx.strokeStyle = '#CBD5E1';
+  ctx.strokeRect(64, curRowY + 32, 540, 162);
+
+  ctx.fillStyle = '#0284C7';
+  ctx.font = '700 14px "JetBrains Mono", monospace';
+  ctx.fillText('PAYMENT & VERIFICATION DETAILS', 90, curRowY + 68);
+
+  ctx.fillStyle = '#334155';
+  ctx.font = '600 16px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(
+    `Gateway Reference: ${ticket.payment_reference_id || 'RAZORPAY_VERIFIED'}`,
+    90,
+    curRowY + 104
+  );
+  ctx.fillText(
+    `Pass Token: ${ticket.opaque_qr_token}`,
+    90,
+    curRowY + 134
+  );
+  ctx.fillText('Reverse Charge Applicable: No', 90, curRowY + 164);
+
+  // Footer Authorization Note
+  ctx.fillStyle = '#E2E8F0';
+  ctx.fillRect(64, height - 180, width - 128, 2);
+
+  ctx.fillStyle = '#475569';
+  ctx.font = '600 15px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(
+    'This is a computer-generated official GST Tax Invoice & Receipt for MIG BIZCON 2027 and does not require a physical signature.',
+    64,
+    height - 135
+  );
+  ctx.fillStyle = '#130738';
+  ctx.font = '800 16px "JetBrains Mono", monospace';
+  ctx.fillText(
+    'MAHESH INDUSTRIAL GROUP (MIG) • +91 849 898 0000 • secretary@migindia.org',
+    64,
+    height - 95
+  );
+
+  const jpegUrl = canvas.toDataURL('image/jpeg', 0.95);
+  const pdfBlob = jpegDataUrlToPdfBlob(jpegUrl, width, height);
+  const regSlug = ticket.registration_number || ticket.id.slice(0, 8);
+  triggerBlobDownload(pdfBlob, `MIG_BIZCON_2027_GST_Invoice_${regSlug}.pdf`);
+}

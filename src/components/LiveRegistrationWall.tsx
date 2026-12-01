@@ -5,7 +5,6 @@ import {
   WallSettings,
 } from '../types/bizcon';
 import { INDIAN_STATES_LIST, INDUSTRIES_LIST } from '../data/indiaGeoData';
-import { PixelDisplayText } from './BrandGraphics';
 import { Search, Users, RotateCcw, Shield } from 'lucide-react';
 
 interface LiveRegistrationWallProps {
@@ -74,11 +73,7 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
               CONFIRMED DELEGATES
             </div>
             <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase tracking-tight text-[#14073A]">
-              <PixelDisplayText
-                text="LIVE REGISTRATION WALL >>"
-                seed="live-reg-wall-2027"
-                pixelDensity={0.9}
-              />
+              LIVE REGISTRATION WALL &gt;&gt;
             </h2>
           </div>
 

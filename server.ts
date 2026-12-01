@@ -291,6 +291,12 @@ if (!settingsColumns.includes('calendar_title')) {
 if (!settingsColumns.includes('calendar_subtitle')) {
   db.exec("ALTER TABLE EventSettings ADD COLUMN calendar_subtitle TEXT NOT NULL DEFAULT 'Rapid 35–40 minute concurrent masterclasses, workshops, and keynotes.'");
 }
+if (!settingsColumns.includes('speakers_json')) {
+  db.exec("ALTER TABLE EventSettings ADD COLUMN speakers_json TEXT NOT NULL DEFAULT '[]'");
+}
+if (!settingsColumns.includes('sponsors_json')) {
+  db.exec("ALTER TABLE EventSettings ADD COLUMN sponsors_json TEXT NOT NULL DEFAULT '[]'");
+}
 
 // Ensure new columns exist on existing Registrations table
 const regColumns = (db.prepare('PRAGMA table_info(Registrations)').all() as { name: string }[]).map((c) => c.name);
@@ -298,6 +304,8 @@ const alterColumns: [string, string][] = [
   ['first_name', "TEXT NOT NULL DEFAULT ''"],
   ['middle_name', "TEXT NOT NULL DEFAULT ''"],
   ['last_name', "TEXT NOT NULL DEFAULT ''"],
+  ['mig_member_number', "TEXT NOT NULL DEFAULT ''"],
+  ['gstin', "TEXT NOT NULL DEFAULT ''"],
   ['base_fee_inr', 'INTEGER NOT NULL DEFAULT 0'],
   ['stay_option', "TEXT NOT NULL DEFAULT 'NONE'"],
   ['stay_fee_inr', 'INTEGER NOT NULL DEFAULT 0'],
@@ -383,12 +391,85 @@ const officialFaqs = [
 ];
 
 const officialContact = {
-  email: 'bizcon2027@migindia.org',
-  phone: '+91 20 2445 2027',
+  email: 'secretary@migindia.org',
+  phone: '+91 849 898 0000',
   officeAddress: 'Mahesh Industrial Group (MIG) Secretariat, Pune, Maharashtra, India',
   website: 'https://migindia.org',
   helplineHours: 'Mon – Sat, 10:00 AM to 7:00 PM IST',
 };
+
+const officialSpeakers = [
+  {
+    id: 'spk_1',
+    name: 'Shri Gopal Kabra',
+    image_url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=600&q=80',
+    time_label: '08 Jan 2027 • 10:20 – 10:55',
+    topic: 'Scaling Indian Manufacturing to Global Markets',
+  },
+  {
+    id: 'spk_2',
+    name: 'Dr. Dishan Kamdar',
+    image_url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=600&q=80',
+    time_label: '08 Jan 2027 • 09:45 – 10:15',
+    topic: 'Future Forward Vision & Enterprise Leadership',
+  },
+  {
+    id: 'spk_3',
+    name: 'Radhika Maheshwari',
+    image_url: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=600&q=80',
+    time_label: '08 Jan 2027 • 11:50 – 12:25',
+    topic: 'Women Founders Scaling From Regional to National',
+  },
+  {
+    id: 'spk_4',
+    name: 'Siddharth Somani',
+    image_url: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=600&q=80',
+    time_label: '08 Jan 2027 • 11:05 – 11:40',
+    topic: 'AI Automation for Mid-Market Operations',
+  },
+  {
+    id: 'spk_5',
+    name: 'CA Vallabh Rathi',
+    image_url: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=600&q=80',
+    time_label: '08 Jan 2027 • 13:55 – 14:35',
+    topic: 'IPO Readiness, SME Listing & Growth Capital',
+  },
+  {
+    id: 'spk_6',
+    name: 'Ananya Birla-Taparia',
+    image_url: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=600&q=80',
+    time_label: '09 Jan 2027 • 10:20 – 11:00',
+    topic: 'Ventures & Mentors Live Pitch Finale',
+  },
+];
+
+const officialSponsors = [
+  {
+    id: 'spn_1',
+    name: 'RR Kābel',
+    logo_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
+  },
+  {
+    id: 'spn_2',
+    name: 'FLAME University, Pune',
+    logo_url: '/assets/aistudio/flame_885b0a8f.png',
+  },
+  {
+    id: 'spn_3',
+    name: 'Mahesh Industrial Group (MIG)',
+    logo_url: '/assets/aistudio/MIG_Final_Logo_CDR_Approved_26ad45fb.png',
+  },
+  {
+    id: 'spn_4',
+    name: 'MIG BIZCON 2027 Initiative',
+    logo_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
+  },
+  {
+    id: 'spn_5',
+    name: 'FLAME Campus Innovation Hub',
+    logo_url: '/assets/aistudio/flame_885b0a8f.png',
+  },
+];
 
 const officialWallSettings = {
   enabled: true,
@@ -398,7 +479,7 @@ const officialWallSettings = {
   maxCards: 60,
 };
 
-const existingSettings = db.prepare('SELECT id FROM EventSettings WHERE id = 1').get();
+const existingSettings = db.prepare('SELECT id, speakers_json, sponsors_json FROM EventSettings WHERE id = 1').get() as Record<string, any> | undefined;
 if (!existingSettings) {
   db.prepare(`
     INSERT INTO EventSettings (
@@ -408,7 +489,8 @@ if (!existingSettings) {
       about_title, about_content, about_ecosystem,
       why_attend_json, highlights_json, target_audience_json, faqs_json, contact_json,
       terms_content, privacy_content, mig_logo_url, bizcon_logo_url,
-      registration_open, registration_closed_message, max_capacity, map_city_min_threshold, wall_settings_json
+      registration_open, registration_closed_message, max_capacity, map_city_min_threshold, wall_settings_json,
+      speakers_json, sponsors_json
     ) VALUES (
       1, @event_title, @tagline, @organiser_name, @start_date, @end_date, @dates_display,
       @venue_name, @venue_city, @venue_address, @venue_map_url, @currency,
@@ -416,7 +498,8 @@ if (!existingSettings) {
       @about_title, @about_content, @about_ecosystem,
       @why_attend_json, @highlights_json, @target_audience_json, @faqs_json, @contact_json,
       @terms_content, @privacy_content, @mig_logo_url, @bizcon_logo_url,
-      1, @registration_closed_message, 2500, 3, @wall_settings_json
+      1, @registration_closed_message, 2500, 3, @wall_settings_json,
+      @speakers_json, @sponsors_json
     )
   `).run({
     event_title: 'MIG BIZCON 2027',
@@ -445,11 +528,19 @@ if (!existingSettings) {
     privacy_content: '1. Your mobile number, email address, and payment transaction references are strictly confidential and are never exposed on public map views, registration walls, or public API endpoints.\n2. Only delegates who explicitly opt in to Public Profile Visibility appear by name and company on the Live Registration Wall and City Map listings.\n3. Your uploaded photograph or selfie is displayed on the public wall only if you grant separate photograph display consent.\n4. Delegates who opt out of public visibility still contribute anonymously to city, state, and national participation counts, and may update their privacy preferences at any time.',
     mig_logo_url: OFFICIAL_MIG_LOGO_URL,
     bizcon_logo_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
-    registration_closed_message: 'Online registrations for MIG BIZCON 2027 are currently paused by the organizing committee. Please contact bizcon2027@migindia.org for assistance.',
+    registration_closed_message: 'Online registrations for MIG BIZCON 2027 are currently paused by the organizing committee. Please contact secretary@migindia.org for assistance.',
     wall_settings_json: JSON.stringify(officialWallSettings),
+    speakers_json: JSON.stringify(officialSpeakers),
+    sponsors_json: JSON.stringify(officialSponsors),
   });
 } else {
-  // Upgrade existing EventSettings to official PDF content & approved MIG + RR Kabel Bizcon logo assets
+  const currentSpeakers = existingSettings.speakers_json && existingSettings.speakers_json !== '[]'
+    ? existingSettings.speakers_json
+    : JSON.stringify(officialSpeakers);
+  const currentSponsors = existingSettings.sponsors_json && existingSettings.sponsors_json !== '[]'
+    ? existingSettings.sponsors_json
+    : JSON.stringify(officialSponsors);
+
   db.prepare(`
     UPDATE EventSettings
     SET start_date = '2027-01-08',
@@ -465,9 +556,12 @@ if (!existingSettings) {
         highlights_json = @highlights_json,
         target_audience_json = @target_audience_json,
         faqs_json = @faqs_json,
+        contact_json = @contact_json,
         terms_content = @terms_content,
         mig_logo_url = CASE WHEN mig_logo_url = '' THEN @mig_logo_url ELSE mig_logo_url END,
-        bizcon_logo_url = @bizcon_logo_url
+        bizcon_logo_url = @bizcon_logo_url,
+        speakers_json = @speakers_json,
+        sponsors_json = @sponsors_json
     WHERE id = 1
   `).run({
     tagline: 'The future of business is being shaped today.',
@@ -479,9 +573,12 @@ if (!existingSettings) {
     highlights_json: JSON.stringify(officialHighlights),
     target_audience_json: JSON.stringify(officialTargetAudience),
     faqs_json: JSON.stringify(officialFaqs),
+    contact_json: JSON.stringify(officialContact),
     terms_content: '1. Registration for MIG BIZCON 2027 is confirmed only upon verified payment confirmation (inclusive of 18% GST) via our official payment gateway.\n2. Optional stay add-ons (FLAME University Campus at ₹2,000 + 18% GST or Oxford Golf Club at ₹5,000 + 18% GST) cover the night of 8 January 2027.\n3. Complimentary Pickup & Drop from Pune Railway Station and Pune Airport is available upon request and as per availability after travel details are received from the attendee.\n4. Check-in at FLAME University, Pune requires presenting your unique opaque QR Registration Pass on 8 and 9 January 2027.',
     mig_logo_url: OFFICIAL_MIG_LOGO_URL,
     bizcon_logo_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
+    speakers_json: currentSpeakers,
+    sponsors_json: currentSponsors,
   });
 }
 db.prepare("UPDATE BadgeTemplates SET bizcon_logo_url = '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png'").run();
@@ -1008,25 +1105,37 @@ if (tplCount === 0) {
       id, name, version, is_active, show_designation, show_city,
       mig_logo_url, bizcon_logo_url, square_config_json, portrait_config_json, updated_at
     ) VALUES (
-      @id, @name, @version, 1, 1, 1, @mig_logo_url, '', @square_config_json, @portrait_config_json, @updated_at
+      @id, @name, @version, 1, 1, 1, @mig_logo_url, @bizcon_logo_url, @square_config_json, @portrait_config_json, @updated_at
     )
   `).run({
     id: INITIAL_BADGE_TEMPLATE.id,
     name: INITIAL_BADGE_TEMPLATE.name,
     version: INITIAL_BADGE_TEMPLATE.version,
     mig_logo_url: OFFICIAL_MIG_LOGO_URL,
+    bizcon_logo_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
     square_config_json: JSON.stringify(INITIAL_BADGE_TEMPLATE.square_config),
     portrait_config_json: JSON.stringify(INITIAL_BADGE_TEMPLATE.portrait_config),
     updated_at: new Date().toISOString(),
   });
 } else {
+  // Always keep the unified official badge template synced across the site
   db.prepare(`
     UPDATE BadgeTemplates
-    SET mig_logo_url = CASE WHEN mig_logo_url = '' THEN @mig_logo_url ELSE mig_logo_url END
-    WHERE id = @id
+    SET version = @version,
+        mig_logo_url = @mig_logo_url,
+        bizcon_logo_url = @bizcon_logo_url,
+        square_config_json = @square_config_json,
+        portrait_config_json = @portrait_config_json,
+        updated_at = @updated_at
+    WHERE id = @id OR is_active = 1
   `).run({
     id: INITIAL_BADGE_TEMPLATE.id,
+    version: INITIAL_BADGE_TEMPLATE.version,
     mig_logo_url: OFFICIAL_MIG_LOGO_URL,
+    bizcon_logo_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
+    square_config_json: JSON.stringify(INITIAL_BADGE_TEMPLATE.square_config),
+    portrait_config_json: JSON.stringify(INITIAL_BADGE_TEMPLATE.portrait_config),
+    updated_at: new Date().toISOString(),
   });
 }
 
@@ -1130,6 +1239,8 @@ function getParsedEventSettings() {
     highlights: JSON.parse(row.highlights_json || '[]'),
     target_audience: JSON.parse(row.target_audience_json || '[]'),
     faqs: JSON.parse(row.faqs_json || '[]'),
+    speakers: JSON.parse(row.speakers_json || '[]'),
+    sponsors: JSON.parse(row.sponsors_json || '[]'),
     contact: JSON.parse(row.contact_json || '{}'),
     terms_content: row.terms_content,
     privacy_content: row.privacy_content,
@@ -2339,6 +2450,8 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       email,
       phone,
       company,
+      gstin,
+      mig_member_number,
       designation,
       industry,
       city,
@@ -2357,6 +2470,8 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
     const cleanFirst = String(first_name || '').trim();
     const cleanMiddle = String(middle_name || '').trim();
     const cleanLast = String(last_name || '').trim();
+    const cleanGstin = String(gstin || '').trim().toUpperCase();
+    const cleanMigMemberNumber = String(mig_member_number || '').trim();
     const resolvedFullName =
       [cleanFirst, cleanMiddle, cleanLast].filter(Boolean).join(' ') ||
       String(full_name || '').trim();
@@ -2490,6 +2605,8 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
             full_name = @full_name,
             phone = @phone,
             company = @company,
+            gstin = @gstin,
+            mig_member_number = @mig_member_number,
             designation = @designation,
             industry = @industry,
             city = @city,
@@ -2517,6 +2634,8 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         full_name: resolvedFullName,
         phone: cleanPhone,
         company: String(company).trim(),
+        gstin: cleanGstin,
+        mig_member_number: cleanMigMemberNumber,
         designation: String(designation).trim(),
         industry: String(industry).trim(),
         city: String(city).trim(),
@@ -2543,7 +2662,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         INSERT INTO Registrations (
           id, registration_number, opaque_qr_token,
           first_name, middle_name, last_name, full_name, email, phone,
-          company, designation, industry, city, state,
+          company, gstin, mig_member_number, designation, industry, city, state,
           category_id, category_name_snapshot,
           base_fee_inr, stay_option, stay_fee_inr, pickup_drop_option, subtotal_fee_inr, gst_amount_inr, locked_fee_inr,
           profile_image_data,
@@ -2552,7 +2671,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         ) VALUES (
           @id, NULL, @opaque_qr_token,
           @first_name, @middle_name, @last_name, @full_name, @email, @phone,
-          @company, @designation, @industry, @city, @state,
+          @company, @gstin, @mig_member_number, @designation, @industry, @city, @state,
           @category_id, @category_name_snapshot,
           @base_fee_inr, @stay_option, @stay_fee_inr, @pickup_drop_option, @subtotal_fee_inr, @gst_amount_inr, @locked_fee_inr,
           @profile_image_data,
@@ -2569,6 +2688,8 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         email: cleanEmail,
         phone: cleanPhone,
         company: String(company).trim(),
+        gstin: cleanGstin,
+        mig_member_number: cleanMigMemberNumber,
         designation: String(designation).trim(),
         industry: String(industry).trim(),
         city: String(city).trim(),
@@ -2738,6 +2859,8 @@ app.get('/api/tickets/:token', async (req: Request, res: Response) => {
     email: reg.email,
     phone: reg.phone,
     company: reg.company,
+    gstin: reg.gstin || '',
+    mig_member_number: reg.mig_member_number || '',
     designation: reg.designation,
     industry: reg.industry,
     city: reg.city,
@@ -2926,6 +3049,71 @@ app.post('/api/tickets/:token/save-badges', (req: Request, res: Response) => {
   });
 
   res.json({ ok: true, generated_at: now });
+});
+
+// Badge Share & PDF Download Webhook Dispatch Endpoint
+app.post('/api/tickets/:token/share-webhook', async (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db
+    .prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?')
+    .get(token) as Record<string, any> | undefined;
+  if (!reg) {
+    res.status(404).json({ error: 'Registration not found.' });
+    return;
+  }
+
+  const { platform, targetUrl } = req.body || {};
+  const cleanPlatform = String(platform || 'SHARE').toUpperCase();
+  const now = new Date().toISOString();
+  const webhookEventId = `evt_share_${crypto.randomUUID()}`;
+
+  const payloadSummary = {
+    event: `badge.shared.${cleanPlatform.toLowerCase()}`,
+    registration_id: reg.id,
+    registration_number: reg.registration_number,
+    full_name: reg.full_name,
+    company: reg.company,
+    category: reg.category_name_snapshot,
+    platform: cleanPlatform,
+    target_url: targetUrl || '',
+    timestamp: now,
+  };
+
+  db.prepare(`
+    INSERT INTO WebhookEvents (
+      id, gateway_event_id, event_type, signature_valid, processing_status, received_at, processing_result, payload_summary_json
+    ) VALUES (
+      @id, @gateway_event_id, @event_type, 1, 'PROCESSED', @received_at, @processing_result, @payload_summary_json
+    )
+  `).run({
+    id: `wh_${crypto.randomUUID()}`,
+    gateway_event_id: webhookEventId,
+    event_type: `badge.share.${cleanPlatform.toLowerCase()}`,
+    received_at: now,
+    processing_result: `Badge action (${cleanPlatform}) recorded for ${reg.full_name} (${reg.registration_number || reg.id})`,
+    payload_summary_json: JSON.stringify(payloadSummary),
+  });
+
+  // Optional outbound webhook dispatch if configured in environment
+  const outboundWebhookUrl = process.env.BADGE_SHARE_WEBHOOK_URL;
+  if (outboundWebhookUrl && outboundWebhookUrl.startsWith('http')) {
+    try {
+      await fetch(outboundWebhookUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payloadSummary),
+      });
+    } catch {
+      // Non-blocking outbound webhook
+    }
+  }
+
+  res.json({
+    ok: true,
+    webhookEventId,
+    platform: cleanPlatform,
+    timestamp: now,
+  });
 });
 
 // Attendee Self-Service Privacy Preference Update
@@ -4140,7 +4328,9 @@ app.put(
           map_city_min_threshold = @map_city_min_threshold,
           wall_settings_json = @wall_settings_json,
           calendar_title = @calendar_title,
-          calendar_subtitle = @calendar_subtitle
+          calendar_subtitle = @calendar_subtitle,
+          speakers_json = @speakers_json,
+          sponsors_json = @sponsors_json
       WHERE id = 1
     `).run({
       event_title: b.event_title ?? current.event_title,
@@ -4176,6 +4366,8 @@ app.put(
       wall_settings_json: JSON.stringify(b.wall_settings ?? current.wall_settings),
       calendar_title: b.calendar_title ?? current.calendar_title,
       calendar_subtitle: b.calendar_subtitle ?? current.calendar_subtitle,
+      speakers_json: JSON.stringify(b.speakers ?? current.speakers ?? []),
+      sponsors_json: JSON.stringify(b.sponsors ?? current.sponsors ?? []),
     });
 
     recordAuditLog(session, 'UPDATE_EVENT_SETTINGS', 'EventSettings/1', {

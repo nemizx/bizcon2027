@@ -6,28 +6,33 @@ import {
   ProgramSession,
 } from '../types/bizcon';
 import { renderBadgeToCanvas } from '../utils/badgeCanvasRenderer';
+import { DEFAULT_SQUARE_BADGE_CONFIG } from '../data/defaultBadgeTemplate';
+import {
+  downloadBadgeAsPdf,
+  downloadCompanyGstInvoicePdf,
+} from '../utils/pdfGenerator';
 import {
   BizconLogoLockup,
   MigOfficialCrest,
-  PixelChevronMatrix,
 } from './BrandGraphics';
 import {
   X,
   Download,
-  Share2,
   RefreshCw,
   CheckCircle2,
   Clock,
   AlertTriangle,
   ExternalLink,
   Shield,
-  QrCode,
-  Sparkles,
   Calendar,
   Mail,
   KeyRound,
   LogOut,
   Check,
+  FileText,
+  MessageCircle,
+  Linkedin,
+  Facebook,
 } from 'lucide-react';
 
 interface AttendeeTicketModalProps {
@@ -78,13 +83,12 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   const [lookupEmail, setLookupEmail] = useState<string>('');
   const [lookupPhoneOrId, setLookupPhoneOrId] = useState<string>('');
 
-  // Canvas refs for 1080x1080 Square & 1080x1920 Portrait #IRegistered Badges
-  const squareCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const portraitCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [squareBadgeUrl, setSquareBadgeUrl] = useState<string>('');
-  const [portraitBadgeUrl, setPortraitBadgeUrl] = useState<string>('');
-  const [activeBadgeTab, setActiveBadgeTab] = useState<'SQUARE' | 'PORTRAIT'>('SQUARE');
+  // Unified Official Badge Canvas
+  const badgeCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [unifiedBadgeUrl, setUnifiedBadgeUrl] = useState<string>('');
   const [generatingBadges, setGeneratingBadges] = useState<boolean>(false);
+  const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
+  const [downloadingInvoice, setDownloadingInvoice] = useState<boolean>(false);
 
   // Payment & preference saving state
   const [processingPaymentAction, setProcessingPaymentAction] = useState<boolean>(false);
@@ -126,8 +130,8 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
     }
   }, [isOpen, token, fetchTicket]);
 
-  const generateAndSaveBadges = useCallback(
-    async (currentTicket: AttendeeTicketPayload, forceRegenerate = false) => {
+  const generateUnifiedBadge = useCallback(
+    async (currentTicket: AttendeeTicketPayload) => {
       if (
         currentTicket.registration_status !== 'CONFIRMED' ||
         currentTicket.payment_status !== 'PAID'
@@ -135,20 +139,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
         return;
       }
 
-      if (
-        !forceRegenerate &&
-        currentTicket.generated_badge?.square_image_data &&
-        currentTicket.generated_badge?.portrait_image_data &&
-        currentTicket.generated_badge?.template_version ===
-          currentTicket.badge_template.version
-      ) {
-        setSquareBadgeUrl(currentTicket.generated_badge.square_image_data);
-        setPortraitBadgeUrl(currentTicket.generated_badge.portrait_image_data);
-        return;
-      }
-
-      const sqCanvas = squareCanvasRef.current || document.createElement('canvas');
-      const ptCanvas = portraitCanvasRef.current || document.createElement('canvas');
+      const canvas = badgeCanvasRef.current || document.createElement('canvas');
 
       setGeneratingBadges(true);
       try {
@@ -166,36 +157,20 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
           event_title: settings.event_title,
         };
 
+        // Always render the single unified badge layout across the entire site
         const sqDataUrl = await renderBadgeToCanvas(
-          sqCanvas,
-          currentTicket.badge_template.square_config,
+          canvas,
+          DEFAULT_SQUARE_BADGE_CONFIG,
           delegateData,
           {
-            showDesignation: currentTicket.badge_template.show_designation,
-            showCity: currentTicket.badge_template.show_city,
-            migLogoUrl:
-              currentTicket.badge_template.mig_logo_url || settings.mig_logo_url,
-            bizconLogoUrl:
-              currentTicket.badge_template.bizcon_logo_url || settings.bizcon_logo_url,
+            showDesignation: true,
+            showCity: true,
+            migLogoUrl: settings.mig_logo_url,
+            bizconLogoUrl: settings.bizcon_logo_url,
           }
         );
 
-        const ptDataUrl = await renderBadgeToCanvas(
-          ptCanvas,
-          currentTicket.badge_template.portrait_config,
-          delegateData,
-          {
-            showDesignation: currentTicket.badge_template.show_designation,
-            showCity: currentTicket.badge_template.show_city,
-            migLogoUrl:
-              currentTicket.badge_template.mig_logo_url || settings.mig_logo_url,
-            bizconLogoUrl:
-              currentTicket.badge_template.bizcon_logo_url || settings.bizcon_logo_url,
-          }
-        );
-
-        setSquareBadgeUrl(sqDataUrl);
-        setPortraitBadgeUrl(ptDataUrl);
+        setUnifiedBadgeUrl(sqDataUrl);
 
         await fetch(
           `/api/tickets/${encodeURIComponent(currentTicket.opaque_qr_token)}/save-badges`,
@@ -204,8 +179,8 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               square_image_data: sqDataUrl,
-              portrait_image_data: ptDataUrl,
-              template_version: currentTicket.badge_template.version,
+              portrait_image_data: sqDataUrl,
+              template_version: 4,
             }),
           }
         );
@@ -222,9 +197,9 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
       ticket.registration_status === 'CONFIRMED' &&
       ticket.payment_status === 'PAID'
     ) {
-      generateAndSaveBadges(ticket, false);
+      generateUnifiedBadge(ticket);
     }
-  }, [ticket, generateAndSaveBadges]);
+  }, [ticket, generateUnifiedBadge]);
 
   // Group sessions by slot_id for the selected day
   const daySlots = useMemo(() => {
@@ -388,7 +363,6 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
     setSavingSessionPref(true);
     try {
       const currentIds = new Set(ticket.selected_sessions || []);
-      // Remove any other session from the same slot_id
       for (const s of sessions) {
         if (s.slot_id === session.slot_id && s.id !== session.id) {
           currentIds.delete(s.id);
@@ -451,40 +425,65 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
     }
   };
 
-  const downloadDataUrl = (dataUrl: string, filename: string) => {
-    if (!dataUrl) return;
-    const link = document.createElement('a');
-    link.href = dataUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const handleShareBadge = async (format: 'SQUARE' | 'PORTRAIT') => {
-    const dataUrl = format === 'SQUARE' ? squareBadgeUrl : portraitBadgeUrl;
-    const fileName = `MIG_BIZCON_2027_${ticket?.registration_number || 'Badge'}_${format}.png`;
-    if (!dataUrl) return;
-
+  const dispatchShareWebhook = async (platform: string, targetUrl: string) => {
+    if (!ticket) return;
     try {
-      if (navigator.share) {
-        const res = await fetch(dataUrl);
-        const blob = await res.blob();
-        const file = new File([blob], fileName, { type: 'image/png' });
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({
-            title: "I'm attending MIG BIZCON 2027 — FUTURE FORWARD >>",
-            text: `I'm registered for MIG BIZCON 2027 (08–09 Jan 2027 at FLAME University, Pune)! #IRegistered #MIGBIZCON2027`,
-            files: [file],
-          });
-          return;
+      await fetch(
+        `/api/tickets/${encodeURIComponent(ticket.opaque_qr_token)}/share-webhook`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ platform, targetUrl }),
         }
-      }
+      );
     } catch {
-      // Fallback to download
+      // Non-blocking webhook tracking
     }
-    downloadDataUrl(dataUrl, fileName);
   };
+
+  const handleDownloadBadgePdf = async () => {
+    if (!ticket || !unifiedBadgeUrl) return;
+    setDownloadingPdf(true);
+    try {
+      const filename = `MIG_BIZCON_2027_${ticket.registration_number || 'Pass'}_Badge.pdf`;
+      await downloadBadgeAsPdf(unifiedBadgeUrl, filename);
+      await dispatchShareWebhook('PDF_DOWNLOAD', window.location.origin);
+      setStatusBanner('Official Badge PDF downloaded.');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleDownloadCompanyInvoice = async () => {
+    if (!ticket) return;
+    setDownloadingInvoice(true);
+    try {
+      await downloadCompanyGstInvoicePdf(ticket, settings);
+      await dispatchShareWebhook('GST_INVOICE_PDF', window.location.origin);
+      setStatusBanner('Company GST Tax Invoice PDF downloaded.');
+    } finally {
+      setDownloadingInvoice(false);
+    }
+  };
+
+  const shareBaseUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/?ticket=${encodeURIComponent(ticket?.opaque_qr_token || '')}`
+      : 'https://migindia.org';
+
+  const shareCaption = ticket
+    ? `I'm attending MIG BIZCON 2027 — FUTURE FORWARD >> (08–09 Jan 2027 at FLAME University, Pune) as a ${ticket.category_name}! Pass ID: ${ticket.registration_number || 'CONFIRMED'} #IRegistered #MIGBIZCON2027`
+    : "I'm attending MIG BIZCON 2027 — FUTURE FORWARD >> #IRegistered";
+
+  const whatsappShareHref = `https://api.whatsapp.com/send?text=${encodeURIComponent(
+    `${shareCaption} ${shareBaseUrl}`
+  )}`;
+  const linkedinShareHref = `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(
+    shareBaseUrl
+  )}`;
+  const facebookShareHref = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+    shareBaseUrl
+  )}&quote=${encodeURIComponent(shareCaption)}`;
 
   const marketingPrefs: MarketingPreferences = ticket?.marketing_preferences || {
     email: true,
@@ -495,20 +494,21 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-6 overflow-y-auto">
-      <canvas ref={squareCanvasRef} className="hidden" />
-      <canvas ref={portraitCanvasRef} className="hidden" />
+      <canvas ref={badgeCanvasRef} className="hidden" />
 
-      <div className="relative w-full max-w-5xl bg-[#130738] border-2 border-[#00AEEF] rounded-lg shadow-2xl overflow-hidden my-auto">
+      <div className="relative w-full max-w-4xl bg-[#130738] border-2 border-[#00AEEF] rounded-lg shadow-2xl overflow-hidden my-auto">
         {/* Top Header */}
         <div className="bg-[#1C0B50] px-6 py-4 border-b border-[#00AEEF]/30 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-4">
             <BizconLogoLockup size="sm" bizconLogoUrl={settings.bizcon_logo_url} />
             <div className="hidden sm:block border-l border-white/15 pl-4">
               <div className="text-[11px] font-mono uppercase text-[#00AEEF]">
-                USER PORTAL · PASS, CALENDAR &amp; PREFERENCES
+                MY PASS &amp; DELEGATE PORTAL
               </div>
               <div className="text-xs text-slate-300">
-                {ticket ? `${ticket.full_name} (${ticket.registration_number || 'Pending'})` : settings.dates_display}
+                {ticket
+                  ? `${ticket.full_name} (${ticket.registration_number || 'Pending'})`
+                  : settings.dates_display}
               </div>
             </div>
           </div>
@@ -537,7 +537,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                         : 'text-slate-300 hover:text-white'
                     }`}
                   >
-                    Dynamic Calendar
+                    Workshop Preferences
                   </button>
                   <button
                     type="button"
@@ -568,6 +568,8 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                 </button>
               </>
             )}
+
+            <MigOfficialCrest size="sm" migLogoUrl={settings.mig_logo_url} />
 
             <button
               type="button"
@@ -629,10 +631,11 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
               <div className="text-center">
                 <Mail className="w-10 h-10 text-[#00AEEF] mx-auto mb-2" />
                 <h3 className="font-display text-3xl font-extrabold uppercase text-white">
-                  USER E-MAIL OTP SIGN IN
+                  MY PASS · E-MAIL OTP SIGN IN
                 </h3>
                 <p className="text-xs text-slate-300 mt-1">
-                  Wired to default email <span className="text-[#CCFF00] font-mono">{DEFAULT_OTP_EMAIL}</span>
+                  Wired to default email{' '}
+                  <span className="text-[#CCFF00] font-mono">{DEFAULT_OTP_EMAIL}</span>
                 </p>
               </div>
 
@@ -799,37 +802,9 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                       <div className="font-bold text-[#00AEEF]">{ticket.category_name}</div>
                     </div>
                     <div>
-                      <div className="text-slate-400">Stay</div>
-                      <div className="font-bold text-white">
-                        {ticket.stay_option === 'FLAME_UNIVERSITY'
-                          ? 'FLAME University (₹2,000 + GST)'
-                          : ticket.stay_option === 'OXFORD_GOLF_CLUB'
-                          ? 'Oxford Golf Club (₹5,000 + GST)'
-                          : 'None'}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-slate-400">Pickup &amp; Drop</div>
-                      <div className="font-bold text-slate-200">
-                        {ticket.pickup_drop_option === 'PUNE_AIRPORT'
-                          ? 'Pune Airport'
-                          : ticket.pickup_drop_option === 'PUNE_STATION'
-                          ? 'Pune Station'
-                          : ticket.pickup_drop_option === 'REQUEST_LATER'
-                          ? 'Requested'
-                          : 'None'}
-                      </div>
-                    </div>
-                    <div>
                       <div className="text-slate-400">Total (incl. 18% GST)</div>
                       <div className="font-mono font-bold text-[#CCFF00] tabular-nums">
                         ₹{ticket.locked_fee_inr.toLocaleString('en-IN')}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-slate-400">Reference</div>
-                      <div className="font-mono text-white truncate">
-                        {ticket.payment_reference_id || 'Pending'}
                       </div>
                     </div>
                   </div>
@@ -903,226 +878,109 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
             ticket.registration_status === 'CONFIRMED' &&
             ticket.payment_status === 'PAID' && (
               <>
-                {/* TAB 1: MY PASS & DOWNLOAD */}
+                {/* TAB 1: UNIFIED BADGE + 4 SHARE/PDF OPTIONS + COMPANY GST INVOICE */}
                 {portalTab === 'PASS' && (
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-                    {/* Lanyard Pass */}
-                    <div className="lg:col-span-5 space-y-4">
-                      <div className="relative rounded-xl overflow-hidden border-2 border-[#00AEEF] bizcon-scanlines p-6 shadow-2xl">
-                        <div className="flex items-center justify-between mb-4">
-                          <BizconLogoLockup size="sm" bizconLogoUrl={settings.bizcon_logo_url} />
-                          <MigOfficialCrest
-                            size="sm"
-                            migLogoUrl={settings.mig_logo_url}
-                            withWhiteTab
-                          />
-                        </div>
-
-                        <div className="font-display text-5xl font-extrabold uppercase tracking-tight text-[#00AEEF] leading-none">
-                          DELEGATE
-                        </div>
-                        <div className="text-[11px] font-mono uppercase tracking-widest text-[#CCFF00] mt-1">
-                          {ticket.category_name.toUpperCase()}
-                        </div>
-
-                        <div className="mt-4 flex items-center gap-4">
-                          <img
-                            src={ticket.profile_image_data}
-                            alt={ticket.full_name}
-                            className="w-20 h-20 rounded-lg object-cover border-2 border-[#00AEEF] shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="font-display text-3xl font-extrabold uppercase text-white leading-tight truncate">
-                              {ticket.full_name}
-                            </div>
-                            <div className="text-xs font-bold text-[#00AEEF] truncate mt-0.5">
-                              {ticket.designation}
-                            </div>
-                            <div className="text-xs text-slate-200 truncate">{ticket.company}</div>
-                            <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                              {ticket.city}, {ticket.state}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="mt-4 pt-4 border-t border-white/15 grid grid-cols-2 gap-3 text-xs">
-                          <div>
-                            <div className="text-[10px] font-mono uppercase text-slate-400">
-                              PASS ID
-                            </div>
-                            <div className="font-mono text-base font-bold text-[#CCFF00] tabular-nums">
-                              {ticket.registration_number}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] font-mono uppercase text-slate-400">
-                              DATES
-                            </div>
-                            <div className="font-mono text-xs font-bold text-white">
-                              08–09 JAN 2027
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] font-mono uppercase text-slate-400">
-                              STAY
-                            </div>
-                            <div className="text-xs font-semibold text-[#00AEEF]">
-                              {ticket.stay_option === 'FLAME_UNIVERSITY'
-                                ? 'FLAME University'
-                                : ticket.stay_option === 'OXFORD_GOLF_CLUB'
-                                ? 'Oxford Golf Club'
-                                : 'No Stay'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] font-mono uppercase text-slate-400">
-                              PAID (INCL. 18% GST)
-                            </div>
-                            <div className="font-mono text-xs font-bold text-[#CCFF00] tabular-nums">
-                              ₹{ticket.locked_fee_inr.toLocaleString('en-IN')}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="mt-5 pt-4 border-t border-white/15 flex items-end justify-between gap-4">
-                          <div className="flex-1">
-                            <PixelChevronMatrix compact className="max-w-[160px]" />
-                            <div className="text-[10px] font-mono uppercase text-slate-300 mt-2">
-                              SCAN AT EVENT &amp; WORKSHOPS
-                            </div>
-                          </div>
-
-                          {ticket.qr_code_data_url && (
-                            <div className="bg-white p-2 rounded-lg shadow-lg shrink-0 border-2 border-[#00AEEF]">
-                              <img
-                                src={ticket.qr_code_data_url}
-                                alt="QR Pass"
-                                className="w-28 h-28 object-contain"
-                              />
-                            </div>
-                          )}
-                        </div>
+                  <div className="max-w-2xl mx-auto space-y-6">
+                    <div className="text-center">
+                      <div className="text-xs font-mono font-bold uppercase tracking-widest text-[#00AEEF]">
+                        OFFICIAL CONFIRMED DELEGATE BADGE · PASS ID: {ticket.registration_number}
                       </div>
+                      <h3 className="font-display text-3xl sm:text-4xl font-extrabold uppercase text-white mt-1">
+                        YOUR MIG BIZCON 2027 BADGE &gt;&gt;
+                      </h3>
+                    </div>
 
-                      {ticket.qr_code_data_url && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            downloadDataUrl(
-                              ticket.qr_code_data_url!,
-                              `MIG_BIZCON_2027_${ticket.registration_number}_QR_Pass.png`
-                            )
-                          }
-                          className="w-full py-2.5 bg-[#1B0C4D] hover:bg-[#251266] text-[#00AEEF] border border-[#00AEEF]/40 font-bold text-xs uppercase tracking-wider rounded flex items-center justify-center gap-2"
-                        >
-                          <QrCode className="w-4 h-4" /> Download QR Pass Image
-                        </button>
+                    {/* Single Unified Official Badge Display */}
+                    <div className="bg-[#0D0426] border-2 border-[#00AEEF]/50 rounded-xl p-4 sm:p-6 flex flex-col items-center justify-center shadow-2xl">
+                      {generatingBadges || !unifiedBadgeUrl ? (
+                        <div className="py-24 text-sm text-slate-300 flex items-center gap-2">
+                          <RefreshCw className="w-4 h-4 animate-spin text-[#00AEEF]" />
+                          Generating official badge...
+                        </div>
+                      ) : (
+                        <img
+                          src={unifiedBadgeUrl}
+                          alt={`${ticket.full_name} — MIG BIZCON 2027 Badge`}
+                          className="w-full max-w-[460px] aspect-square object-contain rounded-lg shadow-2xl border border-white/15"
+                        />
                       )}
                     </div>
 
-                    {/* Right Column: Social Badges */}
-                    <div className="lg:col-span-7 space-y-4">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <h3 className="font-display text-3xl font-extrabold uppercase text-white">
-                          DOWNLOAD PASS &amp; BADGES &gt;&gt;
-                        </h3>
+                    {/* 4 Required Badge Options with Proper Webhooks & Hyperlinks */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {/* 1. Share on WhatsApp */}
+                      <a
+                        href={whatsappShareHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => dispatchShareWebhook('WHATSAPP', whatsappShareHref)}
+                        className="flex items-center justify-center gap-2.5 px-5 py-3.5 bg-[#25D366] hover:bg-[#20bd5a] text-[#071A0E] font-display font-extrabold text-lg uppercase tracking-wider rounded-lg shadow-md transition-colors"
+                      >
+                        <MessageCircle className="w-5 h-5 stroke-[2.5]" />
+                        Share on WhatsApp
+                      </a>
 
-                        <div className="inline-flex bg-[#180A44] border border-[#00AEEF]/35 p-1 rounded">
-                          <button
-                            type="button"
-                            onClick={() => setActiveBadgeTab('SQUARE')}
-                            className={`px-3 py-1.5 text-xs font-bold uppercase tracking-wider rounded transition-colors ${
-                              activeBadgeTab === 'SQUARE'
-                                ? 'bg-[#00AEEF] text-[#0B0426]'
-                                : 'text-slate-300 hover:text-white'
-                            }`}
-                          >
-                            Square (1080×1080)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setActiveBadgeTab('PORTRAIT')}
-                            className={`px-3 py-1.5 text-xs font-bold uppercase tracking-wider rounded transition-colors ${
-                              activeBadgeTab === 'PORTRAIT'
-                                ? 'bg-[#00AEEF] text-[#0B0426]'
-                                : 'text-slate-300 hover:text-white'
-                            }`}
-                          >
-                            Story (1080×1920)
-                          </button>
-                        </div>
-                      </div>
+                      {/* 2. Share on LinkedIn */}
+                      <a
+                        href={linkedinShareHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => dispatchShareWebhook('LINKEDIN', linkedinShareHref)}
+                        className="flex items-center justify-center gap-2.5 px-5 py-3.5 bg-[#0A66C2] hover:bg-[#0958a8] text-white font-display font-extrabold text-lg uppercase tracking-wider rounded-lg shadow-md transition-colors"
+                      >
+                        <Linkedin className="w-5 h-5" />
+                        Share on LinkedIn
+                      </a>
 
-                      <div className="bg-[#0D0426] border border-[#00AEEF]/30 rounded-lg p-4 flex flex-col items-center justify-center min-h-[390px]">
-                        {generatingBadges ? (
-                          <div className="text-sm text-slate-300 flex items-center gap-2">
-                            <RefreshCw className="w-4 h-4 animate-spin text-[#00AEEF]" />
-                            Rendering pass...
-                          </div>
-                        ) : activeBadgeTab === 'SQUARE' ? (
-                          squareBadgeUrl && (
-                            <img
-                              src={squareBadgeUrl}
-                              alt="Square Pass"
-                              className="w-full max-w-[360px] aspect-square object-contain rounded shadow-2xl border border-white/15"
-                            />
-                          )
-                        ) : (
-                          portraitBadgeUrl && (
-                            <img
-                              src={portraitBadgeUrl}
-                              alt="Story Pass"
-                              className="h-[390px] w-auto object-contain rounded shadow-2xl border border-white/15"
-                            />
-                          )
-                        )}
-                      </div>
+                      {/* 3. Download PDF */}
+                      <button
+                        type="button"
+                        disabled={downloadingPdf || !unifiedBadgeUrl}
+                        onClick={handleDownloadBadgePdf}
+                        className="flex items-center justify-center gap-2.5 px-5 py-3.5 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-50 text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded-lg shadow-md transition-colors cursor-pointer"
+                      >
+                        <Download className="w-5 h-5 stroke-[2.5]" />
+                        {downloadingPdf ? 'Generating PDF...' : 'Download PDF'}
+                      </button>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            downloadDataUrl(
-                              squareBadgeUrl,
-                              `MIG_BIZCON_2027_${ticket.registration_number}_Square_1080x1080.png`
-                            )
-                          }
-                          className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded transition-colors"
-                        >
-                          <Download className="w-4 h-4" /> Download Square Pass
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            downloadDataUrl(
-                              portraitBadgeUrl,
-                              `MIG_BIZCON_2027_${ticket.registration_number}_Story_1080x1920.png`
-                            )
-                          }
-                          className="flex items-center justify-center gap-2 px-4 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded transition-colors"
-                        >
-                          <Download className="w-4 h-4" /> Download Story Pass
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleShareBadge(activeBadgeTab)}
-                          className="flex items-center justify-center gap-2 px-4 py-2 bg-[#210E5E] hover:bg-[#2B1478] text-white border border-[#00AEEF]/40 font-bold text-xs uppercase tracking-wider rounded transition-colors"
-                        >
-                          <Share2 className="w-3.5 h-3.5 text-[#00AEEF]" /> Share Pass
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={generatingBadges}
-                          onClick={() => generateAndSaveBadges(ticket, true)}
-                          className="flex items-center justify-center gap-2 px-4 py-2 bg-[#1B0A4E] hover:bg-[#251068] text-slate-200 border border-white/15 font-bold text-xs uppercase tracking-wider rounded transition-colors"
-                        >
-                          <Sparkles className="w-3.5 h-3.5 text-[#CCFF00]" /> Refresh Graphics
-                        </button>
-                      </div>
+                      {/* 4. Share on Facebook */}
+                      <a
+                        href={facebookShareHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => dispatchShareWebhook('FACEBOOK', facebookShareHref)}
+                        className="flex items-center justify-center gap-2.5 px-5 py-3.5 bg-[#1877F2] hover:bg-[#1567d3] text-white font-display font-extrabold text-lg uppercase tracking-wider rounded-lg shadow-md transition-colors"
+                      >
+                        <Facebook className="w-5 h-5" />
+                        Share on Facebook
+                      </a>
                     </div>
+
+                    {/* Company GST Tax Invoice Download (When GSTIN is provided or for company billing) */}
+                    {ticket.gstin && ticket.gstin.trim().length > 0 && (
+                      <div className="bg-[#180A44] border-2 border-[#CCFF00]/60 rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                        <div>
+                          <div className="text-[11px] font-mono font-bold uppercase text-[#CCFF00]">
+                            COMPANY GST TAX INVOICE READY · GSTIN: {ticket.gstin}
+                          </div>
+                          <div className="text-sm font-bold text-white mt-0.5">
+                            {ticket.company} — Official Tax Invoice with BIZCON &amp; MIG Logos
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={downloadingInvoice}
+                          onClick={handleDownloadCompanyInvoice}
+                          className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#CCFF00] hover:bg-[#d8ff33] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded-lg shrink-0 transition-colors cursor-pointer"
+                        >
+                          <FileText className="w-4 h-4 stroke-[2.5]" />
+                          {downloadingInvoice
+                            ? 'GENERATING INVOICE...'
+                            : 'DOWNLOAD COMPANY INVOICE (PDF)'}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1192,8 +1050,6 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                             >
                               {slot.items.map((ses) => {
                                 const isChosen = (ticket.selected_sessions || []).includes(ses.id);
-                                const pct = ses.preference_percent || 0;
-                                const count = ses.preference_count || 0;
 
                                 return (
                                   <div
@@ -1229,23 +1085,6 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                                         </div>
                                       )}
                                     </div>
-
-                                    {isConcurrent && (
-                                      <div className="mt-3 pt-2.5 border-t border-white/10">
-                                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-300 mb-1">
-                                          <span>Audience Split</span>
-                                          <span className="text-[#CCFF00] font-bold tabular-nums">
-                                            {pct}% ({count})
-                                          </span>
-                                        </div>
-                                        <div className="w-full h-1.5 bg-white/10 rounded overflow-hidden">
-                                          <div
-                                            className="h-full bg-[#00AEEF]"
-                                            style={{ width: `${Math.max(4, pct)}%` }}
-                                          />
-                                        </div>
-                                      </div>
-                                    )}
                                   </div>
                                 );
                               })}

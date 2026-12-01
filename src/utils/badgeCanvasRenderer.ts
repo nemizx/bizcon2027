@@ -1,4 +1,4 @@
-import { BadgeCanvasConfig, BadgeLayerElement } from '../types/bizcon';
+import { BadgeCanvasConfig } from '../types/bizcon';
 
 export interface DelegateBadgeData {
   full_name: string;
@@ -41,7 +41,7 @@ function drawRoundedRectPath(
   h: number,
   r: number
 ) {
-  const radius = Math.min(r, w / 2, h / 2);
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.beginPath();
   ctx.moveTo(x + radius, y);
   ctx.lineTo(x + w - radius, y);
@@ -134,25 +134,18 @@ function drawProceduralBizconLockup(
   ctx.translate(x, y);
   ctx.scale(scale, scale);
 
-  // MIG
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '900 27px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillText('MIG', 2, 25);
 
-  // B
   ctx.font = '900 64px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('B', 0, 86);
-
-  // Custom 'i' (rectangular dot + bold stem)
   ctx.fillRect(48, 39, 12, 10);
   ctx.fillRect(48, 53, 12, 33);
-
-  // ZC
   ctx.fillText('ZC', 64, 86);
 
-  // Signature BIZCON 'O' Wheel/Star Emblem from PDF
   ctx.save();
   ctx.translate(182, 63);
   ctx.beginPath();
@@ -160,7 +153,6 @@ function drawProceduralBizconLockup(
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
 
-  // Negative-Space 5-Point Spoke Cutout radiating from hub
   ctx.fillStyle = '#160842';
   ctx.beginPath();
   ctx.arc(-1, 2, 4.2, 0, Math.PI * 2);
@@ -184,22 +176,18 @@ function drawProceduralBizconLockup(
   }
   ctx.restore();
 
-  // N
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '900 64px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('N', 210, 86);
 
-  // Vertical divider
   ctx.fillStyle = 'rgba(255,255,255,0.88)';
   ctx.fillRect(268, 39, 2.5, 47);
 
-  // 20 / 27
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '900 24px "Plus Jakarta Sans", sans-serif';
   ctx.fillText('20', 278, 60);
   ctx.fillText('27', 278, 85);
 
-  // FUTURE FORWARD >>
   ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = '#FFFFFF';
   ctx.fillText('FUTURE FORWARD >>', 2, 113);
@@ -215,7 +203,6 @@ function drawProceduralMigCrest(
   height: number
 ) {
   ctx.save();
-  // White circular emblem container
   const discCenterX = x + width / 2;
   const discCenterY = y + height / 2;
   const radius = Math.min(width, height) / 2;
@@ -223,7 +210,7 @@ function drawProceduralMigCrest(
   ctx.arc(discCenterX, discCenterY, radius, 0, Math.PI * 2);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 4;
   ctx.strokeStyle = '#C59B27';
   ctx.stroke();
 
@@ -231,14 +218,12 @@ function drawProceduralMigCrest(
   const cy = y + height * 0.46;
   const r = Math.min(width, height) * 0.36;
 
-  // Outer gold ring
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.strokeStyle = '#C59B27';
   ctx.lineWidth = 3;
   ctx.stroke();
 
-  // Inner diamond
   ctx.beginPath();
   ctx.moveTo(cx, cy - r * 0.72);
   ctx.lineTo(cx + r * 0.72, cy);
@@ -251,21 +236,11 @@ function drawProceduralMigCrest(
   ctx.strokeStyle = '#0F172A';
   ctx.stroke();
 
-  // MIG text
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `800 ${Math.round(r * 0.46)}px "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('MIG', cx, cy + 1);
-
-  // Bottom Gold Ribbon
-  const ribW = width * 0.84;
-  const ribH = height * 0.14;
-  ctx.fillStyle = '#C59B27';
-  ctx.fillRect(cx - ribW / 2, y + height * 0.77, ribW, ribH);
-  ctx.fillStyle = '#120736';
-  ctx.font = `800 ${Math.max(9, Math.round(height * 0.075))}px "Big Shoulders Display", sans-serif`;
-  ctx.fillText('MAHESH INDUSTRIAL GROUP', cx, y + height * 0.77 + ribH / 2 + 1);
 
   ctx.restore();
 }
@@ -285,8 +260,46 @@ function interpolateTemplate(
     .replace(/\{\{designation\}\}/g, delegate.designation || 'Entrepreneur')
     .replace(/\{\{city\}\}/g, delegate.city || 'Pune')
     .replace(/\{\{state\}\}/g, delegate.state || 'Maharashtra')
-    .replace(/\{\{category\}\}/g, delegate.category_name || 'Delegate')
+    .replace(/\{\{category\}\}/g, (delegate.category_name || 'DELEGATE').toUpperCase())
     .replace(/\{\{registration_number\}\}/g, delegate.registration_number || 'MIG27-1001');
+}
+
+/**
+ * Splits a delegate's name cleanly across up to 2 lines if it exceeds maxWidth
+ * or contains multiple words that look better balanced on 2 lines.
+ */
+function splitTextIntoTwoLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const clean = text.trim();
+  if (!clean) return [''];
+  const words = clean.split(/\s+/);
+  if (words.length === 1) {
+    return [clean];
+  }
+
+  // If single-line fits comfortably within 78% of maxWidth, keep on 1 line; otherwise split into 2 balanced lines
+  const singleWidth = ctx.measureText(clean).width;
+  if (singleWidth <= maxWidth * 0.82 && words.length <= 2) {
+    return [clean];
+  }
+
+  // Find the split point that balances line 1 and line 2 widths best
+  let bestSplit = 1;
+  let bestDiff = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const l1 = words.slice(0, i).join(' ');
+    const l2 = words.slice(i).join(' ');
+    const diff = Math.abs(ctx.measureText(l1).width - ctx.measureText(l2).width);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestSplit = i;
+    }
+  }
+
+  return [words.slice(0, bestSplit).join(' '), words.slice(bestSplit).join(' ')];
 }
 
 export async function renderBadgeToCanvas(
@@ -314,7 +327,6 @@ export async function renderBadgeToCanvas(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, config.width, config.height);
 
-  // Optional background image
   if (config.backgroundImageUrl) {
     const bgImg = await loadImage(config.backgroundImageUrl);
     if (bgImg) {
@@ -337,7 +349,7 @@ export async function renderBadgeToCanvas(
 
   // Top Electric Cyan accent bar
   ctx.fillStyle = '#00AEEF';
-  ctx.fillRect(0, 0, config.width, 10);
+  ctx.fillRect(0, 0, config.width, 12);
 
   // 3. Sort elements by zIndex
   const sortedElements = [...config.elements]
@@ -380,18 +392,18 @@ export async function renderBadgeToCanvas(
           : DEFAULT_OFFICIAL_MIG_LOGO;
       const customMig = await loadImage(migSrc);
       if (customMig) {
-        const cx = el.x + el.width / 2;
-        const cy = el.y + el.height / 2;
+        const centerX = el.x + el.width / 2;
+        const centerY = el.y + el.height / 2;
         const radius = Math.min(el.width, el.height) / 2;
         ctx.beginPath();
-        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 4;
         ctx.strokeStyle = '#D4AF37';
         ctx.stroke();
 
-        const pad = 8;
+        const pad = 10;
         const availW = el.width - pad * 2;
         const availH = el.height - pad * 2;
         const ratio = Math.min(availW / customMig.width, availH / customMig.height);
@@ -408,23 +420,35 @@ export async function renderBadgeToCanvas(
         drawProceduralMigCrest(ctx, el.x, el.y, el.width, el.height);
       }
     } else if (el.type === 'photo') {
-      const radius = el.borderRadius ?? 24;
-      // Outer glowing frame
-      drawRoundedRectPath(ctx, el.x - 4, el.y - 4, el.width + 8, el.height + 8, radius + 4);
-      ctx.fillStyle = el.borderColor || '#00AEEF';
-      ctx.fill();
+      const radius = el.borderRadius ?? 28;
+      const borderW = 8;
+      const innerX = el.x + borderW / 2;
+      const innerY = el.y + borderW / 2;
+      const innerW = el.width - borderW;
+      const innerH = el.height - borderW;
+      const innerRadius = Math.max(8, radius - borderW / 2);
 
-      drawRoundedRectPath(ctx, el.x, el.y, el.width, el.height, radius);
-      ctx.fillStyle = '#1E0E52';
-      ctx.fill();
+      // 1. Subtle drop shadow behind photo frame
       ctx.save();
+      ctx.shadowColor = 'rgba(0, 174, 239, 0.35)';
+      ctx.shadowBlur = 24;
+      drawRoundedRectPath(ctx, el.x, el.y, el.width, el.height, radius);
+      ctx.fillStyle = '#120636';
+      ctx.fill();
+      ctx.restore();
+
+      // 2. Clip strictly to inner rounded rect so photo pixels never bleed outside the border
+      ctx.save();
+      drawRoundedRectPath(ctx, innerX, innerY, innerW, innerH, innerRadius);
       ctx.clip();
+
+      ctx.fillStyle = '#1E0E52';
+      ctx.fillRect(innerX, innerY, innerW, innerH);
 
       const photoImg = await loadImage(delegate.profile_image_data);
       if (photoImg) {
-        // Aspect-fill (cover) without distorting the delegate's face
-        const imgRatio = photoImg.width / photoImg.height;
-        const boxRatio = el.width / el.height;
+        const imgRatio = photoImg.width / Math.max(1, photoImg.height);
+        const boxRatio = innerW / Math.max(1, innerH);
         let sx = 0;
         let sy = 0;
         let sw = photoImg.width;
@@ -437,11 +461,10 @@ export async function renderBadgeToCanvas(
           sh = photoImg.width / boxRatio;
           sy = (photoImg.height - sh) / 2;
         }
-        ctx.drawImage(photoImg, sx, sy, sw, sh, el.x, el.y, el.width, el.height);
+        ctx.drawImage(photoImg, sx, sy, sw, sh, innerX, innerY, innerW, innerH);
       } else {
-        // Initials avatar fallback
         ctx.fillStyle = '#2B1670';
-        ctx.fillRect(el.x, el.y, el.width, el.height);
+        ctx.fillRect(innerX, innerY, innerW, innerH);
         const initials = (delegate.full_name || 'MB')
           .split(' ')
           .map((n) => n[0])
@@ -449,22 +472,50 @@ export async function renderBadgeToCanvas(
           .slice(0, 2)
           .toUpperCase();
         ctx.fillStyle = '#00AEEF';
-        ctx.font = `800 ${Math.round(el.width * 0.36)}px "Big Shoulders Display", sans-serif`;
+        ctx.font = `800 ${Math.round(innerW * 0.36)}px "Big Shoulders Display", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(initials, el.x + el.width / 2, el.y + el.height / 2);
+        ctx.fillText(initials, innerX + innerW / 2, innerY + innerH / 2);
       }
+      ctx.restore();
+
+      // 3. Draw crisp outer cyan border + inner white matte framing line ON TOP of the clipped photo
+      ctx.save();
+      drawRoundedRectPath(ctx, innerX, innerY, innerW, innerH, innerRadius);
+      ctx.lineWidth = borderW;
+      ctx.strokeStyle = el.borderColor || '#00AEEF';
+      ctx.stroke();
+
+      drawRoundedRectPath(
+        ctx,
+        innerX + borderW / 2 + 2,
+        innerY + borderW / 2 + 2,
+        innerW - borderW - 4,
+        innerH - borderW - 4,
+        Math.max(4, innerRadius - 4)
+      );
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.stroke();
       ctx.restore();
     } else if (el.type === 'qr' && delegate.qr_code_data_url) {
       const qrImg = await loadImage(delegate.qr_code_data_url);
       if (qrImg) {
-        drawRoundedRectPath(ctx, el.x, el.y, el.width, el.height, 8);
+        drawRoundedRectPath(ctx, el.x, el.y, el.width, el.height, 12);
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
-        ctx.drawImage(qrImg, el.x + 8, el.y + 8, el.width - 16, el.height - 16);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#00AEEF';
+        ctx.stroke();
+        ctx.drawImage(qrImg, el.x + 10, el.y + 10, el.width - 20, el.height - 20);
       }
     } else if (el.type === 'text') {
-      const textVal = interpolateTemplate(el.textTemplate || '', delegate, {
+      const rawTemplate =
+        el.id === 'el_attending_line' || el.id === 'el_p_attending_role'
+          ? '{{category}}'
+          : el.textTemplate || '';
+
+      const textVal = interpolateTemplate(rawTemplate, delegate, {
         showDesignation: options.showDesignation,
         showCity: options.showCity,
       });
@@ -482,10 +533,15 @@ export async function renderBadgeToCanvas(
           ctx.stroke();
         }
 
-        const fontSize = el.fontSize || 28;
+        const isNameField =
+          el.id === 'el_name' ||
+          el.id === 'el_p_name' ||
+          (el.textTemplate || '').includes('{{full_name}}');
+
+        const baseFontSize = isNameField ? Math.max(el.fontSize || 82, 82) : el.fontSize || 28;
         const fontWeight = el.fontWeight || '700';
         const fontFamily = el.fontFamily || 'Plus Jakarta Sans';
-        ctx.font = `${fontWeight} ${fontSize}px "${fontFamily}", sans-serif`;
+        ctx.font = `${fontWeight} ${baseFontSize}px "${fontFamily}", sans-serif`;
         ctx.fillStyle = el.color || '#FFFFFF';
         ctx.textBaseline = 'middle';
 
@@ -501,17 +557,24 @@ export async function renderBadgeToCanvas(
           textX = el.x + (el.backgroundColor ? 16 : 0);
         }
 
-        // Fit text within element width cleanly
-        ctx.fillText(textVal, textX, el.y + el.height / 2 + 2, el.width - (el.backgroundColor ? 24 : 4));
-      }
-    }
+        const maxTextW = el.width - (el.backgroundColor ? 24 : 4);
 
-    // Highlight border if selected in Admin Visual Badge Editor
-    if (options.selectedElementId && options.selectedElementId === el.id) {
-      ctx.strokeStyle = '#CCFF00';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([8, 6]);
-      ctx.strokeRect(el.x - 2, el.y - 2, el.width + 4, el.height + 4);
+        if (isNameField) {
+          const lines = splitTextIntoTwoLines(ctx, textVal, maxTextW);
+          if (lines.length === 1) {
+            ctx.fillText(lines[0], textX, el.y + el.height / 2, maxTextW);
+          } else {
+            const lineFontSize = Math.round(baseFontSize * 0.9);
+            ctx.font = `${fontWeight} ${lineFontSize}px "${fontFamily}", sans-serif`;
+            const lineHeight = Math.round(lineFontSize * 0.96);
+            const midY = el.y + el.height / 2;
+            ctx.fillText(lines[0], textX, midY - lineHeight / 2, maxTextW);
+            ctx.fillText(lines[1], textX, midY + lineHeight / 2, maxTextW);
+          }
+        } else {
+          ctx.fillText(textVal, textX, el.y + el.height / 2 + 2, maxTextW);
+        }
+      }
     }
 
     ctx.restore();

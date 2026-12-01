@@ -15,7 +15,6 @@ import {
   X,
   ArrowUpRight,
 } from 'lucide-react';
-import { PixelDisplayText } from './BrandGraphics';
 
 interface IndiaMap3DProps {
   categories: RegistrationCategory[];
@@ -237,40 +236,36 @@ export const IndiaMap3D: React.FC<IndiaMap3DProps> = ({ categories, onRegisterCl
   return (
     <section
       id="india-map"
-      className="relative py-16 border-t border-slate-200/90 bg-[#F8FAFC] bizcon-light-grid"
+      className="relative py-16 border-t border-[#00AEEF]/25 bizcon-indigo-section text-white"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Compact Header + Live Metrics */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-6">
           <div>
-            <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#0088CC] mb-1">
+            <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#00AEEF] mb-1">
               LIVE NATIONAL FOOTPRINT
             </div>
-            <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase tracking-tight text-[#14073A]">
-              <PixelDisplayText
-                text="INDIA PARTICIPATION MAP >>"
-                seed="india-map-2027"
-                pixelDensity={0.9}
-              />
+            <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase tracking-tight text-white">
+              INDIA PARTICIPATION MAP &gt;&gt;
             </h2>
           </div>
 
-          <div className="grid grid-cols-3 gap-5 bg-white border border-slate-200 shadow-xs px-5 py-2.5 rounded-xl">
+          <div className="grid grid-cols-3 gap-5 bg-[#1B0B4D]/90 border border-[#00AEEF]/35 shadow-md px-5 py-2.5 rounded-xl">
             <div>
-              <div className="text-[10px] font-mono uppercase text-slate-500">Delegates</div>
-              <div className="font-mono text-2xl font-bold text-[#14073A] tabular-nums">
+              <div className="text-[10px] font-mono uppercase text-slate-300">Delegates</div>
+              <div className="font-mono text-2xl font-bold text-white tabular-nums">
                 {mapData?.totalConfirmed ?? 0}
               </div>
             </div>
-            <div className="border-l border-slate-200 pl-4">
-              <div className="text-[10px] font-mono uppercase text-slate-500">States</div>
-              <div className="font-mono text-2xl font-bold text-[#0088CC] tabular-nums">
+            <div className="border-l border-white/15 pl-4">
+              <div className="text-[10px] font-mono uppercase text-slate-300">States</div>
+              <div className="font-mono text-2xl font-bold text-[#00AEEF] tabular-nums">
                 {mapData?.statesRepresented ?? 0}
               </div>
             </div>
-            <div className="border-l border-slate-200 pl-4">
-              <div className="text-[10px] font-mono uppercase text-slate-500">Cities</div>
-              <div className="font-mono text-2xl font-bold text-[#14073A] tabular-nums">
+            <div className="border-l border-white/15 pl-4">
+              <div className="text-[10px] font-mono uppercase text-slate-300">Cities</div>
+              <div className="font-mono text-2xl font-bold text-[#CCFF00] tabular-nums">
                 {mapData?.citiesRepresented ?? 0}
               </div>
             </div>
@@ -278,7 +273,7 @@ export const IndiaMap3D: React.FC<IndiaMap3DProps> = ({ categories, onRegisterCl
         </div>
 
         {/* Filter Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 mb-5 bg-white border border-slate-200/90 shadow-xs p-3 rounded-xl">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 mb-5 bg-[#1B0B4D]/80 border border-[#00AEEF]/30 shadow-xs p-3 rounded-xl">
           <select
             aria-label="Filter by State"
             value={selectedStateFilter}

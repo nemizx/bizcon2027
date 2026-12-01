@@ -346,6 +346,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       'Pickup & Drop',
       'GST 18% (INR)',
       'Total Paid/Locked (INR)',
+      'MIG Member Number',
+      'Company GSTIN',
       'Registration Status',
       'Payment Status',
       'Time Booked',
@@ -393,6 +395,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         r.pickup_drop_option || 'NONE',
         Number(r.gst_amount_inr ?? 0),
         Number(r.locked_fee_inr ?? 0),
+        r.mig_member_number || '',
+        r.gstin || '',
         r.registration_status || '',
         r.payment_status || '',
         r.created_at || '',
@@ -630,12 +634,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       label: 'Site Content & Logos',
       icon: <FileText className="w-4 h-4" />,
       roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
-    },
-    {
-      id: 'BADGE_STUDIO',
-      label: 'Badge Studio',
-      icon: <Palette className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN'],
     },
     {
       id: 'PAYMENT_GATEWAY',
@@ -2191,6 +2189,255 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </label>
               </div>
             </div>
+
+            {/* HOMEPAGE SPEAKERS SCROLLER (LEFT -> RIGHT) CURATION */}
+            <div className="pt-5 border-t border-white/10 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-display text-2xl font-extrabold uppercase text-white">
+                    HOMEPAGE SPEAKERS SCROLLER (L &rarr; R)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Curate speaker images, names, session times, and topics displayed on the homepage scroller.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const current = cmsDraft.speakers || [];
+                    setCmsDraft({
+                      ...cmsDraft,
+                      speakers: [
+                        ...current,
+                        {
+                          id: `spk_${Date.now()}`,
+                          name: 'New Speaker Name',
+                          time_label: 'DAY 1 · 11:30 – 12:15',
+                          topic: 'Keynote / Masterclass Topic',
+                          image_url:
+                            'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=600&q=80',
+                        },
+                      ],
+                    });
+                  }}
+                  className="px-3.5 py-2 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-extrabold text-xs uppercase rounded cursor-pointer"
+                >
+                  + Add Speaker
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {(cmsDraft.speakers || []).map((spk, idx) => (
+                  <div
+                    key={spk.id || idx}
+                    className="bg-[#120636] p-3.5 rounded-lg border border-white/15 flex gap-3 items-start"
+                  >
+                    <img
+                      src={spk.image_url}
+                      alt={spk.name}
+                      referrerPolicy="no-referrer"
+                      className="w-16 h-16 rounded-lg object-cover border border-[#00AEEF] shrink-0 bg-[#1B0A4E]"
+                    />
+                    <div className="flex-1 space-y-2 min-w-0">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={spk.name}
+                          placeholder="Speaker Name"
+                          onChange={(e) => {
+                            const next = [...(cmsDraft.speakers || [])];
+                            next[idx] = { ...next[idx], name: e.target.value };
+                            setCmsDraft({ ...cmsDraft, speakers: next });
+                          }}
+                          className="bg-[#1B0A4E] border border-white/20 rounded px-2.5 py-1.5 text-white font-bold"
+                        />
+                        <input
+                          type="text"
+                          value={spk.time_label}
+                          placeholder="Time (e.g. DAY 1 · 09:30)"
+                          onChange={(e) => {
+                            const next = [...(cmsDraft.speakers || [])];
+                            next[idx] = { ...next[idx], time_label: e.target.value };
+                            setCmsDraft({ ...cmsDraft, speakers: next });
+                          }}
+                          className="bg-[#1B0A4E] border border-white/20 rounded px-2.5 py-1.5 text-[#00AEEF] font-mono"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        value={spk.topic}
+                        placeholder="Session Topic"
+                        onChange={(e) => {
+                          const next = [...(cmsDraft.speakers || [])];
+                          next[idx] = { ...next[idx], topic: e.target.value };
+                          setCmsDraft({ ...cmsDraft, speakers: next });
+                        }}
+                        className="w-full bg-[#1B0A4E] border border-white/20 rounded px-2.5 py-1.5 text-white"
+                      />
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={spk.image_url}
+                          placeholder="Image URL"
+                          onChange={(e) => {
+                            const next = [...(cmsDraft.speakers || [])];
+                            next[idx] = { ...next[idx], image_url: e.target.value };
+                            setCmsDraft({ ...cmsDraft, speakers: next });
+                          }}
+                          className="flex-1 bg-[#1B0A4E] border border-white/20 rounded px-2.5 py-1 text-slate-300 font-mono text-[11px]"
+                        />
+                        <label className="cursor-pointer px-2.5 py-1 bg-[#231060] hover:bg-[#2F167D] text-[#00AEEF] font-bold rounded border border-[#00AEEF]/30 shrink-0">
+                          Upload
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                const next = [...(cmsDraft.speakers || [])];
+                                next[idx] = { ...next[idx], image_url: String(reader.result) };
+                                setCmsDraft({ ...cmsDraft, speakers: next });
+                              };
+                              reader.readAsDataURL(file);
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = (cmsDraft.speakers || []).filter((_, i) => i !== idx);
+                            setCmsDraft({ ...cmsDraft, speakers: next });
+                          }}
+                          className="px-2 py-1 bg-[#3B0A26] hover:bg-[#E11D74] text-white rounded shrink-0"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* HOMEPAGE SPONSORS SCROLLER (RIGHT -> LEFT) CURATION */}
+            <div className="pt-5 border-t border-white/10 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-display text-2xl font-extrabold uppercase text-white">
+                    HOMEPAGE SPONSORS SCROLLER (R &rarr; L)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Curate sponsor logos and sponsor names displayed on the homepage scroller.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const current = cmsDraft.sponsors || [];
+                    setCmsDraft({
+                      ...cmsDraft,
+                      sponsors: [
+                        ...current,
+                        {
+                          id: `spn_${Date.now()}`,
+                          name: 'New Sponsor Name',
+                          logo_url: '/assets/aistudio/flame_885b0a8f.png',
+                          image_url: '/assets/aistudio/flame_885b0a8f.png',
+                        },
+                      ],
+                    });
+                  }}
+                  className="px-3.5 py-2 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-extrabold text-xs uppercase rounded cursor-pointer"
+                >
+                  + Add Sponsor
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {(cmsDraft.sponsors || []).map((spn, idx) => (
+                  <div
+                    key={spn.id || idx}
+                    className="bg-[#120636] p-3.5 rounded-lg border border-white/15 flex gap-3 items-center"
+                  >
+                    <div className="w-16 h-14 rounded bg-white p-1.5 flex items-center justify-center shrink-0">
+                      <img
+                        src={spn.logo_url || spn.image_url}
+                        alt={spn.name}
+                        referrerPolicy="no-referrer"
+                        className="max-w-full max-h-full object-contain"
+                      />
+                    </div>
+                    <div className="flex-1 space-y-2 min-w-0">
+                      <input
+                        type="text"
+                        value={spn.name}
+                        placeholder="Sponsor Name"
+                        onChange={(e) => {
+                          const next = [...(cmsDraft.sponsors || [])];
+                          next[idx] = { ...next[idx], name: e.target.value };
+                          setCmsDraft({ ...cmsDraft, sponsors: next });
+                        }}
+                        className="w-full bg-[#1B0A4E] border border-white/20 rounded px-2.5 py-1.5 text-white font-bold"
+                      />
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={spn.logo_url || spn.image_url || ''}
+                          placeholder="Logo URL"
+                          onChange={(e) => {
+                            const next = [...(cmsDraft.sponsors || [])];
+                            next[idx] = {
+                              ...next[idx],
+                              logo_url: e.target.value,
+                              image_url: e.target.value,
+                            };
+                            setCmsDraft({ ...cmsDraft, sponsors: next });
+                          }}
+                          className="flex-1 bg-[#1B0A4E] border border-white/20 rounded px-2.5 py-1 text-slate-300 font-mono text-[11px]"
+                        />
+                        <label className="cursor-pointer px-2.5 py-1 bg-[#231060] hover:bg-[#2F167D] text-[#00AEEF] font-bold rounded border border-[#00AEEF]/30 shrink-0">
+                          Upload
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                const next = [...(cmsDraft.sponsors || [])];
+                                const dataUrl = String(reader.result);
+                                next[idx] = {
+                                  ...next[idx],
+                                  logo_url: dataUrl,
+                                  image_url: dataUrl,
+                                };
+                                setCmsDraft({ ...cmsDraft, sponsors: next });
+                              };
+                              reader.readAsDataURL(file);
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = (cmsDraft.sponsors || []).filter((_, i) => i !== idx);
+                            setCmsDraft({ ...cmsDraft, sponsors: next });
+                          }}
+                          className="px-2 py-1 bg-[#3B0A26] hover:bg-[#E11D74] text-white rounded shrink-0"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
@@ -2380,6 +2627,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <div className="text-slate-400 font-mono mt-0.5">
                       {selectedAttendee.email} · {selectedAttendee.phone}
                     </div>
+                    {(selectedAttendee.mig_member_number || selectedAttendee.gstin) && (
+                      <div className="text-[#CCFF00] font-mono text-[11px] mt-1 flex flex-wrap gap-3">
+                        {selectedAttendee.mig_member_number && (
+                          <span>MIG Member No: {selectedAttendee.mig_member_number}</span>
+                        )}
+                        {selectedAttendee.gstin && (
+                          <span>Company GSTIN: {selectedAttendee.gstin}</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
