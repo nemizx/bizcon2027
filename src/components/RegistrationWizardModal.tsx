@@ -25,43 +25,7 @@ import {
   ChevronDown,
   Building2,
   Car,
-  ShieldCheck,
-  Smartphone,
-  Mail,
 } from 'lucide-react';
-
-declare global {
-  interface Window {
-    initSendOTP?: (config: Record<string, any>) => void;
-    sendOtp?: (
-      identifier: string,
-      success?: (data: any) => void,
-      failure?: (error: any) => void
-    ) => void;
-    retryOtp?: (
-      channel: string | null,
-      success?: (data: any) => void,
-      failure?: (error: any) => void,
-      reqId?: string
-    ) => void;
-    verifyOtp?: (
-      otp: string | number,
-      success?: (data: any) => void,
-      failure?: (error: any) => void,
-      reqId?: string
-    ) => void;
-    getWidgetData?: () => any;
-    isCaptchaVerified?: () => boolean;
-  }
-}
-
-function formatMobileForMsg91(rawPhone: string): string {
-  const digits = String(rawPhone || '').replace(/[^\d]/g, '');
-  if (digits.length === 10) {
-    return `91${digits}`;
-  }
-  return digits;
-}
 
 interface RegistrationWizardModalProps {
   isOpen: boolean;
@@ -197,338 +161,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
 
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
-
-  // MSG91 OTP Verification State (One verification — Mobile SMS or Email — is enough)
-  const [otpTargetType, setOtpTargetType] = useState<'MOBILE' | 'EMAIL'>('MOBILE');
-  const [otpSent, setOtpSent] = useState<boolean>(false);
-  const [otpInput, setOtpInput] = useState<string>('');
-  const [otpReqId, setOtpReqId] = useState<string>('');
-  const [otpLoading, setOtpLoading] = useState<boolean>(false);
-  const [otpFeedback, setOtpFeedback] = useState<string>('');
-  const [otpError, setOtpError] = useState<string>('');
-  const [fallbackOtpPreview, setFallbackOtpPreview] = useState<string>('');
-  const [usingMsg91LiveWidget, setUsingMsg91LiveWidget] = useState<boolean>(false);
-  const [otpVerificationToken, setOtpVerificationToken] = useState<string>('');
-  const [verifiedIdentifier, setVerifiedIdentifier] = useState<string>('');
-  const [verifiedChannelLabel, setVerifiedChannelLabel] = useState<'SMS' | 'EMAIL' | null>(null);
-  const [msg91Ready, setMsg91Ready] = useState<boolean>(false);
-
-  const normalizedCurrentMobile = useMemo(() => formatMobileForMsg91(phone), [phone]);
-  const normalizedCurrentEmail = useMemo(() => email.trim().toLowerCase(), [email]);
-
-  // One verification is enough: check if verifiedIdentifier matches either current mobile OR current email
-  const isContactVerified = useMemo(() => {
-    if (!otpVerificationToken || !verifiedIdentifier) return false;
-    return (
-      verifiedIdentifier === normalizedCurrentMobile ||
-      verifiedIdentifier === normalizedCurrentEmail
-    );
-  }, [otpVerificationToken, verifiedIdentifier, normalizedCurrentMobile, normalizedCurrentEmail]);
-
-  // Initialize MSG91 OTP Provider Script (https://verify.msg91.com/otp-provider.js) with exposeMethods: true
-  useEffect(() => {
-    if (!isOpen) return;
-    let cancelled = false;
-
-    const setupMsg91Widget = async () => {
-      try {
-        const res = await fetch('/api/otp/config');
-        const cfg = res.ok
-          ? await res.json()
-          : { widgetId: '366b44653169373430323239', tokenAuth: '' };
-
-        if (cancelled) return;
-
-        const initWidget = () => {
-          if (typeof window.initSendOTP === 'function') {
-            const configuration = {
-              widgetId: cfg.widgetId || '366b44653169373430323239',
-              tokenAuth: cfg.tokenAuth || '',
-              exposeMethods: true,
-              captchaRenderId: 'msg91-captcha-render',
-              success: (_data: any) => {
-                // Handled directly in window.verifyOtp callback to avoid duplicate events
-              },
-              failure: (_err: any) => {
-                // Handled directly in window.verifyOtp callback to avoid duplicate events
-              },
-            };
-            try {
-              window.initSendOTP(configuration);
-              setMsg91Ready(true);
-            } catch {
-              // fallback ready
-            }
-          }
-        };
-
-        const existingScript = document.getElementById('msg91-otp-provider-script') as HTMLScriptElement | null;
-        if (existingScript) {
-          initWidget();
-        } else {
-          const script = document.createElement('script');
-          script.id = 'msg91-otp-provider-script';
-          script.type = 'text/javascript';
-          script.src = 'https://verify.msg91.com/otp-provider.js';
-          script.async = true;
-          script.onload = () => {
-            if (!cancelled) initWidget();
-          };
-          document.body.appendChild(script);
-        }
-      } catch {
-        // fallback ready
-      }
-    };
-
-    setupMsg91Widget();
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen]);
-
-  const getActiveTargetIdentifier = (): string | null => {
-    if (otpTargetType === 'MOBILE') {
-      const digits = phone.replace(/[^\d]/g, '');
-      if (digits.length < 10) {
-        setOtpError('Enter a valid 10-digit mobile number first.');
-        return null;
-      }
-      return formatMobileForMsg91(phone);
-    } else {
-      const cleanMail = email.trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanMail)) {
-        setOtpError('Enter a valid email address first.');
-        return null;
-      }
-      return cleanMail;
-    }
-  };
-
-  const triggerServerFallbackOtp = async (identifier: string, channelCode: string | null) => {
-    const res = await fetch('/api/otp/send-fallback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, channel: channelCode }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Failed to send OTP.');
-    }
-    setUsingMsg91LiveWidget(false);
-    setOtpReqId(data.reqId || '');
-    setFallbackOtpPreview(data.otpPreview || '');
-    setOtpSent(true);
-    setOtpFeedback(
-      `OTP sent to ${identifier} (${otpTargetType === 'MOBILE' ? 'SMS' : 'Email'}).`
-    );
-  };
-
-  // 2. SendOTP — window.sendOtp(identifier, successCallback, failureCallback)
-  const handleSendOtp = async () => {
-    setOtpError('');
-    setOtpFeedback('');
-    const identifier = getActiveTargetIdentifier();
-    if (!identifier) return;
-
-    setOtpLoading(true);
-
-    if (typeof window.sendOtp === 'function' && msg91Ready) {
-      let handled = false;
-      const timeoutId = window.setTimeout(async () => {
-        if (handled) return;
-        handled = true;
-        try {
-          await triggerServerFallbackOtp(identifier, otpTargetType === 'MOBILE' ? '11' : '3');
-        } catch (err: any) {
-          setOtpError(err?.message || 'Unable to send OTP.');
-        } finally {
-          setOtpLoading(false);
-        }
-      }, 3500);
-
-      try {
-        window.sendOtp(
-          identifier,
-          (data: any) => {
-            if (handled) return;
-            handled = true;
-            window.clearTimeout(timeoutId);
-            const extractedReqId =
-              typeof data?.message === 'string'
-                ? data.message
-                : typeof data?.reqId === 'string'
-                ? data.reqId
-                : '';
-            setUsingMsg91LiveWidget(true);
-            setFallbackOtpPreview('');
-            if (extractedReqId) setOtpReqId(extractedReqId);
-            setOtpSent(true);
-            setOtpFeedback(
-              `OTP sent to ${identifier} via MSG91 ${otpTargetType === 'MOBILE' ? 'SMS' : 'Email'}.`
-            );
-            setOtpLoading(false);
-          },
-          async (_err: any) => {
-            if (handled) return;
-            handled = true;
-            window.clearTimeout(timeoutId);
-            try {
-              await triggerServerFallbackOtp(identifier, otpTargetType === 'MOBILE' ? '11' : '3');
-            } catch (fallbackErr: any) {
-              setOtpError(fallbackErr?.message || 'Error occurred while sending OTP.');
-            } finally {
-              setOtpLoading(false);
-            }
-          }
-        );
-        return;
-      } catch {
-        window.clearTimeout(timeoutId);
-      }
-    }
-
-    try {
-      await triggerServerFallbackOtp(identifier, otpTargetType === 'MOBILE' ? '11' : '3');
-    } catch (err: any) {
-      setOtpError(err?.message || 'Unable to send OTP.');
-    } finally {
-      setOtpLoading(false);
-    }
-  };
-
-  // 3. RetryOTP — window.retryOtp(channelValue, successCallback, failureCallback, reqId)
-  // Channels: Default (null), Sms ('11'), Voice ('4'), Email ('3'), WhatsApp ('12')
-  const handleRetryOtp = async (channelValue: string | null, label: string) => {
-    setOtpError('');
-    setOtpFeedback('');
-    const identifier = getActiveTargetIdentifier();
-    if (!identifier) return;
-
-    setOtpLoading(true);
-
-    if (usingMsg91LiveWidget && typeof window.retryOtp === 'function') {
-      try {
-        window.retryOtp(
-          channelValue,
-          (data: any) => {
-            const nextReqId =
-              typeof data?.message === 'string' ? data.message : otpReqId;
-            if (nextReqId) setOtpReqId(nextReqId);
-            setOtpFeedback(`OTP resent via ${label}.`);
-            setOtpLoading(false);
-          },
-          async (_err: any) => {
-            try {
-              await triggerServerFallbackOtp(identifier, channelValue);
-              setOtpFeedback(`OTP resent via ${label}.`);
-            } catch (e: any) {
-              setOtpError(e?.message || 'Unable to resend OTP.');
-            } finally {
-              setOtpLoading(false);
-            }
-          },
-          otpReqId || undefined
-        );
-        return;
-      } catch {
-        // fall through
-      }
-    }
-
-    try {
-      await triggerServerFallbackOtp(identifier, channelValue);
-      setOtpFeedback(`OTP resent via ${label}.`);
-    } catch (err: any) {
-      setOtpError(err?.message || 'Unable to resend OTP.');
-    } finally {
-      setOtpLoading(false);
-    }
-  };
-
-  // 4. VerifyOTP — window.verifyOtp(otpValue, successCallback, failureCallback, reqId)
-  // Followed by server-side verification at POST /api/otp/verify-token
-  const finalizeServerTokenVerification = async (
-    identifier: string,
-    accessToken: string | null,
-    enteredOtp: string
-  ) => {
-    const res = await fetch('/api/otp/verify-token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        identifier,
-        accessToken,
-        otp: enteredOtp,
-        reqId: otpReqId,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'OTP verification failed.');
-    }
-    setOtpVerificationToken(data.otpVerificationToken);
-    setVerifiedIdentifier(identifier);
-    setVerifiedChannelLabel(identifier.includes('@') ? 'EMAIL' : 'SMS');
-    setOtpFeedback(
-      `Verified ${identifier.includes('@') ? 'Email' : 'Mobile'} (${identifier})!`
-    );
-    setOtpError('');
-    setError('');
-  };
-
-  const handleVerifyOtp = async () => {
-    setOtpError('');
-    const cleanCode = otpInput.trim();
-    if (cleanCode.length < 4) {
-      setOtpError('Please enter the OTP code received.');
-      return;
-    }
-    const identifier = getActiveTargetIdentifier();
-    if (!identifier) return;
-
-    setOtpLoading(true);
-
-    if (usingMsg91LiveWidget && typeof window.verifyOtp === 'function') {
-      try {
-        window.verifyOtp(
-          cleanCode,
-          async (data: any) => {
-            // Extract JWT access-token from MSG91 verifyOtp response
-            const jwtToken =
-              typeof data === 'string'
-                ? data
-                : data?.message || data?.token || data?.access_token || JSON.stringify(data);
-            try {
-              await finalizeServerTokenVerification(identifier, jwtToken, cleanCode);
-            } catch (err: any) {
-              setOtpError(err?.message || 'Server access-token verification failed.');
-            } finally {
-              setOtpLoading(false);
-            }
-          },
-          (err: any) => {
-            setOtpError(
-              err?.message || 'Invalid OTP entered. Please check and try again.'
-            );
-            setOtpLoading(false);
-          },
-          otpReqId || undefined
-        );
-        return;
-      } catch {
-        // fall through
-      }
-    }
-
-    try {
-      await finalizeServerTokenVerification(identifier, null, cleanCode);
-    } catch (err: any) {
-      setOtpError(err?.message || 'Invalid or expired OTP.');
-    } finally {
-      setOtpLoading(false);
-    }
-  };
 
   const stopCameraStream = useCallback(() => {
     if (cameraStreamRef.current) {
@@ -760,12 +392,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       setError('Please enter a valid 10-digit mobile number.');
       return false;
     }
-    if (!isContactVerified) {
-      setError(
-        'Please verify either your Mobile Number (SMS) or Email Address with OTP before continuing (1 verification is sufficient).'
-      );
-      return false;
-    }
     if (!company.trim() || !designation.trim() || !industry.trim()) {
       setError(
         'Please enter your company/organisation name, designation, and industry.'
@@ -824,7 +450,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
           consent_terms: consentTerms,
           consent_public_profile: consentPublicProfile,
           consent_public_photo: consentPublicProfile && consentPublicPhoto,
-          otp_verification_token: otpVerificationToken,
         }),
       });
 
@@ -1086,16 +711,9 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-xs font-bold uppercase text-slate-300">
-                        Email Address *
-                      </label>
-                      {isContactVerified && verifiedIdentifier === normalizedCurrentEmail && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-[#CCFF00]">
-                          <Check className="w-3.5 h-3.5 stroke-[3]" /> VERIFIED
-                        </span>
-                      )}
-                    </div>
+                    <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                      Email Address *
+                    </label>
                     <input
                       type="email"
                       required
@@ -1107,16 +725,9 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-xs font-bold uppercase text-slate-300">
-                        Mobile Number (10-digit) *
-                      </label>
-                      {isContactVerified && verifiedIdentifier === normalizedCurrentMobile && (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-[#CCFF00]">
-                          <Check className="w-3.5 h-3.5 stroke-[3]" /> VERIFIED
-                        </span>
-                      )}
-                    </div>
+                    <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                      Mobile Number (10-digit) *
+                    </label>
                     <input
                       type="tel"
                       required
@@ -1125,186 +736,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                       placeholder="+91 98220 XXXXX"
                       className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
                     />
-                  </div>
-
-                  {/* MSG91 ONE-STEP OTP VERIFICATION (MOBILE SMS OR EMAIL — 1 VERIFICATION IS ENOUGH) */}
-                  <div className="sm:col-span-2 bg-[#16083E] border border-[#00AEEF]/45 rounded-lg p-4 space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <ShieldCheck className="w-4 h-4 text-[#00AEEF] shrink-0" />
-                        <span className="text-xs font-mono font-extrabold uppercase tracking-wider text-white">
-                          OTP Verification (Verify Mobile SMS or Email — 1 is enough) *
-                        </span>
-                      </div>
-
-                      {isContactVerified ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#CCFF00] text-[#0B0426] font-mono text-xs font-extrabold uppercase">
-                          <Check className="w-3.5 h-3.5 stroke-[3]" /> Verified via {verifiedChannelLabel} ({verifiedIdentifier})
-                        </span>
-                      ) : (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOtpTargetType('MOBILE');
-                              setOtpSent(false);
-                              setOtpError('');
-                              setOtpFeedback('');
-                            }}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-mono font-bold uppercase transition-colors ${
-                              otpTargetType === 'MOBILE'
-                                ? 'bg-[#00AEEF] text-[#0B0426]'
-                                : 'bg-[#1F0C54] text-slate-300 border border-white/15'
-                            }`}
-                          >
-                            <Smartphone className="w-3.5 h-3.5" /> Mobile SMS
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOtpTargetType('EMAIL');
-                              setOtpSent(false);
-                              setOtpError('');
-                              setOtpFeedback('');
-                            }}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-mono font-bold uppercase transition-colors ${
-                              otpTargetType === 'EMAIL'
-                                ? 'bg-[#00AEEF] text-[#0B0426]'
-                                : 'bg-[#1F0C54] text-slate-300 border border-white/15'
-                            }`}
-                          >
-                            <Mail className="w-3.5 h-3.5" /> Email OTP
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {!isContactVerified && (
-                      <div className="space-y-3">
-                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                          <div className="flex-1 bg-[#110633] border border-white/15 rounded px-3 py-2 text-xs font-mono text-slate-200 flex items-center justify-between">
-                            <span>
-                              Target:{' '}
-                              <strong className="text-[#00AEEF]">
-                                {otpTargetType === 'MOBILE'
-                                  ? normalizedCurrentMobile.length >= 12
-                                    ? normalizedCurrentMobile
-                                    : 'Enter 10-digit mobile above (sent as 91XXXXXXXXXX)'
-                                  : normalizedCurrentEmail || 'Enter email address above'}
-                              </strong>
-                            </span>
-                          </div>
-
-                          <button
-                            type="button"
-                            disabled={otpLoading}
-                            onClick={handleSendOtp}
-                            className="px-4 py-2 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-50 text-[#0B0426] font-display font-extrabold text-sm uppercase tracking-wider rounded transition-colors shrink-0"
-                          >
-                            {otpLoading && !otpSent
-                              ? 'SENDING...'
-                              : otpSent
-                              ? 'SEND NEW OTP'
-                              : `SEND ${otpTargetType === 'MOBILE' ? 'SMS' : 'EMAIL'} OTP`}
-                          </button>
-                        </div>
-
-                        {otpSent && (
-                          <div className="space-y-2.5 pt-2 border-t border-white/10">
-                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                maxLength={8}
-                                value={otpInput}
-                                onChange={(e) => setOtpInput(e.target.value.replace(/[^\d]/g, ''))}
-                                placeholder="Enter OTP code..."
-                                className="flex-1 bg-[#110633] border border-[#00AEEF] rounded px-3.5 py-2 text-sm font-mono font-bold tracking-widest text-white focus:outline-none"
-                              />
-                              <button
-                                type="button"
-                                disabled={otpLoading}
-                                onClick={handleVerifyOtp}
-                                className="px-5 py-2 bg-[#CCFF00] hover:bg-[#d8ff33] disabled:opacity-50 text-[#0B0426] font-display font-extrabold text-sm uppercase tracking-wider rounded transition-colors shrink-0"
-                              >
-                                {otpLoading ? 'VERIFYING...' : 'VERIFY OTP >>'}
-                              </button>
-                            </div>
-
-                            {/* RetryOTP Channel Options: Default (null), SMS ('11'), Email ('3'), WhatsApp ('12'), Voice ('4') */}
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-slate-400">Retry OTP via:</span>
-                                <button
-                                  type="button"
-                                  disabled={otpLoading}
-                                  onClick={() => handleRetryOtp(null, 'Default')}
-                                  className="px-2 py-0.5 rounded bg-[#1F0C54] hover:bg-[#2B1272] text-[#00AEEF] border border-[#00AEEF]/30"
-                                >
-                                  Retry
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={otpLoading}
-                                  onClick={() => handleRetryOtp('11', 'SMS')}
-                                  className="px-2 py-0.5 rounded bg-[#1F0C54] hover:bg-[#2B1272] text-white border border-white/15"
-                                >
-                                  SMS
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={otpLoading}
-                                  onClick={() => handleRetryOtp('3', 'Email')}
-                                  className="px-2 py-0.5 rounded bg-[#1F0C54] hover:bg-[#2B1272] text-white border border-white/15"
-                                >
-                                  Email
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={otpLoading}
-                                  onClick={() => handleRetryOtp('12', 'WhatsApp')}
-                                  className="px-2 py-0.5 rounded bg-[#1F0C54] hover:bg-[#2B1272] text-white border border-white/15"
-                                >
-                                  WhatsApp
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={otpLoading}
-                                  onClick={() => handleRetryOtp('4', 'Voice')}
-                                  className="px-2 py-0.5 rounded bg-[#1F0C54] hover:bg-[#2B1272] text-white border border-white/15"
-                                >
-                                  Voice
-                                </button>
-                              </div>
-
-                              {fallbackOtpPreview && (
-                                <button
-                                  type="button"
-                                  onClick={() => setOtpInput(fallbackOtpPreview)}
-                                  className="text-[#CCFF00] hover:underline font-bold"
-                                >
-                                  Instant Fill OTP: {fallbackOtpPreview}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Unique HTML element for MSG91 captchaRenderId when exposeMethods is true */}
-                    <div id="msg91-captcha-render" className="empty:hidden" />
-
-                    {otpFeedback && !otpError && (
-                      <div className="text-xs font-mono text-[#CCFF00]">
-                        {otpFeedback}
-                      </div>
-                    )}
-                    {otpError && (
-                      <div className="text-xs font-mono text-[#E11D74]">
-                        {otpError}
-                      </div>
-                    )}
                   </div>
 
                   <div>
@@ -1995,8 +1426,8 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                       className="inline-flex items-center gap-2 px-6 py-3 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-50 text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors"
                     >
                       {submitting
-                        ? 'CREATING PAYMENT LINK...'
-                        : 'PROCEED TO RAZORPAY PAYMENT >>'}
+                        ? 'INITIATING CCAVENUE CHECKOUT...'
+                        : 'PROCEED TO CCAVENUE PAYMENT >>'}
                     </button>
                   </div>
                 </div>

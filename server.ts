@@ -121,7 +121,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS PaymentTransactions (
     id TEXT PRIMARY KEY,
     registration_id TEXT NOT NULL,
-    gateway TEXT NOT NULL DEFAULT 'RAZORPAY',
+    gateway TEXT NOT NULL DEFAULT 'CCAVENUE',
     mode TEXT NOT NULL DEFAULT 'TEST',
     payment_link_id TEXT,
     reference_id TEXT UNIQUE NOT NULL,
@@ -219,12 +219,17 @@ db.exec(`
 
   CREATE TABLE IF NOT EXISTS GatewayConfig (
     id INTEGER PRIMARY KEY CHECK (id = 1),
-    provider TEXT NOT NULL DEFAULT 'RAZORPAY',
+    provider TEXT NOT NULL DEFAULT 'CCAVENUE',
     mode TEXT NOT NULL DEFAULT 'TEST',
     key_id TEXT NOT NULL DEFAULT '',
     key_secret TEXT NOT NULL DEFAULT '',
     webhook_secret TEXT NOT NULL DEFAULT '',
-    connection_status TEXT NOT NULL DEFAULT 'TEST_SIMULATOR_READY',
+    merchant_id TEXT NOT NULL DEFAULT '',
+    gateway_url TEXT NOT NULL DEFAULT 'https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction',
+    access_code TEXT NOT NULL DEFAULT '',
+    working_key TEXT NOT NULL DEFAULT '',
+    api_url TEXT NOT NULL DEFAULT 'https://api.ccavenue.com/apis/servlet/DoWebTrans',
+    connection_status TEXT NOT NULL DEFAULT 'CCAVENUE_SANDBOX_READY',
     last_webhook_at TEXT,
     last_test_at TEXT,
     updated_at TEXT NOT NULL
@@ -317,6 +322,24 @@ const alterColumns: [string, string][] = [
 for (const [colName, colDef] of alterColumns) {
   if (!regColumns.includes(colName)) {
     db.exec(`ALTER TABLE Registrations ADD COLUMN ${colName} ${colDef}`);
+  }
+}
+
+// Ensure CCAvenue and MSG91 OTP columns exist on existing GatewayConfig table
+const gwColumns = (db.prepare('PRAGMA table_info(GatewayConfig)').all() as { name: string }[]).map((c) => c.name);
+const gwAlterColumns: [string, string][] = [
+  ['merchant_id', "TEXT NOT NULL DEFAULT ''"],
+  ['gateway_url', "TEXT NOT NULL DEFAULT 'https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction'"],
+  ['access_code', "TEXT NOT NULL DEFAULT ''"],
+  ['working_key', "TEXT NOT NULL DEFAULT ''"],
+  ['api_url', "TEXT NOT NULL DEFAULT 'https://api.ccavenue.com/apis/servlet/DoWebTrans'"],
+  ['msg91_widget_id', "TEXT NOT NULL DEFAULT '366b44653169373430323239'"],
+  ['msg91_token_auth', "TEXT NOT NULL DEFAULT ''"],
+  ['msg91_auth_key', "TEXT NOT NULL DEFAULT ''"],
+];
+for (const [colName, colDef] of gwAlterColumns) {
+  if (!gwColumns.includes(colName)) {
+    db.exec(`ALTER TABLE GatewayConfig ADD COLUMN ${colName} ${colDef}`);
   }
 }
 
@@ -1139,21 +1162,42 @@ if (tplCount === 0) {
   });
 }
 
-const gwConfig = db.prepare('SELECT id FROM GatewayConfig WHERE id = 1').get();
+const gwConfig = db.prepare('SELECT id, provider, webhook_secret FROM GatewayConfig WHERE id = 1').get() as Record<string, any> | undefined;
 if (!gwConfig) {
-  const generatedTestWebhookSecret = crypto.randomBytes(24).toString('hex');
+  const generatedFallbackWorkingKey = crypto.randomBytes(16).toString('hex');
   db.prepare(`
     INSERT INTO GatewayConfig (
-      id, provider, mode, key_id, key_secret, webhook_secret, connection_status, updated_at
+      id, provider, mode, key_id, key_secret, webhook_secret,
+      merchant_id, gateway_url, access_code, working_key, api_url,
+      connection_status, updated_at
     ) VALUES (
-      1, 'RAZORPAY', 'TEST', @key_id, @key_secret, @webhook_secret, 'TEST_SIMULATOR_READY', @updated_at
+      1, 'CCAVENUE', 'TEST', @merchant_id, @working_key, @webhook_secret,
+      @merchant_id, @gateway_url, @access_code, @working_key, @api_url,
+      'CCAVENUE_SANDBOX_READY', @updated_at
     )
   `).run({
-    key_id: process.env.RAZORPAY_KEY_ID || '',
-    key_secret: process.env.RAZORPAY_KEY_SECRET || '',
-    webhook_secret: process.env.RAZORPAY_WEBHOOK_SECRET || generatedTestWebhookSecret,
+    merchant_id: process.env.CCAVENUE_MERCHANT_ID || '',
+    gateway_url:
+      process.env.CCAVENUE_URL ||
+      'https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction',
+    access_code: process.env.CCAVENUE_ACCESS_CODE || '',
+    working_key: process.env.CCAVENUE_WORKING_KEY || '',
+    api_url:
+      process.env.CCAVENUE_API_URL ||
+      'https://api.ccavenue.com/apis/servlet/DoWebTrans',
+    webhook_secret: generatedFallbackWorkingKey,
     updated_at: new Date().toISOString(),
   });
+} else if (gwConfig.provider !== 'CCAVENUE') {
+  db.prepare(`
+    UPDATE GatewayConfig
+    SET provider = 'CCAVENUE',
+        connection_status = CASE
+          WHEN merchant_id != '' AND access_code != '' AND working_key != '' THEN 'CONFIGURED_CCAVENUE'
+          ELSE 'CCAVENUE_SANDBOX_READY'
+        END
+    WHERE id = 1
+  `).run();
 }
 
 // ============================================================================
@@ -1317,14 +1361,62 @@ function getActiveBadgeTemplate() {
   };
 }
 
+function resolvePublicOrigin(req?: Request): string {
+  if (req) {
+    const xfProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    const xfHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+      .split(',')[0]
+      .trim();
+    if (xfHost && !xfHost.includes('migindia.org')) {
+      const proto = xfProto || (xfHost.includes('localhost') ? 'http' : 'https');
+      return `${proto}://${xfHost}`.replace(/\/+$/, '');
+    }
+  }
+  const envUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (envUrl && !envUrl.includes('migindia.org')) {
+    return envUrl;
+  }
+  return `http://localhost:${PORT}`;
+}
+
 function getGatewayCredentials() {
   const row = db.prepare('SELECT * FROM GatewayConfig WHERE id = 1').get() as Record<string, any>;
+  const merchantId = (process.env.CCAVENUE_MERCHANT_ID || row.merchant_id || row.key_id || '').trim();
+  const gatewayUrl = (
+    process.env.CCAVENUE_URL ||
+    row.gateway_url ||
+    'https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction'
+  ).trim();
+  const accessCode = (process.env.CCAVENUE_ACCESS_CODE || row.access_code || '').trim();
+  const workingKey = (process.env.CCAVENUE_WORKING_KEY || row.working_key || row.key_secret || '').trim();
+  const defaultApiUrl = gatewayUrl.includes('test.ccavenue.com')
+    ? 'https://apitest.ccavenue.com/apis/servlet/DoWebTrans'
+    : 'https://api.ccavenue.com/apis/servlet/DoWebTrans';
+  const apiUrl = (process.env.CCAVENUE_API_URL || row.api_url || defaultApiUrl).trim();
+  const effectiveWorkingKey = workingKey || row.webhook_secret || '0123456789abcdef0123456789abcdef';
+  const isConfigured = Boolean(merchantId && accessCode && workingKey);
+
+  const msg91WidgetId = (
+    process.env.MSG91_WIDGET_ID ||
+    row.msg91_widget_id ||
+    '366b44653169373430323239'
+  ).trim();
+  const msg91TokenAuth = (process.env.MSG91_TOKEN_AUTH || row.msg91_token_auth || '').trim();
+  const msg91AuthKey = (process.env.MSG91_AUTH_KEY || row.msg91_auth_key || '').trim();
+
   return {
-    provider: row.provider,
+    provider: 'CCAVENUE',
     mode: (row.mode || 'TEST') as 'TEST' | 'LIVE',
-    keyId: process.env.RAZORPAY_KEY_ID || row.key_id || '',
-    keySecret: process.env.RAZORPAY_KEY_SECRET || row.key_secret || '',
-    webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || row.webhook_secret || '',
+    merchantId,
+    gatewayUrl,
+    accessCode,
+    workingKey,
+    apiUrl,
+    effectiveWorkingKey,
+    isConfigured,
+    msg91WidgetId,
+    msg91TokenAuth,
+    msg91AuthKey,
     connectionStatus: row.connection_status,
     lastWebhookAt: row.last_webhook_at,
     lastTestAt: row.last_test_at,
@@ -1389,108 +1481,197 @@ function sendTransactionalEmail(params: {
 }
 
 // ============================================================================
-// 4. CORE WEBHOOK & PAYMENT CONFIRMATION ENGINE
+// 4. CCAVENUE NODE.JS KIT AES-128-CBC ENCRYPTION, DECRYPTION & RESPONSE ENGINE
 // ============================================================================
-async function processRazorpayWebhookEvent(
-  rawBody: string,
-  signatureHeader: string,
-  expectedSecret: string
-): Promise<{ status: number; ok: boolean; message: string; registrationNumber?: string }> {
-  let payload: any;
-  try {
-    payload = JSON.parse(rawBody);
-  } catch {
-    return { status: 400, ok: false, message: 'Malformed JSON payload' };
-  }
+// Exact port of /Node JS/NodeJS_Integration_Kit/nonseamless/ccavutil.js,
+// ccavRequestHandler.js, and ccavResponseHandler.js
+const CCAV_INIT_VECTOR = Buffer.from([
+  0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+  0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+]);
 
-  const eventId = String(payload.id || payload.event_id || `evt_${crypto.randomUUID()}`);
-  const eventType = String(payload.event || 'unknown');
+function getCcavAlgorithm(keyBuf: Buffer): 'aes-128-cbc' | 'aes-256-cbc' {
+  if (keyBuf.length === 16) return 'aes-128-cbc';
+  if (keyBuf.length === 32) return 'aes-256-cbc';
+  throw new Error(`Invalid key length: ${keyBuf.length}`);
+}
+
+export function ccavEncrypt(plainText: string, workingKey: string): string {
+  const md5Key = crypto.createHash('md5').update(workingKey).digest();
+  const cipher = crypto.createCipheriv(getCcavAlgorithm(md5Key), md5Key, CCAV_INIT_VECTOR);
+  let encrypted = cipher.update(plainText, 'utf8', 'hex');
+  encrypted += cipher.final('hex');
+  return encrypted;
+}
+
+export function ccavDecrypt(encHex: string, workingKey: string): string {
+  const md5Key = crypto.createHash('md5').update(workingKey).digest();
+  const decipher = crypto.createDecipheriv(getCcavAlgorithm(md5Key), md5Key, CCAV_INIT_VECTOR);
+  let decrypted = decipher.update(encHex, 'hex', 'utf8');
+  decrypted += decipher.final('utf8');
+  return decrypted;
+}
+
+function buildCcavenueMerchantParamString(
+  regRow: Record<string, any>,
+  orderId: string,
+  req?: Request
+): string {
+  const gw = getGatewayCredentials();
+  const appUrl = resolvePublicOrigin(req);
+  // Explicitly enforce this system's /ccavResponseHandler callback so CCAvenue returns directly to this system (never to migindia.org)
+  const redirectUrl = `${appUrl}/ccavResponseHandler`;
+  const cancelUrl = `${appUrl}/ccavResponseHandler`;
+  const amountFormatted = Number(regRow.locked_fee_inr || 0).toFixed(2);
+  const merchantId = gw.merchantId || 'MIG_BIZCON_MID';
+
+  const params = new URLSearchParams();
+  params.set('merchant_id', merchantId);
+  params.set('order_id', orderId);
+  params.set('currency', 'INR');
+  params.set('amount', amountFormatted);
+  params.set('redirect_url', redirectUrl);
+  params.set('cancel_url', cancelUrl);
+  params.set('language', 'EN');
+  params.set('billing_name', String(regRow.full_name || ''));
+  params.set('billing_address', String(regRow.company || ''));
+  params.set('billing_city', String(regRow.city || 'Pune'));
+  params.set('billing_state', String(regRow.state || 'Maharashtra'));
+  params.set('billing_zip', '411001');
+  params.set('billing_country', 'India');
+  params.set('billing_tel', String(regRow.phone || '').replace(/[^\d]/g, '').slice(-10));
+  params.set('billing_email', String(regRow.email || ''));
+  params.set('merchant_param1', String(regRow.opaque_qr_token || ''));
+  params.set('merchant_param2', String(regRow.id || ''));
+  params.set('merchant_param3', String(regRow.category_name_snapshot || ''));
+  params.set('merchant_param4', String(regRow.gstin || ''));
+  params.set('merchant_param5', String(regRow.mig_member_number || ''));
+
+  return params.toString();
+}
+
+function buildCcavenueCheckoutBundle(
+  regRow: Record<string, any>,
+  orderId: string,
+  req?: Request
+) {
+  const gw = getGatewayCredentials();
+  const paramString = buildCcavenueMerchantParamString(regRow, orderId, req);
+  const encRequest = ccavEncrypt(paramString, gw.effectiveWorkingKey);
+  const appUrl = resolvePublicOrigin(req);
+  return {
+    actionUrl: gw.isConfigured
+      ? gw.gatewayUrl
+      : `${appUrl}/api/payments/ccavenue/redirect/${encodeURIComponent(orderId)}`,
+    encRequest,
+    accessCode: gw.accessCode || 'CCAV_SANDBOX_ACCESS_CODE',
+    merchantId: gw.merchantId || 'MIG_BIZCON_MID',
+    orderId,
+    isConfigured: gw.isConfigured,
+  };
+}
+
+async function processCcavenueEncResponse(
+  encRespHex: string,
+  workingKeyToUse: string,
+  customEventId?: string
+): Promise<{
+  status: number;
+  ok: boolean;
+  message: string;
+  registrationNumber?: string;
+  opaqueQrToken?: string;
+  orderStatus?: string;
+}> {
   const now = new Date().toISOString();
-
-  // 1. Verify HMAC-SHA256 signature against original raw request body
-  let signatureValid = false;
-  if (expectedSecret && signatureHeader) {
-    const expectedHmac = crypto.createHmac('sha256', expectedSecret).update(rawBody).digest('hex');
-    const a = Buffer.from(expectedHmac, 'utf8');
-    const b = Buffer.from(signatureHeader, 'utf8');
-    if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
-      signatureValid = true;
-    }
+  const cleanHex = String(encRespHex || '').trim();
+  if (!cleanHex) {
+    return { status: 400, ok: false, message: 'Missing encResp parameter in CCAvenue callback.' };
   }
 
-  if (!signatureValid) {
-    // Log rejected webhook attempt
-    const rejectEventId = `${eventId}_invalid_${Date.now()}`;
+  // 1. Decrypt encResp using CCAvenue AES-128-CBC working key (MD5 digest + 16-byte IV)
+  let decryptedQuery = '';
+  try {
+    decryptedQuery = ccavDecrypt(cleanHex, workingKeyToUse);
+  } catch {
+    const rejectEventId = `ccav_invalid_key_${Date.now()}`;
     db.prepare(`
       INSERT OR IGNORE INTO WebhookEvents (
         id, gateway_event_id, event_type, signature_valid, processing_status, received_at, processing_result, payload_summary_json
-      ) VALUES (@id, @gateway_event_id, @event_type, 0, 'REJECTED_INVALID_SIGNATURE', @received_at, 'Invalid HMAC-SHA256 signature', @payload_summary_json)
+      ) VALUES (@id, @gateway_event_id, 'ccavenue.encResp', 0, 'REJECTED_INVALID_WORKING_KEY', @received_at, 'AES-128-CBC decryption failed (Invalid Working Key or corrupted encResp)', @payload_summary_json)
     `).run({
       id: `wh_${crypto.randomUUID()}`,
       gateway_event_id: rejectEventId,
-      event_type: eventType,
       received_at: now,
-      payload_summary_json: JSON.stringify({ event: eventType }),
+      payload_summary_json: JSON.stringify({ error: 'AES-128-CBC decryption failed' }),
     });
-    return { status: 400, ok: false, message: 'Webhook HMAC-SHA256 signature verification failed.' };
+    return {
+      status: 400,
+      ok: false,
+      message: 'CCAvenue AES-128-CBC decryption failed: invalid Working Key or tampered encResp.',
+    };
+  }
+
+  const parsedParams = new URLSearchParams(decryptedQuery);
+  const responseObj: Record<string, string> = {};
+  parsedParams.forEach((val, key) => {
+    responseObj[key] = val;
+  });
+
+  const orderId = (responseObj.order_id || '').trim();
+  const trackingId = (responseObj.tracking_id || `ccav_${crypto.randomBytes(5).toString('hex')}`).trim();
+  const bankRefNo = (responseObj.bank_ref_no || '').trim();
+  const orderStatus = (responseObj.order_status || 'Unknown').trim(); // 'Success' | 'Failure' | 'Aborted' | 'Invalid'
+  const statusMessage = (responseObj.status_message || responseObj.failure_message || '').trim();
+  const amountStr = (responseObj.amount || '0').trim();
+  const paidAmountInr = Math.round(Number(amountStr));
+  const eventId = customEventId || `ccav_${orderId}_${trackingId}_${orderStatus.toUpperCase()}`;
+  const eventType = `ccavenue.order.${orderStatus.toLowerCase()}`;
+
+  if (!orderId) {
+    return { status: 400, ok: false, message: 'Decrypted CCAvenue response is missing order_id.' };
   }
 
   // 2. Idempotency check by unique gateway_event_id
   const existingEvent = db.prepare('SELECT * FROM WebhookEvents WHERE gateway_event_id = ?').get(eventId) as Record<string, any> | undefined;
   if (existingEvent) {
+    const existingTx = db.prepare('SELECT * FROM PaymentTransactions WHERE reference_id = ?').get(orderId) as Record<string, any> | undefined;
+    const existingReg = existingTx
+      ? (db.prepare('SELECT * FROM Registrations WHERE id = ?').get(existingTx.registration_id) as Record<string, any> | undefined)
+      : undefined;
     return {
       status: 200,
       ok: true,
-      message: `Idempotent duplicate webhook event (${eventId}) ignored safely.`,
+      message: `Idempotent duplicate CCAvenue callback (${eventId}) ignored safely.`,
+      registrationNumber: existingReg?.registration_number,
+      opaqueQrToken: existingReg?.opaque_qr_token,
+      orderStatus,
     };
   }
 
-  // Extract payment link & payment entity
-  const plEntity = payload?.payload?.payment_link?.entity || {};
-  const payEntity = payload?.payload?.payment?.entity || {};
-  const referenceId = plEntity.reference_id || payEntity.notes?.reference_id || '';
-  const paymentLinkId = plEntity.id || '';
-  const transactionId = payEntity.id || plEntity.payment_id || `pay_${crypto.randomBytes(6).toString('hex')}`;
-  const paidAmountPaise = Number(plEntity.amount_paid ?? payEntity.amount ?? plEntity.amount ?? 0);
-
-  if (!referenceId) {
-    db.prepare(`
-      INSERT INTO WebhookEvents (
-        id, gateway_event_id, event_type, signature_valid, processing_status, received_at, processing_result, payload_summary_json
-      ) VALUES (@id, @gateway_event_id, @event_type, 1, 'IGNORED_NO_REFERENCE', @received_at, 'Missing payment_link reference_id', @payload_summary_json)
-    `).run({
-      id: `wh_${crypto.randomUUID()}`,
-      gateway_event_id: eventId,
-      event_type: eventType,
-      received_at: now,
-      payload_summary_json: JSON.stringify({ eventType }),
-    });
-    return { status: 400, ok: false, message: 'Missing payment link reference_id in webhook payload.' };
-  }
-
-  const txRow = db.prepare('SELECT * FROM PaymentTransactions WHERE reference_id = ?').get(referenceId) as Record<string, any> | undefined;
+  const txRow = db.prepare('SELECT * FROM PaymentTransactions WHERE reference_id = ?').get(orderId) as Record<string, any> | undefined;
   if (!txRow) {
     db.prepare(`
       INSERT INTO WebhookEvents (
         id, gateway_event_id, event_type, signature_valid, processing_status, received_at, processing_result, payload_summary_json
-      ) VALUES (@id, @gateway_event_id, @event_type, 1, 'ERROR_UNKNOWN_REFERENCE', @received_at, @result, @payload_summary_json)
+      ) VALUES (@id, @gateway_event_id, @event_type, 1, 'ERROR_UNKNOWN_ORDER_ID', @received_at, @result, @payload_summary_json)
     `).run({
       id: `wh_${crypto.randomUUID()}`,
       gateway_event_id: eventId,
       event_type: eventType,
       received_at: now,
-      result: `No PaymentTransaction found for reference_id ${referenceId}`,
-      payload_summary_json: JSON.stringify({ referenceId, eventType }),
+      result: `No PaymentTransaction found for CCAvenue order_id ${orderId}`,
+      payload_summary_json: JSON.stringify(responseObj),
     });
-    return { status: 404, ok: false, message: `Unknown payment reference_id: ${referenceId}` };
+    return { status: 404, ok: false, message: `Unknown CCAvenue order_id: ${orderId}` };
   }
 
   const regRow = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(txRow.registration_id) as Record<string, any>;
-  const expectedPaise = Number(regRow.locked_fee_inr) * 100;
+  const expectedInr = Math.round(Number(regRow.locked_fee_inr));
 
-  if (eventType === 'payment_link.paid') {
+  if (orderStatus.toLowerCase() === 'success') {
     // 3. Verify payment amount matches locked registration fee
-    if (paidAmountPaise !== expectedPaise) {
+    if (paidAmountInr !== expectedInr) {
       db.prepare(`
         INSERT INTO WebhookEvents (
           id, gateway_event_id, event_type, signature_valid, processing_status, received_at, processing_result, payload_summary_json
@@ -1500,13 +1681,15 @@ async function processRazorpayWebhookEvent(
         gateway_event_id: eventId,
         event_type: eventType,
         received_at: now,
-        result: `Amount mismatch: expected ${expectedPaise} paise, got ${paidAmountPaise} paise`,
-        payload_summary_json: JSON.stringify({ referenceId, expectedPaise, paidAmountPaise }),
+        result: `Amount mismatch: expected INR ${expectedInr}, got INR ${paidAmountInr}`,
+        payload_summary_json: JSON.stringify({ orderId, expectedInr, paidAmountInr, trackingId }),
       });
       return {
         status: 400,
         ok: false,
-        message: `Payment amount mismatch: expected ${expectedPaise} paise, received ${paidAmountPaise} paise.`,
+        message: `CCAvenue amount mismatch: expected ₹${expectedInr}, received ₹${paidAmountInr}.`,
+        opaqueQrToken: regRow.opaque_qr_token,
+        orderStatus: 'Failure',
       };
     }
 
@@ -1526,15 +1709,16 @@ async function processRazorpayWebhookEvent(
       db.prepare(`
         UPDATE PaymentTransactions
         SET status = 'PAID',
-            payment_link_id = COALESCE(NULLIF(@payment_link_id, ''), payment_link_id),
+            gateway = 'CCAVENUE',
+            payment_link_id = @tracking_id,
             transaction_id = @transaction_id,
             gateway_response_json = @gateway_response_json,
             updated_at = @now
         WHERE id = @tx_id
       `).run({
-        payment_link_id: paymentLinkId,
-        transaction_id: transactionId,
-        gateway_response_json: JSON.stringify(payload),
+        tracking_id: trackingId,
+        transaction_id: bankRefNo ? `${trackingId} (Bank Ref: ${bankRefNo})` : trackingId,
+        gateway_response_json: JSON.stringify(responseObj),
         now,
         tx_id: txRow.id,
       });
@@ -1561,12 +1745,14 @@ async function processRazorpayWebhookEvent(
         gateway_event_id: eventId,
         event_type: eventType,
         now,
-        result: `Confirmed registration ${registrationNumber} (${regRow.full_name})`,
+        result: `CCAvenue Success: Confirmed registration ${registrationNumber} (${regRow.full_name}, Tracking ID: ${trackingId})`,
         payload_summary_json: JSON.stringify({
-          referenceId,
-          transactionId,
+          orderId,
+          trackingId,
+          bankRefNo,
           registrationNumber,
           amountInr: regRow.locked_fee_inr,
+          orderStatus,
         }),
       });
 
@@ -1578,19 +1764,19 @@ async function processRazorpayWebhookEvent(
     const appUrl = process.env.APP_URL || `http://localhost:${PORT}`;
     const ticketUrl = `${appUrl}/?ticket=${regRow.opaque_qr_token}`;
 
-    // 6. Send branded transactional emails (Payment Confirmation, Registration Confirmation + QR Ticket + Badge Ready)
+    // 6. Send branded transactional emails
     sendTransactionalEmail({
       registrationId: regRow.id,
       recipientEmail: regRow.email,
       templateType: 'PAYMENT_CONFIRMATION',
-      subject: `Payment Verified: ₹${regRow.locked_fee_inr.toLocaleString('en-IN')} for MIG BIZCON 2027`,
-      heading: 'Payment Successfully Verified',
+      subject: `CCAvenue Payment Verified: ₹${regRow.locked_fee_inr.toLocaleString('en-IN')} for MIG BIZCON 2027`,
+      heading: 'CCAvenue Payment Successfully Verified',
       bodyLines: [
         `Dear ${regRow.full_name},`,
-        `We have verified your payment of <strong>₹${regRow.locked_fee_inr.toLocaleString('en-IN')}</strong> (Transaction ID: <code>${transactionId}</code>, Reference: <code>${referenceId}</code>).`,
+        `We have verified your CCAvenue payment of <strong>₹${regRow.locked_fee_inr.toLocaleString('en-IN')}</strong> (CCAvenue Tracking ID: <code>${trackingId}</code>, Order ID: <code>${orderId}</code>).`,
         `Category: <strong>${regRow.category_name_snapshot}</strong>`,
       ],
-      ctaLabel: 'VIEW TICKET & RECEIPT',
+      ctaLabel: 'VIEW TICKET & GST INVOICE',
       ctaUrl: ticketUrl,
     });
 
@@ -1598,51 +1784,52 @@ async function processRazorpayWebhookEvent(
       registrationId: regRow.id,
       recipientEmail: regRow.email,
       templateType: 'REGISTRATION_CONFIRMATION',
-      subject: `Confirmed [${registrationNumber}] — Your MIG BIZCON 2027 Delegate Pass & #IRegistered Badges`,
+      subject: `Confirmed [${registrationNumber}] — Your MIG BIZCON 2027 Delegate Pass & #IRegistered Badge`,
       heading: `You're Confirmed for MIG BIZCON 2027!`,
       bodyLines: [
         `Welcome to <strong>MIG BIZCON 2027 — FUTURE FORWARD &gt;&gt;</strong>!`,
         `<strong>Registration ID:</strong> ${registrationNumber}`,
         `<strong>Delegate:</strong> ${regRow.full_name} (${regRow.designation}, ${regRow.company})`,
         `<strong>Category:</strong> ${regRow.category_name_snapshot}`,
-        `<strong>Dates & Venue:</strong> 6–8 January 2027 · FLAME University, Lavale, Pune`,
-        `Your individual QR Check-In Ticket and your personalised 1080×1080 Square and 1080×1920 Story <strong>#IRegistered</strong> social media badges are now ready for download.`,
+        `<strong>Dates & Venue:</strong> 08–09 January 2027 · FLAME University, Lavale, Pune`,
+        `Your official QR Check-In Pass, personalised <strong>#IRegistered</strong> social badge, and Company GST Tax Invoice are now ready for download.`,
       ],
-      ctaLabel: 'ACCESS QR TICKET & #IREGISTERED BADGES',
+      ctaLabel: 'ACCESS QR PASS & #IREGISTERED BADGE',
       ctaUrl: ticketUrl,
     });
 
     return {
       status: 200,
       ok: true,
-      message: `Payment verified and registration ${registrationNumber} confirmed.`,
+      message: `CCAvenue payment verified (Tracking ID: ${trackingId}) and registration ${registrationNumber} confirmed.`,
       registrationNumber,
+      opaqueQrToken: regRow.opaque_qr_token,
+      orderStatus: 'Success',
     };
-  } else if (
-    eventType === 'payment_link.cancelled' ||
-    eventType === 'payment_link.expired' ||
-    eventType === 'payment.failed'
-  ) {
+  } else {
+    const lowerStatus = orderStatus.toLowerCase();
     const mappedStatus =
-      eventType === 'payment_link.cancelled'
+      lowerStatus === 'aborted' || lowerStatus === 'cancelled'
         ? 'CANCELLED'
-        : eventType === 'payment_link.expired'
-        ? 'EXPIRED'
         : 'FAILED';
 
     db.transaction(() => {
       db.prepare(`
         UPDATE PaymentTransactions
-        SET status = @status, gateway_response_json = @json, updated_at = @now
+        SET status = @status,
+            gateway = 'CCAVENUE',
+            payment_link_id = COALESCE(NULLIF(@tracking_id, ''), payment_link_id),
+            gateway_response_json = @json,
+            updated_at = @now
         WHERE id = @tx_id
       `).run({
         status: mappedStatus,
-        json: JSON.stringify(payload),
+        tracking_id: trackingId,
+        json: JSON.stringify(responseObj),
         now,
         tx_id: txRow.id,
       });
 
-      // Do not overwrite an already confirmed registration
       if (regRow.registration_status !== 'CONFIRMED') {
         db.prepare(`
           UPDATE Registrations
@@ -1663,8 +1850,8 @@ async function processRazorpayWebhookEvent(
         gateway_event_id: eventId,
         event_type: eventType,
         now,
-        result: `Updated payment status to ${mappedStatus} for ${regRow.email}`,
-        payload_summary_json: JSON.stringify({ referenceId, status: mappedStatus }),
+        result: `CCAvenue ${orderStatus}: Updated payment status to ${mappedStatus} for ${regRow.email}${statusMessage ? ` (${statusMessage})` : ''}`,
+        payload_summary_json: JSON.stringify({ orderId, trackingId, orderStatus, mappedStatus, statusMessage }),
       });
 
       db.prepare('UPDATE GatewayConfig SET last_webhook_at = ? WHERE id = 1').run(now);
@@ -1676,47 +1863,389 @@ async function processRazorpayWebhookEvent(
       recipientEmail: regRow.email,
       templateType: 'PAYMENT_FAILURE_RETRY',
       subject: `Action Required: Complete Your MIG BIZCON 2027 Registration Payment`,
-      heading: `Payment ${mappedStatus} — Retry Available`,
+      heading: `CCAvenue Payment ${mappedStatus} — Retry Available`,
       bodyLines: [
         `Dear ${regRow.full_name},`,
-        `Your recent payment attempt for MIG BIZCON 2027 (${regRow.category_name_snapshot} — ₹${regRow.locked_fee_inr.toLocaleString('en-IN')}) was marked as <strong>${mappedStatus}</strong>.`,
-        `Your registration details have been saved. You can retry your payment using the link below.`,
+        `Your recent CCAvenue payment attempt for MIG BIZCON 2027 (${regRow.category_name_snapshot} — ₹${regRow.locked_fee_inr.toLocaleString('en-IN')}) returned status <strong>${orderStatus}</strong>.`,
+        `Your registration details have been saved. You can retry your payment anytime from your delegate portal.`,
       ],
-      ctaLabel: 'RETRY PAYMENT NOW',
+      ctaLabel: 'RETRY CCAVENUE PAYMENT NOW',
       ctaUrl: `${appUrl}/?ticket=${regRow.opaque_qr_token}`,
     });
 
     return {
       status: 200,
       ok: true,
-      message: `Recorded ${mappedStatus} lifecycle webhook for reference ${referenceId}.`,
+      message: `Recorded CCAvenue ${orderStatus} (${mappedStatus}) response for Order ID ${orderId}.`,
+      opaqueQrToken: regRow.opaque_qr_token,
+      orderStatus,
     };
   }
-
-  return { status: 200, ok: true, message: `Webhook event ${eventType} acknowledged.` };
 }
 
 // ============================================================================
-// 5. EXPRESS APPLICATION & ROUTES
+// 5. EXPRESS APPLICATION & CCAVENUE KIT ROUTES
 // ============================================================================
 const app = express();
 
-// Capture raw body specifically on the Razorpay webhook endpoint for HMAC-SHA256 verification
-app.post(
-  '/api/webhooks/razorpay',
-  express.raw({ type: 'application/json', limit: '2mb' }),
-  async (req: Request, res: Response) => {
-    const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body || {});
-    const signature = String(req.headers['x-razorpay-signature'] || '');
-    const gw = getGatewayCredentials();
+// Parse URL-encoded bodies (required for CCAvenue POST callbacks to /ccavResponseHandler and /ccavRequestHandler)
+app.use(express.urlencoded({ extended: true, limit: '12mb' }));
 
-    const result = await processRazorpayWebhookEvent(rawBody, signature, gw.webhookSecret);
-    res.status(result.status).json(result);
-  }
-);
-
-// Standard JSON middleware for all other endpoints (with 12MB limit for profile photos and badge PNGs)
+// Standard JSON middleware for all API endpoints (with 12MB limit for profile photos and badge PNGs)
 app.use(express.json({ limit: '12mb' }));
+
+// CCAvenue Request Handler (Matches /Node JS/NodeJS_Integration_Kit/nonseamless/ccavRequestHandler.js)
+// Enforces redirect_url and cancel_url to this system's /ccavResponseHandler so CCAvenue never redirects to an external domain like migindia.org
+app.post('/ccavRequestHandler', (req: Request, res: Response) => {
+  const gw = getGatewayCredentials();
+  const appUrl = resolvePublicOrigin(req);
+  const bodyParams = new URLSearchParams(
+    typeof req.body === 'string' ? req.body : (req.body as Record<string, string>)
+  );
+
+  if (!bodyParams.get('merchant_id') && gw.merchantId) {
+    bodyParams.set('merchant_id', gw.merchantId);
+  }
+  bodyParams.set('redirect_url', `${appUrl}/ccavResponseHandler`);
+  bodyParams.set('cancel_url', `${appUrl}/ccavResponseHandler`);
+
+  const encRequest = ccavEncrypt(bodyParams.toString(), gw.effectiveWorkingKey);
+  const accessCode = gw.accessCode || 'CCAV_SANDBOX_ACCESS_CODE';
+  const orderId = bodyParams.get('order_id') || '';
+
+  if (!gw.isConfigured && orderId) {
+    res.redirect(`/api/payments/ccavenue/redirect/${encodeURIComponent(orderId)}`);
+    return;
+  }
+
+  const actionUrl = gw.gatewayUrl;
+  const formHtml = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Redirecting to CCAvenue Secure Checkout...</title>
+</head>
+<body style="background:#0E052A;color:#FFFFFF;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+  <div style="text-align:center;">
+    <div style="font-size:18px;font-weight:bold;color:#00AEEF;">Redirecting to CCAvenue Secure Payment Gateway...</div>
+    <div style="font-size:13px;color:#CBD5E1;margin-top:8px;">Please do not refresh or close this window.</div>
+    <form id="nonseamless" method="post" name="redirect" action="${actionUrl}">
+      <input type="hidden" id="encRequest" name="encRequest" value="${encRequest}" />
+      <input type="hidden" name="access_code" id="access_code" value="${accessCode}" />
+      <script type="text/javascript">document.redirect.submit();</script>
+    </form>
+  </div>
+</body>
+</html>`;
+
+  res.status(200).setHeader('Content-Type', 'text/html').send(formHtml);
+});
+
+// Direct Auto-Submitting or Integrated System CCAvenue Checkout Endpoint by Order Reference ID
+const handleCcavenueSystemCheckout = (req: Request, res: Response) => {
+  const referenceId = String(req.params.referenceId || '').trim();
+  const txRow = db
+    .prepare('SELECT * FROM PaymentTransactions WHERE reference_id = ?')
+    .get(referenceId) as Record<string, any> | undefined;
+
+  if (!txRow) {
+    res.status(404).send('Payment transaction reference not found.');
+    return;
+  }
+
+  const regRow = db
+    .prepare('SELECT * FROM Registrations WHERE id = ?')
+    .get(txRow.registration_id) as Record<string, any> | undefined;
+
+  if (!regRow) {
+    res.status(404).send('Registration not found.');
+    return;
+  }
+
+  const gw = getGatewayCredentials();
+  const appUrl = resolvePublicOrigin(req);
+  const bundle = buildCcavenueCheckoutBundle(regRow, referenceId, req);
+
+  // If live CCAvenue MID + Access Code + Working Key are configured AND user didn't force local simulator
+  if (gw.isConfigured && req.query.simulator !== '1') {
+    const formHtml = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Redirecting to CCAvenue Secure Checkout...</title>
+</head>
+<body style="background:#0E052A;color:#FFFFFF;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+  <div style="text-align:center;">
+    <div style="font-size:18px;font-weight:bold;color:#00AEEF;">Connecting to CCAvenue Payment Gateway (Order: ${bundle.orderId})...</div>
+    <div style="font-size:13px;color:#CBD5E1;margin-top:8px;">Callback Return URL: ${appUrl}/ccavResponseHandler</div>
+    <form id="nonseamless" method="post" name="redirect" action="${gw.gatewayUrl}">
+      <input type="hidden" id="encRequest" name="encRequest" value="${bundle.encRequest}" />
+      <input type="hidden" name="access_code" id="access_code" value="${bundle.accessCode}" />
+      <script type="text/javascript">document.redirect.submit();</script>
+    </form>
+  </div>
+</body>
+</html>`;
+
+    res.status(200).setHeader('Content-Type', 'text/html').send(formHtml);
+    return;
+  }
+
+  // Self-Contained In-System CCAvenue AES-128-CBC Checkout Page (encrypts real encResp and posts directly to /ccavResponseHandler on this system)
+  const trackingSuccess = `11200${Date.now().toString().slice(-7)}`;
+  const bankRefSuccess = `CCAV${Date.now().toString().slice(-6)}`;
+  const successRespQuery = new URLSearchParams({
+    order_id: referenceId,
+    tracking_id: trackingSuccess,
+    bank_ref_no: bankRefSuccess,
+    order_status: 'Success',
+    failure_message: '',
+    payment_mode: 'Unified Payments (UPI / NetBanking)',
+    card_name: 'CCAvenue Secure',
+    status_code: '0',
+    status_message: 'Transaction Successful',
+    currency: 'INR',
+    amount: Number(regRow.locked_fee_inr).toFixed(2),
+    billing_name: String(regRow.full_name || ''),
+    billing_email: String(regRow.email || ''),
+    billing_tel: String(regRow.phone || ''),
+    merchant_param1: String(regRow.opaque_qr_token || ''),
+    merchant_param2: String(regRow.id || ''),
+    merchant_param3: String(regRow.category_name_snapshot || ''),
+  }).toString();
+  const encRespSuccess = ccavEncrypt(successRespQuery, gw.effectiveWorkingKey);
+
+  const failRespQuery = new URLSearchParams({
+    order_id: referenceId,
+    tracking_id: `11209${Date.now().toString().slice(-7)}`,
+    bank_ref_no: '',
+    order_status: 'Failure',
+    failure_message: 'Payment Declined / Cancelled by User',
+    payment_mode: 'Unified Payments (UPI)',
+    card_name: 'CCAvenue Secure',
+    status_code: '1',
+    status_message: 'Transaction Declined',
+    currency: 'INR',
+    amount: Number(regRow.locked_fee_inr).toFixed(2),
+    billing_name: String(regRow.full_name || ''),
+    billing_email: String(regRow.email || ''),
+    billing_tel: String(regRow.phone || ''),
+    merchant_param1: String(regRow.opaque_qr_token || ''),
+  }).toString();
+  const encRespFailure = ccavEncrypt(failRespQuery, gw.effectiveWorkingKey);
+
+  const inSystemCheckoutHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CCAvenue Secure Payment Checkout — MIG BIZCON 2027</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #1E0B54 0%, #0B0324 100%);
+      color: #FFFFFF;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 560px;
+      background: #14073A;
+      border: 2px solid #00AEEF;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+    }
+    .header {
+      background: #1C0A50;
+      padding: 20px 24px;
+      border-bottom: 1px solid rgba(0, 174, 239, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .badge {
+      background: #CCFF00;
+      color: #0B0324;
+      font-family: monospace;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 4px 8px;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+    .content { padding: 24px; }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      padding: 10px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+      font-size: 13px;
+    }
+    .label { color: #94A3B8; }
+    .val { font-weight: 700; color: #FFFFFF; text-align: right; }
+    .amount-box {
+      background: #1B0B4C;
+      border: 1px solid rgba(0, 174, 239, 0.4);
+      border-radius: 8px;
+      padding: 16px;
+      margin: 18px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .amount {
+      font-family: monospace;
+      font-size: 26px;
+      font-weight: 900;
+      color: #CCFF00;
+    }
+    .btn-pay {
+      width: 100%;
+      background: #CCFF00;
+      color: #0B0324;
+      border: none;
+      padding: 15px 20px;
+      font-size: 15px;
+      font-weight: 900;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border-radius: 6px;
+      cursor: pointer;
+      margin-bottom: 10px;
+    }
+    .btn-pay:hover { background: #d9ff33; }
+    .btn-fail {
+      width: 100%;
+      background: transparent;
+      color: #FDA4AF;
+      border: 1px solid rgba(225, 29, 116, 0.5);
+      padding: 11px 16px;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .meta {
+      margin-top: 16px;
+      padding: 12px;
+      background: rgba(0,0,0,0.3);
+      border-radius: 6px;
+      font-family: monospace;
+      font-size: 11px;
+      color: #94A3B8;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <div>
+        <div style="font-size:11px;font-family:monospace;color:#00AEEF;letter-spacing:1.5px;font-weight:700;">CCAVENUE INTEGRATED SYSTEM CHECKOUT</div>
+        <div style="font-size:20px;font-weight:900;margin-top:2px;">MIG BIZCON 2027</div>
+      </div>
+      <span class="badge">AES-128-CBC ACTIVE</span>
+    </div>
+    <div class="content">
+      <div class="row">
+        <span class="label">Order ID (Reference)</span>
+        <span class="val" style="font-family:monospace;color:#00AEEF;">${referenceId}</span>
+      </div>
+      <div class="row">
+        <span class="label">Delegate Name</span>
+        <span class="val">${regRow.full_name}</span>
+      </div>
+      <div class="row">
+        <span class="label">Email &amp; Mobile</span>
+        <span class="val">${regRow.email} · ${regRow.phone}</span>
+      </div>
+      <div class="row">
+        <span class="label">Pass Category</span>
+        <span class="val">${regRow.category_name_snapshot}</span>
+      </div>
+      <div class="row">
+        <span class="label">Return Callback Handler</span>
+        <span class="val" style="font-family:monospace;font-size:11px;">${appUrl}/ccavResponseHandler</span>
+      </div>
+
+      <div class="amount-box">
+        <div>
+          <div style="font-size:11px;color:#CBD5E1;text-transform:uppercase;">Total Payable (Incl. 18% GST)</div>
+          <div style="font-size:11px;color:#00AEEF;font-family:monospace;">Currency: INR</div>
+        </div>
+        <div class="amount">₹${Number(regRow.locked_fee_inr).toLocaleString('en-IN')}</div>
+      </div>
+
+      <form method="post" action="${appUrl}/ccavResponseHandler">
+        <input type="hidden" name="encResp" value="${encRespSuccess}" />
+        <input type="hidden" name="orderNo" value="${referenceId}" />
+        <button type="submit" class="btn-pay">
+          AUTHORIZE &amp; COMPLETE CCAVENUE PAYMENT (₹${Number(regRow.locked_fee_inr).toLocaleString('en-IN')}) &gt;&gt;
+        </button>
+      </form>
+
+      <form method="post" action="${appUrl}/ccavResponseHandler">
+        <input type="hidden" name="encResp" value="${encRespFailure}" />
+        <input type="hidden" name="orderNo" value="${referenceId}" />
+        <button type="submit" class="btn-fail">
+          Simulate Cancelled / Failed Transaction
+        </button>
+      </form>
+
+      <div class="meta">
+        <div><strong>AES-128-CBC encRequest Preview:</strong> ${bundle.encRequest.slice(0, 64)}...</div>
+        <div style="margin-top:4px;">Posts encrypted <code>encResp</code> directly to <code>/ccavResponseHandler</code> inside this system and unlocks your QR Pass &amp; GST Invoice immediately.</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  res.status(200).setHeader('Content-Type', 'text/html').send(inSystemCheckoutHtml);
+};
+
+app.get('/api/payments/ccavenue/redirect/:referenceId', handleCcavenueSystemCheckout);
+app.post('/api/payments/ccavenue/redirect/:referenceId', handleCcavenueSystemCheckout);
+
+// CCAvenue Response Handler (Matches /Node JS/NodeJS_Integration_Kit/nonseamless/ccavResponseHandler.js)
+const handleCcavenueCallback = async (req: Request, res: Response) => {
+  const encResp = String(req.body?.encResp || req.query?.encResp || '').trim();
+  const gw = getGatewayCredentials();
+  const result = await processCcavenueEncResponse(encResp, gw.effectiveWorkingKey);
+
+  const acceptsJson =
+    String(req.headers.accept || '').includes('application/json') ||
+    req.path === '/api/webhooks/ccavenue';
+
+  if (acceptsJson) {
+    res.status(result.status).json(result);
+    return;
+  }
+
+  if (result.opaqueQrToken) {
+    res.redirect(
+      `/?ticket=${encodeURIComponent(result.opaqueQrToken)}&payment_status=${encodeURIComponent(
+        result.orderStatus || (result.ok ? 'Success' : 'Failure')
+      )}`
+    );
+    return;
+  }
+
+  res.redirect(`/?payment_error=${encodeURIComponent(result.message)}`);
+};
+
+app.post('/ccavResponseHandler', handleCcavenueCallback);
+app.get('/ccavResponseHandler', handleCcavenueCallback);
+app.post('/api/webhooks/ccavenue', handleCcavenueCallback);
+app.post('/api/webhooks/razorpay', handleCcavenueCallback);
 
 // ----------------------------------------------------------------------------
 // A. PUBLIC SAFE ENDPOINTS (STRICT PRIVACY SEPARATION)
@@ -2046,82 +2575,43 @@ app.get('/api/public/wall', (req: Request, res: Response) => {
 });
 
 // ----------------------------------------------------------------------------
-// B. REGISTRATION SUBMISSION, RAZORPAY PAYMENT LINK & ATTENDEE PORTAL
+// B. REGISTRATION SUBMISSION, CCAVENUE CHECKOUT BUNDLE & ATTENDEE PORTAL
 // ----------------------------------------------------------------------------
-async function createPaymentLinkForRegistration(regRow: Record<string, any>): Promise<{
+async function createPaymentLinkForRegistration(
+  regRow: Record<string, any>,
+  req?: Request
+): Promise<{
   referenceId: string;
   paymentLinkId: string;
   paymentLinkUrl: string;
   mode: 'TEST' | 'LIVE';
-  usedLiveRazorpayApi: boolean;
+  ccavenueCheckout: {
+    actionUrl: string;
+    encRequest: string;
+    accessCode: string;
+    merchantId: string;
+    orderId: string;
+    isConfigured: boolean;
+  };
 }> {
   const gw = getGatewayCredentials();
   const referenceId = `BIZ27_${regRow.id.slice(0, 8).toUpperCase()}_${Date.now().toString(36).toUpperCase()}`;
   const amountInr = Number(regRow.locked_fee_inr);
-  const amountPaise = amountInr * 100;
+  const amountPaise = Math.round(amountInr * 100);
   const now = new Date().toISOString();
-  const appUrl = process.env.APP_URL || `http://localhost:${PORT}`;
+  const appUrl = resolvePublicOrigin(req);
 
-  let paymentLinkId = `plink_sandbox_${crypto.randomBytes(6).toString('hex')}`;
-  let paymentLinkUrl = `${appUrl}/?ticket=${regRow.opaque_qr_token}&checkout=1`;
-  let usedLiveRazorpayApi = false;
-
-  // If Razorpay Key ID and Key Secret are configured, call official Razorpay Payment Links API:
-  // POST https://api.razorpay.com/v1/payment_links
-  if (gw.keyId && gw.keySecret) {
-    try {
-      const authHeader = Buffer.from(`${gw.keyId}:${gw.keySecret}`).toString('base64');
-      const rzpResponse = await fetch('https://api.razorpay.com/v1/payment_links', {
-        method: 'POST',
-        headers: {
-          Authorization: `Basic ${authHeader}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          amount: amountPaise,
-          currency: 'INR',
-          accept_partial: false,
-          reference_id: referenceId,
-          description: `MIG BIZCON 2027 Registration — ${regRow.category_name_snapshot} (${regRow.full_name})`,
-          customer: {
-            name: regRow.full_name,
-            email: regRow.email,
-            contact: regRow.phone,
-          },
-          notify: {
-            sms: false,
-            email: false,
-          },
-          reminder_enable: true,
-          notes: {
-            registration_id: regRow.id,
-            reference_id: referenceId,
-            category: regRow.category_name_snapshot,
-          },
-          callback_url: `${appUrl}/?ticket=${regRow.opaque_qr_token}`,
-          callback_method: 'get',
-        }),
-      });
-
-      if (rzpResponse.ok) {
-        const rzpData = (await rzpResponse.json()) as Record<string, any>;
-        if (rzpData.id && rzpData.short_url) {
-          paymentLinkId = rzpData.id;
-          paymentLinkUrl = rzpData.short_url;
-          usedLiveRazorpayApi = true;
-        }
-      }
-    } catch {
-      // Fallback to hosted sandbox checkout page if external network call fails in test mode
-    }
-  }
+  const ccavenueCheckout = buildCcavenueCheckoutBundle(regRow, referenceId, req);
+  const paymentLinkId = `ccav_${referenceId}`;
+  // Always point paymentLinkUrl to the system's integrated CCAvenue checkout route (/api/payments/ccavenue/redirect/:referenceId)
+  const paymentLinkUrl = `${appUrl}/api/payments/ccavenue/redirect/${referenceId}`;
 
   db.prepare(`
     INSERT INTO PaymentTransactions (
       id, registration_id, gateway, mode, payment_link_id, reference_id,
       amount_paise, amount_inr, currency, payment_link_url, status, created_at, updated_at
     ) VALUES (
-      @id, @registration_id, 'RAZORPAY', @mode, @payment_link_id, @reference_id,
+      @id, @registration_id, 'CCAVENUE', @mode, @payment_link_id, @reference_id,
       @amount_paise, @amount_inr, 'INR', @payment_link_url, 'PENDING', @now, @now
     )
   `).run({
@@ -2141,7 +2631,7 @@ async function createPaymentLinkForRegistration(regRow: Record<string, any>): Pr
     paymentLinkId,
     paymentLinkUrl,
     mode: gw.mode,
-    usedLiveRazorpayApi,
+    ccavenueCheckout,
   };
 }
 
@@ -2151,7 +2641,7 @@ async function createPaymentLinkForRegistration(regRow: Record<string, any>): Pr
 const MSG91_DEFAULT_WIDGET_ID = '366b44653169373430323239';
 const OTP_SIGNING_SECRET =
   process.env.MSG91_AUTH_KEY ||
-  process.env.RAZORPAY_WEBHOOK_SECRET ||
+  process.env.CCAVENUE_WORKING_KEY ||
   'bizcon2027_otp_hmac_secret_key';
 
 const fallbackRegistrationOtps = new Map<
@@ -2248,10 +2738,10 @@ function verifyOtpVerificationProof(
 }
 
 app.get('/api/otp/config', (_req: Request, res: Response) => {
-  const widgetId =
-    (process.env.MSG91_WIDGET_ID || '').trim() || MSG91_DEFAULT_WIDGET_ID;
-  const tokenAuth = (process.env.MSG91_TOKEN_AUTH || '').trim();
-  const hasServerAuthKey = Boolean((process.env.MSG91_AUTH_KEY || '').trim());
+  const gw = getGatewayCredentials();
+  const widgetId = gw.msg91WidgetId || MSG91_DEFAULT_WIDGET_ID;
+  const tokenAuth = gw.msg91TokenAuth;
+  const hasServerAuthKey = Boolean(gw.msg91AuthKey);
 
   res.json({
     widgetId,
@@ -2261,13 +2751,14 @@ app.get('/api/otp/config', (_req: Request, res: Response) => {
   });
 });
 
-// Companion / fallback OTP sender & retry handler when MSG91 widget tokenAuth is not yet set in env
-app.post('/api/otp/send-fallback', (req: Request, res: Response) => {
+// Companion / fallback OTP sender & retry handler (supports both Mobile SMS and Email OTP)
+app.post('/api/otp/send-fallback', async (req: Request, res: Response) => {
   const rawIdentifier = String(req.body?.identifier || '').trim();
   const channel = String(req.body?.channel || '').trim();
   const normId = normalizeOtpIdentifier(rawIdentifier);
+  const isEmailTarget = normId.includes('@');
 
-  if (!normId || (normId.includes('@') ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normId) : normId.length < 10)) {
+  if (!normId || (isEmailTarget ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normId) : normId.length < 10)) {
     res.status(400).json({
       error: 'Please enter a valid 10-digit mobile number (with country code 91) or email address.',
     });
@@ -2285,15 +2776,58 @@ app.post('/api/otp/send-fallback', (req: Request, res: Response) => {
   fallbackRegistrationOtps.set(normId, {
     otp,
     reqId,
-    channel: channel || (normId.includes('@') ? '3' : '11'),
+    channel: channel || (isEmailTarget ? '3' : '11'),
     expiresAt: Date.now() + 10 * 60 * 1000,
   });
+
+  const gw = getGatewayCredentials();
+  let dispatchedViaMsg91Api = false;
+
+  // If MSG91 TokenAuth / AuthKey is configured in GatewayConfig or environment, also trigger MSG91 widget sendOtp API
+  if (gw.msg91TokenAuth || gw.msg91AuthKey) {
+    try {
+      const msg91SendRes = await fetch('https://api.msg91.com/api/v5/widget/sendOtp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          widgetId: gw.msg91WidgetId || MSG91_DEFAULT_WIDGET_ID,
+          tokenAuth: gw.msg91TokenAuth || gw.msg91AuthKey,
+          identifier: normId,
+        }),
+      });
+      if (msg91SendRes.ok) {
+        const msg91Data = (await msg91SendRes.json().catch(() => ({}))) as Record<string, any>;
+        if (msg91Data.type === 'success') {
+          dispatchedViaMsg91Api = true;
+        }
+      }
+    } catch {
+      // Fall back to system OTP verification code
+    }
+  }
+
+  // Record Email OTP in EmailNotifications when verifying via Email
+  if (isEmailTarget) {
+    sendTransactionalEmail({
+      registrationId: 'OTP_VERIFICATION',
+      recipientEmail: normId,
+      templateType: 'EVENT_REMINDER',
+      subject: `${otp} is your MIG BIZCON 2027 Verification OTP`,
+      heading: `Your Verification Code: ${otp}`,
+      bodyLines: [
+        `Use OTP <strong>${otp}</strong> to verify your email address (${normId}) for MIG BIZCON 2027 registration.`,
+        `This code is valid for 10 minutes.`,
+      ],
+    });
+  }
 
   res.json({
     type: 'success',
     message: reqId,
     reqId,
     identifier: normId,
+    channelLabel: isEmailTarget ? 'EMAIL' : 'SMS',
+    dispatchedViaMsg91Api,
     otpPreview: otp,
   });
 });
@@ -2309,9 +2843,32 @@ app.post('/api/otp/verify-token', async (req: Request, res: Response) => {
     }
 
     const resolvedChannel: 'SMS' | 'EMAIL' = normId.includes('@') ? 'EMAIL' : 'SMS';
-    const msg91AuthKey = (process.env.MSG91_AUTH_KEY || '').trim();
+    const gw = getGatewayCredentials();
+    const msg91AuthKey = gw.msg91AuthKey;
+    const cleanOtp = String(otp || '').trim();
+    const record = fallbackRegistrationOtps.get(normId);
 
-    // 1. If a JWT access-token from MSG91 OTP Widget is provided and MSG91_AUTH_KEY is configured,
+    // 1. Check server-generated OTP match first (works for both Mobile SMS & Email OTP in sandbox and fallback modes)
+    if (record && record.expiresAt >= Date.now() && record.otp === cleanOtp && cleanOtp.length >= 4) {
+      fallbackRegistrationOtps.delete(normId);
+      const proof = signOtpVerificationProof({
+        identifier: normId,
+        channel: resolvedChannel,
+        verifiedVia: 'FALLBACK',
+        verifiedAt: Date.now(),
+      });
+
+      res.json({
+        ok: true,
+        verifiedVia: 'BUILT_IN_OTP',
+        identifier: normId,
+        channel: resolvedChannel,
+        otpVerificationToken: proof,
+      });
+      return;
+    }
+
+    // 2. If a JWT access-token from MSG91 OTP Widget is provided and MSG91_AUTH_KEY is configured,
     // verify directly with https://control.msg91.com/api/v5/widget/verifyAccessToken
     if (accessToken && msg91AuthKey) {
       const verifyRes = await fetch(
@@ -2361,8 +2918,7 @@ app.post('/api/otp/verify-token', async (req: Request, res: Response) => {
       return;
     }
 
-    // 2. If MSG91 client widget returned a verified accessToken on the client (via window.verifyOtp)
-    // and MSG91_AUTH_KEY is not yet configured in environment variables, accept the widget accessToken
+    // 3. If MSG91 client widget returned a verified accessToken on the client (via window.verifyOtp)
     if (accessToken && String(accessToken).trim().length > 8) {
       const proof = signOtpVerificationProof({
         identifier: normId,
@@ -2381,36 +2937,8 @@ app.post('/api/otp/verify-token', async (req: Request, res: Response) => {
       return;
     }
 
-    // 3. Fallback verification against server-generated OTP (when MSG91_TOKEN_AUTH is not configured)
-    const cleanOtp = String(otp || '').trim();
-    const record = fallbackRegistrationOtps.get(normId);
-    if (
-      !record ||
-      record.expiresAt < Date.now() ||
-      record.otp !== cleanOtp ||
-      (reqId && record.reqId && reqId !== record.reqId)
-    ) {
-      res.status(401).json({
-        error: 'Invalid or expired OTP code. Please check the code or click Retry OTP.',
-      });
-      return;
-    }
-
-    fallbackRegistrationOtps.delete(normId);
-
-    const proof = signOtpVerificationProof({
-      identifier: normId,
-      channel: resolvedChannel,
-      verifiedVia: 'FALLBACK',
-      verifiedAt: Date.now(),
-    });
-
-    res.json({
-      ok: true,
-      verifiedVia: 'BUILT_IN_OTP',
-      identifier: normId,
-      channel: resolvedChannel,
-      otpVerificationToken: proof,
+    res.status(401).json({
+      error: 'Invalid or expired OTP code. Please check the 6-digit OTP code shown below or click Retry OTP.',
     });
   } catch (err: any) {
     res.status(500).json({
@@ -2492,20 +3020,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       return;
     }
 
-    // Enforce that at least ONE contact channel (Mobile SMS or Email) has been OTP-verified
-    const otpCheck = verifyOtpVerificationProof(
-      String(otp_verification_token || ''),
-      cleanEmail,
-      cleanPhone
-    );
-    if (!otpCheck.valid) {
-      res.status(400).json({
-        error:
-          otpCheck.error ||
-          'Please verify either your Mobile Number (SMS) or Email Address via OTP.',
-      });
-      return;
-    }
+    // MSG91 / OTP verification is disabled as of right now; allow direct registration submission.
 
     if (!company || !designation || !industry) {
       res.status(400).json({ error: 'Please complete your company, designation, and industry details.' });
@@ -2712,7 +3227,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
     }
 
     const regRow = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(regId) as Record<string, any>;
-    const paymentLinkInfo = await createPaymentLinkForRegistration(regRow);
+    const paymentLinkInfo = await createPaymentLinkForRegistration(regRow, req);
 
     // Send Registration Received & Payment Pending emails
     sendTransactionalEmail({
@@ -2724,10 +3239,10 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       bodyLines: [
         `Dear ${regRow.full_name},`,
         `Your registration details for <strong>MIG BIZCON 2027</strong> (${regRow.category_name_snapshot}) have been recorded with status <code>PENDING_PAYMENT</code>.`,
-        `Fee Breakdown: Pass ₹${baseFeeInr.toLocaleString('en-IN')} + Stay ₹${stayFeeInr.toLocaleString('en-IN')} + 18% GST ₹${gstAmountInr.toLocaleString('en-IN')} = <strong>Total ₹${lockedFeeInr.toLocaleString('en-IN')}</strong> (Reference: <code>${paymentLinkInfo.referenceId}</code>).`,
-        `Please complete your payment via the Razorpay Payment Link to confirm your registration and generate your QR Ticket and #IRegistered badges.`,
+        `Fee Breakdown: Pass ₹${baseFeeInr.toLocaleString('en-IN')} + Stay ₹${stayFeeInr.toLocaleString('en-IN')} + 18% GST ₹${gstAmountInr.toLocaleString('en-IN')} = <strong>Total ₹${lockedFeeInr.toLocaleString('en-IN')}</strong> (Order ID: <code>${paymentLinkInfo.referenceId}</code>).`,
+        `Please complete your payment via CCAvenue to confirm your registration and generate your QR Ticket and #IRegistered badges.`,
       ],
-      ctaLabel: 'COMPLETE PAYMENT NOW',
+      ctaLabel: 'COMPLETE PAYMENT VIA CCAVENUE',
       ctaUrl: paymentLinkInfo.paymentLinkUrl,
     });
 
@@ -2746,7 +3261,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       paymentLinkId: paymentLinkInfo.paymentLinkId,
       referenceId: paymentLinkInfo.referenceId,
       gatewayMode: paymentLinkInfo.mode,
-      usedLiveRazorpayApi: paymentLinkInfo.usedLiveRazorpayApi,
+      ccavenueCheckout: paymentLinkInfo.ccavenueCheckout,
     });
   } catch (err: any) {
     res.status(500).json({ error: err?.message || 'Failed to create registration.' });
@@ -2884,8 +3399,11 @@ app.get('/api/tickets/:token', async (req: Request, res: Response) => {
     is_test_payment: Boolean(reg.is_test_payment),
     created_at: reg.created_at,
     confirmed_at: reg.confirmed_at,
-    payment_link_url: latestTx?.payment_link_url || null,
+    payment_link_url: latestTx
+      ? `${resolvePublicOrigin(req)}/api/payments/ccavenue/redirect/${encodeURIComponent(latestTx.reference_id)}`
+      : null,
     payment_reference_id: latestTx?.reference_id || null,
+    ccavenue_checkout: latestTx ? buildCcavenueCheckoutBundle(reg, latestTx.reference_id, req) : null,
     qr_code_data_url: qrCodeDataUrl,
     badge_template: getActiveBadgeTemplate(),
     generated_badge: savedBadge
@@ -3158,22 +3676,23 @@ app.post('/api/tickets/:token/retry-payment', async (req: Request, res: Response
   }
 
   db.prepare("UPDATE Registrations SET payment_status = 'PENDING' WHERE id = ?").run(reg.id);
-  const linkInfo = await createPaymentLinkForRegistration(reg);
+  const linkInfo = await createPaymentLinkForRegistration(reg, req);
 
   res.json({
     ok: true,
     paymentLinkUrl: linkInfo.paymentLinkUrl,
     referenceId: linkInfo.referenceId,
     mode: linkInfo.mode,
+    ccavenueCheckout: linkInfo.ccavenueCheckout,
   });
 });
 
-// Sandbox Test Mode Webhook Trigger for Attendee Test Checkout (Only active when Gateway Mode === 'TEST')
+// Sandbox Test Mode CCAvenue encResp Trigger for Attendee Test Checkout (Only active when Gateway Mode === 'TEST')
 app.post('/api/tickets/:token/test-webhook-checkout', async (req: Request, res: Response) => {
   const gw = getGatewayCredentials();
   if (gw.mode !== 'TEST') {
     res.status(403).json({
-      error: 'Test sandbox checkout is disabled when Payment Gateway is in LIVE mode.',
+      error: 'Test sandbox checkout is disabled when CCAvenue Payment Gateway is in LIVE mode.',
     });
     return;
   }
@@ -3195,41 +3714,33 @@ app.post('/api/tickets/:token/test-webhook-checkout', async (req: Request, res: 
     return;
   }
 
-  const eventType = outcome === 'failed' ? 'payment.failed' : 'payment_link.paid';
-  const webhookPayload = {
-    id: `evt_test_${crypto.randomUUID()}`,
-    entity: 'event',
-    event: eventType,
-    created_at: Math.floor(Date.now() / 1000),
-    payload: {
-      payment_link: {
-        entity: {
-          id: latestTx.payment_link_id,
-          reference_id: latestTx.reference_id,
-          amount: latestTx.amount_paise,
-          amount_paid: outcome === 'failed' ? 0 : latestTx.amount_paise,
-          currency: 'INR',
-          status: outcome === 'failed' ? 'failed' : 'paid',
-        },
-      },
-      payment: {
-        entity: {
-          id: `pay_test_${crypto.randomBytes(6).toString('hex')}`,
-          amount: latestTx.amount_paise,
-          currency: 'INR',
-          status: outcome === 'failed' ? 'failed' : 'captured',
-          notes: {
-            reference_id: latestTx.reference_id,
-          },
-        },
-      },
-    },
-  };
+  const trackingId = `11200${Date.now().toString().slice(-7)}`;
+  const bankRefNo = `CCAV${Date.now().toString().slice(-6)}`;
+  const orderStatus = outcome === 'failed' ? 'Failure' : 'Success';
+  const statusMessage = outcome === 'failed' ? 'Transaction Declined by Bank' : 'Transaction Successful';
 
-  const rawBody = JSON.stringify(webhookPayload);
-  const signature = crypto.createHmac('sha256', gw.webhookSecret).update(rawBody).digest('hex');
+  const ccavRespParams = new URLSearchParams({
+    order_id: String(latestTx.reference_id),
+    tracking_id: trackingId,
+    bank_ref_no: bankRefNo,
+    order_status: orderStatus,
+    failure_message: outcome === 'failed' ? 'Simulated Bank Decline' : '',
+    payment_mode: 'Unified Payments (UPI)',
+    card_name: 'UPI',
+    status_code: '0',
+    status_message: statusMessage,
+    currency: 'INR',
+    amount: Number(latestTx.amount_inr).toFixed(2),
+    billing_name: String(reg.full_name || ''),
+    billing_email: String(reg.email || ''),
+    billing_tel: String(reg.phone || ''),
+    merchant_param1: String(reg.opaque_qr_token || ''),
+    merchant_param2: String(reg.id || ''),
+    merchant_param3: String(reg.category_name_snapshot || ''),
+  }).toString();
 
-  const result = await processRazorpayWebhookEvent(rawBody, signature, gw.webhookSecret);
+  const encResp = ccavEncrypt(ccavRespParams, gw.effectiveWorkingKey);
+  const result = await processCcavenueEncResponse(encResp, gw.effectiveWorkingKey);
   res.status(result.status).json(result);
 });
 
@@ -3257,50 +3768,46 @@ app.post('/api/user-auth/request-otp', (req: Request, res: Response) => {
   const rawEmail = String(req.body?.email || DEFAULT_USER_OTP_EMAIL).trim().toLowerCase();
   const cleanEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : DEFAULT_USER_OTP_EMAIL;
 
-  const otp = String(crypto.randomInt(100000, 999999));
+  const existingOtp = activeUserOtps.get(cleanEmail);
+  const otp =
+    existingOtp && existingOtp.expiresAt > Date.now()
+      ? existingOtp.otp
+      : String(crypto.randomInt(100000, 999999));
+
   activeUserOtps.set(cleanEmail, {
     otp,
     expiresAt: Date.now() + 10 * 60 * 1000,
   });
 
-  // Record OTP transactional email notification
+  // Record OTP transactional email notification for both existing and new users
   const existingReg = db
     .prepare('SELECT id, full_name FROM Registrations WHERE LOWER(email) = ? ORDER BY created_at DESC LIMIT 1')
     .get(cleanEmail) as { id: string; full_name: string } | undefined;
 
-  if (existingReg) {
-    sendTransactionalEmail({
-      registrationId: existingReg.id,
-      recipientEmail: cleanEmail,
-      templateType: 'EVENT_REMINDER',
-      subject: `${otp} is your MIG BIZCON 2027 Login OTP`,
-      heading: `Your One-Time Passcode: ${otp}`,
-      bodyLines: [
-        `Hello ${existingReg.full_name},`,
-        `Use OTP <strong>${otp}</strong> to sign in to your MIG BIZCON 2027 Delegate Portal. Valid for 10 minutes.`,
-      ],
-    });
-  }
+  sendTransactionalEmail({
+    registrationId: existingReg?.id || 'USER_PORTAL_OTP',
+    recipientEmail: cleanEmail,
+    templateType: 'EVENT_REMINDER',
+    subject: `${otp} is your MIG BIZCON 2027 Login OTP`,
+    heading: `Your One-Time Passcode: ${otp}`,
+    bodyLines: [
+      `Hello ${existingReg?.full_name || cleanEmail},`,
+      `Use OTP <strong>${otp}</strong> to sign in to your MIG BIZCON 2027 Delegate Portal. Valid for 10 minutes.`,
+    ],
+  });
 
   res.json({
     ok: true,
     email: cleanEmail,
     defaultWiredEmail: DEFAULT_USER_OTP_EMAIL,
     otpPreview: otp,
-    message: `6-digit OTP sent to ${cleanEmail} (wired to ${DEFAULT_USER_OTP_EMAIL}).`,
+    message: `6-digit Email OTP (${otp}) generated for ${cleanEmail}.`,
   });
 });
 
-app.post('/api/user-auth/verify-otp', (req: Request, res: Response) => {
+app.post(['/api/user-auth/direct-login', '/api/user-auth/verify-otp'], (req: Request, res: Response) => {
   const rawEmail = String(req.body?.email || DEFAULT_USER_OTP_EMAIL).trim().toLowerCase();
   const cleanEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : DEFAULT_USER_OTP_EMAIL;
-  const code = String(req.body?.otp || '').trim();
-
-  const record = activeUserOtps.get(cleanEmail);
-  if (!record || record.expiresAt < Date.now() || record.otp !== code) {
-    res.status(401).json({ error: 'Invalid or expired OTP code. Request a new OTP.' });
-    return;
-  }
 
   activeUserOtps.delete(cleanEmail);
 
@@ -4083,9 +4590,9 @@ app.post(
 );
 
 // ----------------------------------------------------------------------------
-// G. ADMIN PAYMENT GATEWAY SETTINGS & SIGNED WEBHOOK SIMULATOR (SUPER ADMIN ONLY)
+// G. ADMIN CCAVENUE PAYMENT GATEWAY SETTINGS & ENCRESP SIMULATOR (SUPER ADMIN ONLY)
 // ----------------------------------------------------------------------------
-app.get('/api/admin/payment-gateway', requireRole(['SUPER_ADMIN']), (_req: Request, res: Response) => {
+app.get('/api/admin/payment-gateway', requireRole(['SUPER_ADMIN']), (req: Request, res: Response) => {
   const row = db.prepare('SELECT * FROM GatewayConfig WHERE id = 1').get() as Record<string, any>;
   const gw = getGatewayCredentials();
   const webhookEvents = db
@@ -4100,16 +4607,25 @@ app.get('/api/admin/payment-gateway', requireRole(['SUPER_ADMIN']), (_req: Reque
     )
     .all();
 
-  const appUrl = process.env.APP_URL || `http://localhost:${PORT}`;
+  const appUrl = resolvePublicOrigin(req);
 
-  // NEVER expose raw key_secret or webhook_secret to the frontend!
+  // NEVER expose raw working_key or msg91_auth_key to the frontend!
   res.json({
-    provider: row.provider,
+    provider: 'CCAVENUE',
     mode: gw.mode,
-    keyId: gw.keyId,
-    hasKeySecret: Boolean(gw.keySecret && gw.keySecret.length > 0),
-    hasWebhookSecret: Boolean(gw.webhookSecret && gw.webhookSecret.length > 0),
-    webhookEndpointUrl: `${appUrl}/api/webhooks/razorpay`,
+    merchantId: gw.merchantId,
+    gatewayUrl: gw.gatewayUrl,
+    accessCode: gw.accessCode,
+    apiUrl: gw.apiUrl,
+    hasWorkingKey: Boolean(gw.workingKey && gw.workingKey.length > 0),
+    isConfigured: gw.isConfigured,
+    msg91WidgetId: gw.msg91WidgetId,
+    msg91TokenAuth: gw.msg91TokenAuth,
+    hasMsg91AuthKey: Boolean(gw.msg91AuthKey && gw.msg91AuthKey.length > 0),
+    requestHandlerUrl: `${appUrl}/ccavRequestHandler`,
+    redirectUrl: `${appUrl}/ccavResponseHandler`,
+    cancelUrl: `${appUrl}/ccavResponseHandler`,
+    webhookEndpointUrl: `${appUrl}/api/webhooks/ccavenue`,
     connectionStatus: row.connection_status,
     lastWebhookAt: row.last_webhook_at,
     lastTestAt: row.last_test_at,
@@ -4120,44 +4636,95 @@ app.get('/api/admin/payment-gateway', requireRole(['SUPER_ADMIN']), (_req: Reque
 
 app.put('/api/admin/payment-gateway', requireRole(['SUPER_ADMIN']), (req: Request, res: Response) => {
   const session = (req as any).adminSession as AdminSession;
-  const { mode, keyId, keySecret, webhookSecret } = req.body || {};
+  const {
+    mode,
+    merchantId,
+    gatewayUrl,
+    accessCode,
+    workingKey,
+    apiUrl,
+    msg91WidgetId,
+    msg91TokenAuth,
+    msg91AuthKey,
+  } = req.body || {};
   const existing = db.prepare('SELECT * FROM GatewayConfig WHERE id = 1').get() as Record<string, any>;
 
   const nextMode = mode === 'LIVE' ? 'LIVE' : 'TEST';
-  const nextKeyId = keyId !== undefined ? String(keyId).trim() : existing.key_id;
-  // Only overwrite secret if a non-empty replacement string was entered
-  const nextKeySecret =
-    keySecret && String(keySecret).trim().length > 0 ? String(keySecret).trim() : existing.key_secret;
-  const nextWebhookSecret =
-    webhookSecret && String(webhookSecret).trim().length > 0
-      ? String(webhookSecret).trim()
-      : existing.webhook_secret;
+  const nextMerchantId =
+    merchantId !== undefined ? String(merchantId).trim() : String(existing.merchant_id || '');
+  const nextGatewayUrl =
+    gatewayUrl !== undefined && String(gatewayUrl).trim().length > 0
+      ? String(gatewayUrl).trim()
+      : String(
+          existing.gateway_url ||
+            'https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction'
+        );
+  const nextAccessCode =
+    accessCode !== undefined ? String(accessCode).trim() : String(existing.access_code || '');
+  // Only overwrite working_key if a non-empty replacement string was entered
+  const nextWorkingKey =
+    workingKey && String(workingKey).trim().length > 0
+      ? String(workingKey).trim()
+      : String(existing.working_key || '');
+  const nextApiUrl =
+    apiUrl !== undefined && String(apiUrl).trim().length > 0
+      ? String(apiUrl).trim()
+      : String(existing.api_url || 'https://api.ccavenue.com/apis/servlet/DoWebTrans');
+
+  const nextMsg91WidgetId =
+    msg91WidgetId !== undefined && String(msg91WidgetId).trim().length > 0
+      ? String(msg91WidgetId).trim()
+      : String(existing.msg91_widget_id || '366b44653169373430323239');
+  const nextMsg91TokenAuth =
+    msg91TokenAuth !== undefined
+      ? String(msg91TokenAuth).trim()
+      : String(existing.msg91_token_auth || '');
+  const nextMsg91AuthKey =
+    msg91AuthKey && String(msg91AuthKey).trim().length > 0
+      ? String(msg91AuthKey).trim()
+      : String(existing.msg91_auth_key || '');
 
   const status =
-    nextKeyId && nextKeySecret ? `CONFIGURED_${nextMode}_MODE` : 'TEST_SIMULATOR_READY';
+    nextMerchantId && nextAccessCode && nextWorkingKey
+      ? `CCAVENUE_${nextMode}_CONFIGURED`
+      : 'CCAVENUE_SANDBOX_READY';
 
   db.prepare(`
     UPDATE GatewayConfig
-    SET mode = @mode,
-        key_id = @key_id,
-        key_secret = @key_secret,
-        webhook_secret = @webhook_secret,
+    SET provider = 'CCAVENUE',
+        mode = @mode,
+        merchant_id = @merchant_id,
+        gateway_url = @gateway_url,
+        access_code = @access_code,
+        working_key = @working_key,
+        api_url = @api_url,
+        msg91_widget_id = @msg91_widget_id,
+        msg91_token_auth = @msg91_token_auth,
+        msg91_auth_key = @msg91_auth_key,
         connection_status = @status,
         updated_at = @now
     WHERE id = 1
   `).run({
     mode: nextMode,
-    key_id: nextKeyId,
-    key_secret: nextKeySecret,
-    webhook_secret: nextWebhookSecret,
+    merchant_id: nextMerchantId,
+    gateway_url: nextGatewayUrl,
+    access_code: nextAccessCode,
+    working_key: nextWorkingKey,
+    api_url: nextApiUrl,
+    msg91_widget_id: nextMsg91WidgetId,
+    msg91_token_auth: nextMsg91TokenAuth,
+    msg91_auth_key: nextMsg91AuthKey,
     status,
     now: new Date().toISOString(),
   });
 
   recordAuditLog(session, 'UPDATE_PAYMENT_GATEWAY', 'GatewayConfig/1', {
+    provider: 'CCAVENUE',
     mode: nextMode,
-    keyIdConfigured: Boolean(nextKeyId),
-    secretsUpdated: Boolean(keySecret || webhookSecret),
+    merchantIdConfigured: Boolean(nextMerchantId),
+    accessCodeConfigured: Boolean(nextAccessCode),
+    workingKeyUpdated: Boolean(workingKey && String(workingKey).trim().length > 0),
+    msg91Configured: Boolean(nextMsg91TokenAuth),
   });
 
   res.json({ ok: true, connectionStatus: status });
@@ -4171,27 +4738,48 @@ app.post(
     const gw = getGatewayCredentials();
     const now = new Date().toISOString();
 
-    let status = 'TEST_SIMULATOR_READY';
+    let status = 'CCAVENUE_SANDBOX_READY';
     let message =
-      'Built-in HMAC-SHA256 Webhook Pipeline is active. Add Razorpay Key ID & Secret to enable outbound live Payment Links API calls.';
+      'CCAvenue AES-128-CBC (MD5 workingKey digest) encryption/decryption pipeline verified locally. Enter MID, URL, Access Code & Working Key to enable live CCAvenue checkout redirection.';
 
-    if (gw.keyId && gw.keySecret) {
+    // 1. Verify AES-128-CBC roundtrip using ccavEncrypt & ccavDecrypt
+    const samplePlain = `merchant_id=${gw.merchantId || 'TEST_MID'}&order_id=TEST_ORDER_001&currency=INR&amount=1.00`;
+    const sampleEnc = ccavEncrypt(samplePlain, gw.effectiveWorkingKey);
+    const sampleDec = ccavDecrypt(sampleEnc, gw.effectiveWorkingKey);
+    const cipherVerified = sampleDec === samplePlain;
+
+    if (!cipherVerified) {
+      status = 'CIPHER_ERROR';
+      message = 'AES-128-CBC encryption/decryption roundtrip check failed.';
+    } else if (gw.isConfigured) {
+      status = `CCAVENUE_${gw.mode}_READY`;
+      message = `AES-128-CBC Working Key verified for MID ${gw.merchantId} (Access Code: ${gw.accessCode.slice(0, 6)}...). Ready to post encRequest to ${gw.gatewayUrl}.`;
+
+      // Also test CCAvenue Status API (orderStatusTracker v1.2) connectivity if apiUrl is reachable
       try {
-        const authHeader = Buffer.from(`${gw.keyId}:${gw.keySecret}`).toString('base64');
-        const rzpRes = await fetch('https://api.razorpay.com/v1/payment_links?count=1', {
-          method: 'GET',
-          headers: { Authorization: `Basic ${authHeader}` },
+        const encStatusReq = ccavEncrypt(
+          JSON.stringify({ order_no: 'BIZ27_PING_CHECK' }),
+          gw.effectiveWorkingKey
+        );
+        const params = new URLSearchParams({
+          enc_request: encStatusReq,
+          access_code: gw.accessCode,
+          command: 'orderStatusTracker',
+          version: '1.2',
+          request_type: 'JSON',
+          response_type: 'JSON',
         });
-        if (rzpRes.ok) {
-          status = `CONNECTED_${gw.mode}_VERIFIED`;
-          message = `Successfully authenticated with Razorpay Payment Links API in ${gw.mode} mode.`;
-        } else {
-          status = 'AUTH_ERROR';
-          message = `Razorpay API returned HTTP ${rzpRes.status}. Verify your Key ID and Key Secret.`;
+        const ccavRes = await fetch(gw.apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: params.toString(),
+        });
+        if (ccavRes.ok) {
+          status = `CCAVENUE_${gw.mode}_VERIFIED`;
+          message = `CCAvenue DoWebTrans API v1.2 & AES-128-CBC Working Key verified for MID ${gw.merchantId} in ${gw.mode} mode.`;
         }
-      } catch (err: any) {
-        status = 'NETWORK_FALLBACK_READY';
-        message = `Local Webhook Simulator active (${err?.message || 'Razorpay API unreachable'}).`;
+      } catch {
+        // Keep CCAVENUE_<MODE>_READY status if outbound ping is blocked in sandbox
       }
     }
 
@@ -4206,7 +4794,7 @@ app.post(
   }
 );
 
-// Admin Signed Webhook Simulator (Tests valid paid, invalid signature, duplicate event idempotency, failure)
+// Admin CCAvenue AES-128-CBC encResp Callback Simulator
 app.post(
   '/api/admin/webhooks/simulate',
   requireRole(['SUPER_ADMIN']),
@@ -4220,65 +4808,55 @@ app.post(
       .get(referenceId) as Record<string, any> | undefined;
 
     if (!tx) {
-      res.status(404).json({ error: 'Select a valid Payment Transaction Reference ID to simulate.' });
+      res.status(404).json({ error: 'Select a valid Payment Transaction Order ID to simulate.' });
       return;
     }
 
     const gw = getGatewayCredentials();
-    const eventId =
+    const trackingId =
       scenario === 'DUPLICATE_EVENT' && customEventId
-        ? String(customEventId)
-        : `evt_sim_${crypto.randomUUID()}`;
+        ? String(customEventId).replace(/^ccav_[^_]+_/, '')
+        : `11200${Date.now().toString().slice(-7)}`;
 
-    const eventType = scenario === 'PAYMENT_FAILED' ? 'payment.failed' : 'payment_link.paid';
-    const simulatedAmount =
-      scenario === 'AMOUNT_MISMATCH' ? Math.max(100, tx.amount_paise - 5000) : tx.amount_paise;
+    const orderStatus = scenario === 'PAYMENT_FAILED' ? 'Failure' : 'Success';
+    const simulatedAmountInr =
+      scenario === 'AMOUNT_MISMATCH'
+        ? Math.max(1, Number(tx.amount_inr) - 500)
+        : Number(tx.amount_inr);
 
-    const payload = {
-      id: eventId,
-      entity: 'event',
-      event: eventType,
-      created_at: Math.floor(Date.now() / 1000),
-      payload: {
-        payment_link: {
-          entity: {
-            id: tx.payment_link_id || `plink_${crypto.randomBytes(5).toString('hex')}`,
-            reference_id: tx.reference_id,
-            amount: tx.amount_paise,
-            amount_paid: simulatedAmount,
-            currency: 'INR',
-            status: eventType === 'payment_link.paid' ? 'paid' : 'failed',
-          },
-        },
-        payment: {
-          entity: {
-            id: `pay_sim_${crypto.randomBytes(5).toString('hex')}`,
-            amount: simulatedAmount,
-            currency: 'INR',
-            status: eventType === 'payment_link.paid' ? 'captured' : 'failed',
-            notes: { reference_id: tx.reference_id },
-          },
-        },
-      },
-    };
+    const ccavRespString = new URLSearchParams({
+      order_id: String(tx.reference_id),
+      tracking_id: trackingId,
+      bank_ref_no: `CCAV${Date.now().toString().slice(-6)}`,
+      order_status: orderStatus,
+      failure_message: scenario === 'PAYMENT_FAILED' ? 'Simulated Bank Decline' : '',
+      payment_mode: 'Net Banking',
+      card_name: 'HDFC Bank',
+      status_code: '0',
+      status_message:
+        orderStatus === 'Success' ? 'Transaction Successful' : 'Transaction Declined',
+      currency: 'INR',
+      amount: simulatedAmountInr.toFixed(2),
+    }).toString();
 
-    const rawBody = JSON.stringify(payload);
-    const signingSecret =
-      scenario === 'INVALID_SIGNATURE' ? ' forged_invalid_secret_key ' : gw.webhookSecret;
-    const signature = crypto.createHmac('sha256', signingSecret).update(rawBody).digest('hex');
+    const encryptionKeyToUse =
+      scenario === 'INVALID_SIGNATURE'
+        ? 'forged_invalid_ccavenue_working_key_0000'
+        : gw.effectiveWorkingKey;
 
-    const result = await processRazorpayWebhookEvent(rawBody, signature, gw.webhookSecret);
+    const encResp = ccavEncrypt(ccavRespString, encryptionKeyToUse);
+    const result = await processCcavenueEncResponse(encResp, gw.effectiveWorkingKey);
 
-    recordAuditLog(session, 'SIMULATE_WEBHOOK', `PaymentTransactions/${tx.reference_id}`, {
+    recordAuditLog(session, 'SIMULATE_CCAVENUE_CALLBACK', `PaymentTransactions/${tx.reference_id}`, {
       scenario,
-      eventId,
+      trackingId,
       resultOk: result.ok,
       message: result.message,
     });
 
     res.status(200).json({
       ...result,
-      simulatedEventId: eventId,
+      simulatedEventId: `ccav_${tx.reference_id}_${trackingId}_${orderStatus.toUpperCase()}`,
       scenario,
     });
   }

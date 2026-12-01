@@ -22,6 +22,11 @@ import { RegistrationWizardModal } from './components/RegistrationWizardModal';
 import { AttendeeTicketModal } from './components/AttendeeTicketModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import {
+  AwardsPage,
+  NOMINATION_GOOGLE_FORM_URL,
+  AWARDS_WHATSAPP_SHARE_URL,
+} from './components/AwardsPage';
+import {
   MapPin,
   ExternalLink,
   ChevronDown,
@@ -133,8 +138,17 @@ export default function App() {
     INITIAL_BADGE_TEMPLATE
   );
 
-  // Navigation & Modal States
-  const [viewMode, setViewMode] = useState<'PUBLIC' | 'ADMIN'>('PUBLIC');
+  // Navigation & Modal States (supports /awards URL route)
+  const [viewMode, setViewMode] = useState<'PUBLIC' | 'AWARDS' | 'ADMIN'>(() => {
+    if (
+      typeof window !== 'undefined' &&
+      (window.location.pathname.toLowerCase().startsWith('/awards') ||
+        new URLSearchParams(window.location.search).get('page') === 'awards')
+    ) {
+      return 'AWARDS';
+    }
+    return 'PUBLIC';
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [regModalOpen, setRegModalOpen] = useState<boolean>(false);
   const [preselectedCategoryId, setPreselectedCategoryId] = useState<
@@ -201,6 +215,36 @@ export default function App() {
     }
   }, []);
 
+  const navigateToAwards = useCallback(() => {
+    if (typeof window !== 'undefined' && !window.location.pathname.toLowerCase().startsWith('/awards')) {
+      window.history.pushState({}, '', '/awards');
+    }
+    setViewMode('AWARDS');
+    setMobileMenuOpen(false);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
+  const navigateToHome = useCallback((hash?: string) => {
+    if (typeof window !== 'undefined') {
+      const nextUrl = hash ? `/${hash}` : '/';
+      if (window.location.pathname !== '/' || (hash && window.location.hash !== hash)) {
+        window.history.pushState({}, '', nextUrl);
+      }
+    }
+    setViewMode('PUBLIC');
+    setMobileMenuOpen(false);
+    if (hash && typeof window !== 'undefined') {
+      window.setTimeout(() => {
+        const el = document.querySelector(hash);
+        if (el) el.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+    } else if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
   useEffect(() => {
     fetchBootstrap();
     const params = new URLSearchParams(window.location.search);
@@ -211,7 +255,22 @@ export default function App() {
     }
     if (params.get('admin') === '1') {
       setViewMode('ADMIN');
+    } else if (
+      window.location.pathname.toLowerCase().startsWith('/awards') ||
+      params.get('page') === 'awards'
+    ) {
+      setViewMode('AWARDS');
     }
+
+    const handlePopState = () => {
+      if (window.location.pathname.toLowerCase().startsWith('/awards')) {
+        setViewMode('AWARDS');
+      } else {
+        setViewMode('PUBLIC');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, [fetchBootstrap]);
 
   useEffect(() => {
@@ -323,7 +382,11 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-6">
           {/* Zone 1: Official RR Kabel Presents MIG Bizcon 2027 Logo */}
           <a
-            href="#home"
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateToHome();
+            }}
             className="whitespace-nowrap shrink-0 focus:outline-none"
             aria-label="MIG BIZCON 2027 Home"
           >
@@ -333,19 +396,46 @@ export default function App() {
             />
           </a>
 
-          {/* Zone 2: Concise Single-Line Navigation Links (Dynamic Calendar & India Map removed from nav) */}
+          {/* Zone 2: Concise Single-Line Navigation Links */}
           <nav className="hidden md:flex items-center gap-7 font-display text-xl font-bold uppercase tracking-wider text-slate-200">
             <a
-              href="#about"
+              href="/#about"
+              onClick={(e) => {
+                if (viewMode !== 'PUBLIC') {
+                  e.preventDefault();
+                  navigateToHome('#about');
+                }
+              }}
               className="hover:text-[#00AEEF] transition-colors whitespace-nowrap shrink-0"
             >
               About
             </a>
             <a
-              href="#delegate-passes"
+              href="/#delegate-passes"
+              onClick={(e) => {
+                if (viewMode !== 'PUBLIC') {
+                  e.preventDefault();
+                  navigateToHome('#delegate-passes');
+                }
+              }}
               className="hover:text-[#00AEEF] transition-colors whitespace-nowrap shrink-0"
             >
               Passes
+            </a>
+            <a
+              href="/awards"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToAwards();
+              }}
+              className={`inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                viewMode === 'AWARDS'
+                  ? 'text-[#00AEEF]'
+                  : 'text-white hover:text-[#00AEEF]'
+              }`}
+            >
+              <Award className="w-4 h-4 text-[#00AEEF]" />
+              Awards
             </a>
             <button
               type="button"
@@ -394,25 +484,44 @@ export default function App() {
         {mobileMenuOpen && (
           <div className="md:hidden bg-[#160840] border-t border-[#00AEEF]/30 px-6 py-4 space-y-3 font-display text-xl uppercase">
             <a
-              href="#home"
-              onClick={() => setMobileMenuOpen(false)}
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToHome();
+              }}
               className="block text-white hover:text-[#00AEEF]"
             >
               Home
             </a>
             <a
-              href="#about"
-              onClick={() => setMobileMenuOpen(false)}
+              href="/#about"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToHome('#about');
+              }}
               className="block text-white hover:text-[#00AEEF]"
             >
               About
             </a>
             <a
-              href="#delegate-passes"
-              onClick={() => setMobileMenuOpen(false)}
+              href="/#delegate-passes"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToHome('#delegate-passes');
+              }}
               className="block text-white hover:text-[#00AEEF]"
             >
               Passes
+            </a>
+            <a
+              href="/awards"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToAwards();
+              }}
+              className="block text-[#00AEEF] font-bold"
+            >
+              MIG Awards 2027 (/awards)
             </a>
             <button
               type="button"
@@ -428,6 +537,15 @@ export default function App() {
           </div>
         )}
       </header>
+
+      {viewMode === 'AWARDS' ? (
+        <AwardsPage
+          settings={settings}
+          onBackToConclave={() => navigateToHome()}
+          onOpenRegistration={() => openRegistrationWithCategory()}
+        />
+      ) : (
+        <>
 
       {/* =================================================================== */}
       {/* PAGE 1: HERO SECTION (LARGE FRONT BIZCON 2027 LOGO + FUTURE FORWARD)*/}
@@ -1051,11 +1169,42 @@ export default function App() {
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
                 <div className="inline-flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#CCFF00]">
-                  <Award className="w-4 h-4" /> NATIONAL HONOURS · DAY 2 (16:45 – 17:45)
+                  <Award className="w-4 h-4" /> NATIONAL HONOURS · DAY 2 (9TH JANUARY 2027)
                 </div>
                 <h3 className="font-display text-3xl sm:text-4xl font-extrabold uppercase text-white mt-0.5">
                   MIG AWARDS 2027 | CELEBRATING EXCELLENCE
                 </h3>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <a
+                  href="/awards"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    navigateToAwards();
+                  }}
+                  className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded-sm transition-colors inline-flex items-center gap-2"
+                >
+                  <span>VIEW /AWARDS &amp; QR CODE</span>
+                  <ArrowRight className="w-4 h-4" />
+                </a>
+                <a
+                  href={NOMINATION_GOOGLE_FORM_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-5 py-2.5 bg-white/10 hover:bg-white/20 border border-white/25 text-white font-display font-extrabold text-lg uppercase tracking-wider rounded-sm transition-colors inline-flex items-center gap-2"
+                >
+                  <span>Apply/Nominate now</span>
+                  <ExternalLink className="w-4 h-4 text-[#00AEEF]" />
+                </a>
+                <a
+                  href={AWARDS_WHATSAPP_SHARE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2.5 bg-[#25D366] hover:bg-[#20bd5a] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded-sm transition-colors inline-flex items-center gap-1.5"
+                >
+                  <span>Share via Whatsapp</span>
+                </a>
               </div>
             </div>
 
@@ -1380,6 +1529,16 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-5">
+            <a
+              href="/awards"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToAwards();
+              }}
+              className="text-[#00AEEF] hover:text-white cursor-pointer"
+            >
+              MIG Awards 2027
+            </a>
             <button
               type="button"
               onClick={() => setLegalModalOpen(true)}
@@ -1390,6 +1549,8 @@ export default function App() {
           </div>
         </div>
       </footer>
+        </>
+      )}
 
       {/* Multi-Step Registration Modal */}
       <RegistrationWizardModal

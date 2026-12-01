@@ -467,7 +467,7 @@ export async function downloadCompanyGstInvoicePdf(
   ctx.fillStyle = '#334155';
   ctx.font = '600 16px "Plus Jakarta Sans", sans-serif';
   ctx.fillText(
-    `Gateway Reference: ${ticket.payment_reference_id || 'RAZORPAY_VERIFIED'}`,
+    `Gateway Reference: ${ticket.payment_reference_id || 'CCAVENUE_VERIFIED'}`,
     90,
     curRowY + 104
   );

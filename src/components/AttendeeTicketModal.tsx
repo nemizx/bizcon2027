@@ -71,13 +71,9 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   const [portalTab, setPortalTab] = useState<'PASS' | 'CALENDAR' | 'SECURITY'>('PASS');
   const [calendarDay, setCalendarDay] = useState<string>('2027-01-08');
 
-  // E-Mail OTP Login State (wired to default email nladdad2003@gmail.com)
-  const [authMode, setAuthMode] = useState<'OTP' | 'LOOKUP'>('OTP');
-  const [otpEmail, setOtpEmail] = useState<string>(DEFAULT_OTP_EMAIL);
-  const [otpCode, setOtpCode] = useState<string>('');
-  const [otpSent, setOtpSent] = useState<boolean>(false);
-  const [otpPreviewCode, setOtpPreviewCode] = useState<string>('');
-  const [otpSending, setOtpSending] = useState<boolean>(false);
+  // Direct Email Login State (wired to default email nladdad2003@gmail.com)
+  const [authMode, setAuthMode] = useState<'DIRECT' | 'LOOKUP'>('DIRECT');
+  const [loginEmail, setLoginEmail] = useState<string>(DEFAULT_OTP_EMAIL);
 
   // Classic Lookup Fallback
   const [lookupEmail, setLookupEmail] = useState<string>('');
@@ -216,66 +212,33 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleRequestOtp = async (e: React.FormEvent) => {
+  const handleDirectEmailSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setStatusBanner('');
-    setOtpSending(true);
-    try {
-      const res = await fetch('/api/user-auth/request-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: otpEmail.trim() || DEFAULT_OTP_EMAIL }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Failed to send OTP.');
-      } else {
-        setOtpSent(true);
-        setOtpEmail(data.email);
-        if (data.otpPreview) {
-          setOtpPreviewCode(data.otpPreview);
-          setOtpCode(data.otpPreview);
-        }
-        setStatusBanner(`OTP dispatched to ${data.email}.`);
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Error requesting OTP.');
-    } finally {
-      setOtpSending(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
     setLoading(true);
     try {
-      const res = await fetch('/api/user-auth/verify-otp', {
+      const res = await fetch('/api/user-auth/direct-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: otpEmail.trim() || DEFAULT_OTP_EMAIL,
-          otp: otpCode.trim(),
+          email: loginEmail.trim() || DEFAULT_OTP_EMAIL,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || 'Invalid OTP.');
+        setError(data.error || 'Unable to sign in.');
       } else {
         setToken(data.opaqueQrToken);
-        setOtpSent(false);
-        setOtpCode('');
-        setOtpPreviewCode('');
         onUserAuthenticated?.(
           data.opaqueQrToken,
-          data.user?.email || otpEmail,
+          data.user?.email || loginEmail,
           data.user?.fullName || 'Delegate'
         );
         onDataUpdated();
       }
     } catch (err: any) {
-      setError(err?.message || 'Verification failed.');
+      setError(err?.message || 'Sign-in failed.');
     } finally {
       setLoading(false);
     }
@@ -605,7 +568,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
             </div>
           )}
 
-          {/* VIEW 1: LOGIN PAGE (USER E-MAIL OTP OR SITE ADMIN SWITCH) */}
+          {/* VIEW 1: LOGIN PAGE (USER DIRECT EMAIL SIGN-IN OR SITE ADMIN SWITCH) */}
           {!token && !loading && (
             <div className="max-w-md mx-auto py-4 space-y-5">
               {/* Role Switcher: User vs Site Admin */}
@@ -614,7 +577,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   type="button"
                   className="py-2 text-xs font-extrabold uppercase tracking-wider rounded bg-[#00AEEF] text-[#0B0426]"
                 >
-                  User (E-Mail OTP)
+                  Delegate Pass
                 </button>
                 <button
                   type="button"
@@ -631,87 +594,38 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
               <div className="text-center">
                 <Mail className="w-10 h-10 text-[#00AEEF] mx-auto mb-2" />
                 <h3 className="font-display text-3xl font-extrabold uppercase text-white">
-                  MY PASS · E-MAIL OTP SIGN IN
+                  MY PASS · DELEGATE SIGN IN
                 </h3>
                 <p className="text-xs text-slate-300 mt-1">
-                  Wired to default email{' '}
-                  <span className="text-[#CCFF00] font-mono">{DEFAULT_OTP_EMAIL}</span>
+                  Enter your registered email address (default:{' '}
+                  <span className="text-[#CCFF00] font-mono">{DEFAULT_OTP_EMAIL}</span>)
                 </p>
               </div>
 
-              {authMode === 'OTP' ? (
-                !otpSent ? (
-                  <form onSubmit={handleRequestOtp} className="space-y-4">
-                    <div>
-                      <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
-                        Email Address
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={otpEmail}
-                        onChange={(e) => setOtpEmail(e.target.value)}
-                        placeholder={DEFAULT_OTP_EMAIL}
-                        className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
-                      />
-                    </div>
+              {authMode === 'DIRECT' ? (
+                <form onSubmit={handleDirectEmailSignIn} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                      Email Address
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder={DEFAULT_OTP_EMAIL}
+                      className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
+                    />
+                  </div>
 
-                    <button
-                      type="submit"
-                      disabled={otpSending}
-                      className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <KeyRound className="w-4 h-4" />
-                      {otpSending ? 'SENDING OTP...' : 'SEND LOGIN OTP >>'}
-                    </button>
-                  </form>
-                ) : (
-                  <form onSubmit={handleVerifyOtp} className="space-y-4">
-                    {otpPreviewCode && (
-                      <div className="bg-[#180A44] border border-[#CCFF00]/50 p-3 rounded text-center">
-                        <div className="text-[10px] font-mono uppercase text-slate-300">
-                          EMAIL DISPATCHED TO {otpEmail.toUpperCase()} · INSTANT OTP
-                        </div>
-                        <div className="font-mono text-2xl font-extrabold text-[#CCFF00] tracking-widest mt-0.5">
-                          {otpPreviewCode}
-                        </div>
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
-                        6-Digit OTP Code
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={6}
-                        value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value)}
-                        placeholder="123456"
-                        className="w-full bg-[#190A47] border border-[#00AEEF] rounded px-3.5 py-2.5 text-center font-mono text-xl tracking-widest text-white focus:outline-none"
-                      />
-                    </div>
-
-                    <button
-                      type="submit"
-                      className="w-full py-3 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors cursor-pointer"
-                    >
-                      VERIFY OTP &amp; OPEN MY PASS &gt;&gt;
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOtpSent(false);
-                        setOtpCode('');
-                      }}
-                      className="w-full text-xs text-slate-400 hover:text-white underline text-center"
-                    >
-                      Change Email / Resend OTP
-                    </button>
-                  </form>
-                )
+                  <button
+                    type="submit"
+                    className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    OPEN MY PASS &gt;&gt;
+                  </button>
+                </form>
               ) : (
                 <form onSubmit={handleLookupSubmit} className="space-y-4">
                   <div>
@@ -742,7 +656,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   </div>
                   <button
                     type="submit"
-                    className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors"
+                    className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors cursor-pointer"
                   >
                     FIND PASS &gt;&gt;
                   </button>
@@ -752,12 +666,12 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
               <div className="pt-2 border-t border-white/10 text-center">
                 <button
                   type="button"
-                  onClick={() => setAuthMode(authMode === 'OTP' ? 'LOOKUP' : 'OTP')}
+                  onClick={() => setAuthMode(authMode === 'DIRECT' ? 'LOOKUP' : 'DIRECT')}
                   className="text-xs text-[#00AEEF] hover:underline"
                 >
-                  {authMode === 'OTP'
+                  {authMode === 'DIRECT'
                     ? 'Or lookup by Email + Registration ID'
-                    : 'Back to E-Mail OTP Sign In'}
+                    : 'Back to Email Sign In'}
                 </button>
               </div>
             </div>
@@ -810,17 +724,39 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   </div>
 
                   <div className="mt-5 flex flex-wrap items-center gap-3">
-                    {ticket.payment_link_url &&
-                      ticket.payment_link_url.startsWith('https://') && (
+                    {ticket.ccavenue_checkout?.isConfigured ? (
+                      <form
+                        method="post"
+                        action={ticket.ccavenue_checkout.actionUrl}
+                        className="inline-block"
+                      >
+                        <input
+                          type="hidden"
+                          name="encRequest"
+                          value={ticket.ccavenue_checkout.encRequest}
+                        />
+                        <input
+                          type="hidden"
+                          name="access_code"
+                          value={ticket.ccavenue_checkout.accessCode}
+                        />
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                        >
+                          PAY VIA CCAVENUE &gt;&gt;
+                        </button>
+                      </form>
+                    ) : (
+                      ticket.payment_link_url && (
                         <a
                           href={ticket.payment_link_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded"
                         >
-                          OPEN RAZORPAY <ExternalLink className="w-4 h-4" />
+                          PAY VIA CCAVENUE (INTEGRATED CHECKOUT) &gt;&gt;
                         </a>
-                      )}
+                      )
+                    )}
 
                     {(ticket.payment_status === 'FAILED' ||
                       ticket.payment_status === 'EXPIRED' ||
@@ -831,7 +767,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                         onClick={handleRetryPayment}
                         className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded"
                       >
-                        <RefreshCw className="w-4 h-4" /> RETRY PAYMENT
+                        <RefreshCw className="w-4 h-4" /> RETRY CCAVENUE PAYMENT
                       </button>
                     )}
                   </div>
@@ -841,7 +777,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   <div className="bg-[#15083B] border border-[#00AEEF]/40 rounded-lg p-5 space-y-3">
                     <div className="flex items-center justify-between">
                       <h4 className="font-display text-xl font-bold uppercase text-white">
-                        SANDBOX WEBHOOK CHECKOUT
+                        CCAVENUE SANDBOX CHECKOUT (AES-128-CBC ENCRESP)
                       </h4>
                       <span className="text-xs font-mono text-[#CCFF00]">TEST MODE</span>
                     </div>

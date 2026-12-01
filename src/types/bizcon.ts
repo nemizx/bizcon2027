@@ -285,6 +285,14 @@ export interface AttendeeTicketPayload {
   confirmed_at: string | null;
   payment_link_url: string | null;
   payment_reference_id: string | null;
+  ccavenue_checkout?: {
+    actionUrl: string;
+    encRequest: string;
+    accessCode: string;
+    merchantId: string;
+    orderId: string;
+    isConfigured: boolean;
+  } | null;
   qr_code_data_url: string | null;
   badge_template: BadgeTemplate;
   generated_badge?: {

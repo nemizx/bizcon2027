@@ -125,12 +125,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     null
   );
 
-  // Payment Gateway State
+  // Payment Gateway State (CCAvenue: MID, URL, Access Code, Working Key)
   const [gatewayInfo, setGatewayInfo] = useState<any>(null);
   const [gwMode, setGwMode] = useState<'TEST' | 'LIVE'>('TEST');
-  const [gwKeyId, setGwKeyId] = useState<string>('');
-  const [gwKeySecret, setGwKeySecret] = useState<string>('');
-  const [gwWebhookSecret, setGwWebhookSecret] = useState<string>('');
+  const [gwMerchantId, setGwMerchantId] = useState<string>('');
+  const [gwGatewayUrl, setGwGatewayUrl] = useState<string>(
+    'https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction'
+  );
+  const [gwAccessCode, setGwAccessCode] = useState<string>('');
+  const [gwWorkingKey, setGwWorkingKey] = useState<string>('');
+  const [gwApiUrl, setGwApiUrl] = useState<string>(
+    'https://api.ccavenue.com/apis/servlet/DoWebTrans'
+  );
+  const [gwTestStatusMsg, setGwTestStatusMsg] = useState<string>('');
   const [simRefId, setSimRefId] = useState<string>('');
   const [simScenario, setSimScenario] = useState<string>('VALID_PAID');
   const [lastSimEventId, setLastSimEventId] = useState<string>('');
@@ -289,7 +296,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const data = await res.json();
       setGatewayInfo(data);
       setGwMode(data.mode || 'TEST');
-      setGwKeyId(data.keyId || '');
+      setGwMerchantId(data.merchantId || '');
+      setGwGatewayUrl(
+        data.gatewayUrl ||
+          'https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction'
+      );
+      setGwAccessCode(data.accessCode || '');
+      setGwApiUrl(data.apiUrl || 'https://api.ccavenue.com/apis/servlet/DoWebTrans');
       if (!simRefId && data.pendingTransactions?.length > 0) {
         setSimRefId(data.pendingTransactions[0].reference_id);
       }
@@ -637,7 +650,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     },
     {
       id: 'PAYMENT_GATEWAY',
-      label: 'Razorpay',
+      label: 'CCAvenue',
       icon: <CreditCard className="w-4 h-4" />,
       roles: ['SUPER_ADMIN'],
     },
@@ -1815,84 +1828,141 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
 
         {/* ================================================================= */}
-        {/* TAB 6: RAZORPAY & WEBHOOK SIMULATOR                               */}
+        {/* TAB 6: CCAVENUE GATEWAY & AES-128-CBC ENCRESP SIMULATOR           */}
         {/* ================================================================= */}
         {activeTab === 'PAYMENT_GATEWAY' && currentUser.role === 'SUPER_ADMIN' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <div className="lg:col-span-6 bg-[#160840] border border-[#00AEEF]/35 rounded-lg p-6 space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-3xl font-extrabold uppercase text-white">
-                  RAZORPAY GATEWAY
-                </h2>
+                <div>
+                  <h2 className="font-display text-3xl font-extrabold uppercase text-white">
+                    CCAVENUE GATEWAY
+                  </h2>
+                  <p className="text-[11px] text-slate-400 font-mono">
+                    Node.js AES-128-CBC (MD5 Working Key) Non-Seamless / iFrame Kit
+                  </p>
+                </div>
                 <span className="font-mono text-xs px-2.5 py-1 rounded bg-[#1F0D54] border border-[#00AEEF]/40 text-[#CCFF00]">
-                  {gatewayInfo?.connectionStatus || 'READY'}
+                  {gatewayInfo?.connectionStatus || 'CCAVENUE_SANDBOX_READY'}
                 </span>
               </div>
 
               <div className="space-y-3 text-xs">
                 <div>
                   <label className="block font-bold uppercase text-slate-300 mb-1">
-                    Mode
+                    Environment Mode
                   </label>
                   <div className="inline-flex bg-[#120636] p-1 rounded border border-white/15">
                     <button
                       type="button"
-                      onClick={() => setGwMode('TEST')}
+                      onClick={() => {
+                        setGwMode('TEST');
+                        if (gwGatewayUrl.includes('secure.ccavenue.com')) {
+                          setGwGatewayUrl(
+                            'https://test.ccavenue.com/transaction/transaction.do?command=initiateTransaction'
+                          );
+                        }
+                      }}
                       className={`px-4 py-1.5 rounded font-bold uppercase ${
                         gwMode === 'TEST' ? 'bg-[#00AEEF] text-[#0B0426]' : 'text-slate-300'
                       }`}
                     >
-                      Test Mode
+                      Test / Sandbox
                     </button>
                     <button
                       type="button"
-                      onClick={() => setGwMode('LIVE')}
+                      onClick={() => {
+                        setGwMode('LIVE');
+                        if (gwGatewayUrl.includes('test.ccavenue.com')) {
+                          setGwGatewayUrl(
+                            'https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction'
+                          );
+                        }
+                      }}
                       className={`px-4 py-1.5 rounded font-bold uppercase ${
                         gwMode === 'LIVE' ? 'bg-[#E11D74] text-white' : 'text-slate-300'
                       }`}
                     >
-                      Live Mode
+                      Live Production
                     </button>
                   </div>
                 </div>
 
                 <div>
                   <label className="block font-bold uppercase text-slate-300 mb-1">
-                    Razorpay Key ID
+                    MID (Merchant ID)
                   </label>
                   <input
                     type="text"
-                    value={gwKeyId}
-                    onChange={(e) => setGwKeyId(e.target.value)}
-                    placeholder="rzp_test_..."
+                    value={gwMerchantId}
+                    onChange={(e) => setGwMerchantId(e.target.value)}
+                    placeholder="e.g. 3489102"
                     className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono"
                   />
                 </div>
 
                 <div>
                   <label className="block font-bold uppercase text-slate-300 mb-1">
-                    Razorpay Key Secret
+                    URL (CCAvenue Transaction Initiation URL)
                   </label>
                   <input
-                    type="password"
-                    value={gwKeySecret}
-                    onChange={(e) => setGwKeySecret(e.target.value)}
-                    placeholder="Leave blank to keep existing secret"
+                    type="text"
+                    value={gwGatewayUrl}
+                    onChange={(e) => setGwGatewayUrl(e.target.value)}
+                    placeholder="https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction"
                     className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono"
                   />
                 </div>
 
                 <div>
                   <label className="block font-bold uppercase text-slate-300 mb-1">
-                    Webhook Secret (HMAC-SHA256)
+                    Access Code
+                  </label>
+                  <input
+                    type="text"
+                    value={gwAccessCode}
+                    onChange={(e) => setGwAccessCode(e.target.value)}
+                    placeholder="e.g. AVXXXXXX00XX00XXXX"
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold uppercase text-slate-300 mb-1">
+                    Working Key (32-Character AES-128-CBC Secret){' '}
+                    {gatewayInfo?.hasWorkingKey && (
+                      <span className="text-[#CCFF00] font-mono ml-1">[CONFIGURED]</span>
+                    )}
                   </label>
                   <input
                     type="password"
-                    value={gwWebhookSecret}
-                    onChange={(e) => setGwWebhookSecret(e.target.value)}
-                    placeholder="Enter new webhook secret to rotate"
+                    value={gwWorkingKey}
+                    onChange={(e) => setGwWorkingKey(e.target.value)}
+                    placeholder={
+                      gatewayInfo?.hasWorkingKey
+                        ? 'Leave blank to keep existing Working Key'
+                        : 'Enter 32-character CCAvenue Working Key'
+                    }
                     className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono"
                   />
+                </div>
+
+                <div className="bg-[#120636]/80 border border-white/10 rounded p-3 space-y-1.5 font-mono text-[11px]">
+                  <div className="text-slate-400 uppercase font-bold">
+                    Registered CCAvenue Kit Endpoints
+                  </div>
+                  <div className="text-slate-300 truncate">
+                    <span className="text-[#00AEEF]">Request Handler:</span>{' '}
+                    {gatewayInfo?.requestHandlerUrl || '/ccavRequestHandler'}
+                  </div>
+                  <div className="text-slate-300 truncate">
+                    <span className="text-[#00AEEF]">Redirect / Cancel URL:</span>{' '}
+                    {gatewayInfo?.redirectUrl || '/ccavResponseHandler'}
+                  </div>
+                  <div className="text-slate-300 truncate">
+                    <span className="text-[#00AEEF]">Webhook URL:</span>{' '}
+                    {gatewayInfo?.webhookEndpointUrl || '/api/webhooks/ccavenue'}
+                  </div>
                 </div>
               </div>
 
@@ -1908,41 +1978,72 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       },
                       body: JSON.stringify({
                         mode: gwMode,
-                        keyId: gwKeyId,
-                        keySecret: gwKeySecret,
-                        webhookSecret: gwWebhookSecret,
+                        merchantId: gwMerchantId,
+                        gatewayUrl: gwGatewayUrl,
+                        accessCode: gwAccessCode,
+                        workingKey: gwWorkingKey,
+                        apiUrl: gwApiUrl,
                       }),
                     });
                     if (res.ok) {
-                      setGwKeySecret('');
-                      setGwWebhookSecret('');
+                      setGwWorkingKey('');
                       loadPaymentGateway();
-                      showToast('Razorpay configuration saved.');
+                      showToast('CCAvenue configuration saved.');
                     }
                   }}
                   className="px-5 py-2.5 bg-[#00AEEF] text-[#0B0426] font-extrabold text-xs uppercase rounded"
                 >
-                  Save Gateway
+                  Save CCAvenue Config
+                </button>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await fetch('/api/admin/payment-gateway/test-connection', {
+                      method: 'POST',
+                      headers: { Authorization: `Bearer ${authToken}` },
+                    });
+                    const data = await res.json();
+                    if (data.message) {
+                      setGwTestStatusMsg(data.message);
+                      showToast(data.status || 'Cipher verified');
+                      loadPaymentGateway();
+                    }
+                  }}
+                  className="px-4 py-2.5 bg-[#1F0D54] border border-[#00AEEF]/40 text-white font-bold text-xs uppercase rounded hover:border-[#00AEEF]"
+                >
+                  Verify AES-128-CBC &amp; API
                 </button>
               </div>
+
+              {gwTestStatusMsg && (
+                <div className="bg-[#0B2E38] border border-[#00AEEF] p-3 rounded text-xs text-white font-mono">
+                  {gwTestStatusMsg}
+                </div>
+              )}
             </div>
 
             <div className="lg:col-span-6 bg-[#160840] border border-[#CCFF00]/40 rounded-lg p-6 space-y-4">
-              <h2 className="font-display text-3xl font-extrabold uppercase text-white">
-                WEBHOOK SIMULATOR
-              </h2>
+              <div>
+                <h2 className="font-display text-3xl font-extrabold uppercase text-white">
+                  CCAVENUE ENCRESP SIMULATOR
+                </h2>
+                <p className="text-[11px] text-slate-400 font-mono">
+                  Encrypts order response with AES-128-CBC Working Key &amp; tests /ccavResponseHandler
+                </p>
+              </div>
 
               <div className="space-y-3 text-xs">
                 <div>
                   <label className="block font-bold uppercase text-slate-300 mb-1">
-                    Payment Reference ID
+                    Order ID (Reference ID)
                   </label>
                   <select
                     value={simRefId}
                     onChange={(e) => setSimRefId(e.target.value)}
                     className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono"
                   >
-                    <option value="">-- Select Transaction --</option>
+                    <option value="">-- Select Order Transaction --</option>
                     {(gatewayInfo?.pendingTransactions || []).map((tx: any) => (
                       <option key={tx.id} value={tx.reference_id}>
                         {tx.reference_id} · {tx.full_name} (₹{tx.amount_inr} · {tx.status})
@@ -1953,17 +2054,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 <div>
                   <label className="block font-bold uppercase text-slate-300 mb-1">
-                    Scenario
+                    CCAvenue Callback Scenario
                   </label>
                   <select
                     value={simScenario}
                     onChange={(e) => setSimScenario(e.target.value)}
                     className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
                   >
-                    <option value="VALID_PAID">Valid Paid Webhook (payment_link.paid)</option>
-                    <option value="INVALID_SIGNATURE">Invalid Signature (Reject 400)</option>
-                    <option value="DUPLICATE_EVENT">Duplicate Delivery (Idempotent)</option>
-                    <option value="PAYMENT_FAILED">Failed Payment (payment.failed)</option>
+                    <option value="VALID_PAID">order_status=Success (Valid AES-128-CBC encResp)</option>
+                    <option value="INVALID_SIGNATURE">Invalid Working Key Cipher (Reject 400)</option>
+                    <option value="DUPLICATE_EVENT">Duplicate Tracking ID Delivery (Idempotent)</option>
+                    <option value="PAYMENT_FAILED">order_status=Failure (Bank Declined)</option>
                   </select>
                 </div>
 
@@ -1994,7 +2095,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   }}
                   className="w-full py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] disabled:opacity-40 text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded flex items-center justify-center gap-2"
                 >
-                  <Play className="w-4 h-4" /> DISPATCH SIGNED WEBHOOK &gt;&gt;
+                  <Play className="w-4 h-4" /> DISPATCH ENCRYPTED ENCRESP &gt;&gt;
                 </button>
 
                 {simResultBanner && (
