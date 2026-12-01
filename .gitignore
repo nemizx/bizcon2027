@@ -6,3 +6,12 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# SQLite runtime data (never commit)
+*.db
+*.db-shm
+*.db-wal
+
+# Secrets
+*.pem
+*.key
