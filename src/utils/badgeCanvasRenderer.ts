@@ -119,6 +119,9 @@ function drawProceduralPixelChevrons(
   ctx.restore();
 }
 
+const DEFAULT_OFFICIAL_MIG_LOGO = '/assets/aistudio/MIG_Final_Logo_CDR_Approved_26ad45fb.png';
+const DEFAULT_OFFICIAL_BIZCON_LOGO = '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png';
+
 function drawProceduralBizconLockup(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -133,32 +136,73 @@ function drawProceduralBizconLockup(
 
   // MIG
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 26px "Plus Jakarta Sans", sans-serif';
+  ctx.font = '900 27px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText('MIG', 0, 0);
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText('MIG', 2, 25);
 
-  // BIZCON
-  ctx.font = '800 66px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('BIZCON', 0, 28);
+  // B
+  ctx.font = '900 64px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('B', 0, 86);
+
+  // Custom 'i' (rectangular dot + bold stem)
+  ctx.fillRect(48, 39, 12, 10);
+  ctx.fillRect(48, 53, 12, 33);
+
+  // ZC
+  ctx.fillText('ZC', 64, 86);
+
+  // Signature BIZCON 'O' Wheel/Star Emblem from PDF
+  ctx.save();
+  ctx.translate(182, 63);
+  ctx.beginPath();
+  ctx.arc(0, 0, 23.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+
+  // Negative-Space 5-Point Spoke Cutout radiating from hub
+  ctx.fillStyle = '#160842';
+  ctx.beginPath();
+  ctx.arc(-1, 2, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#160842';
+  ctx.lineWidth = 3.4;
+  ctx.lineCap = 'round';
+  const spokes: [number, number][] = [
+    [-14, -19],
+    [15, -18],
+    [23, 3],
+    [9, 22],
+    [-22, 10],
+  ];
+  for (const [sx, sy] of spokes) {
+    ctx.beginPath();
+    ctx.moveTo(-1, 2);
+    ctx.lineTo(sx, sy);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // N
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 64px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('N', 210, 86);
 
   // Vertical divider
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.fillRect(262, 34, 3, 54);
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.fillRect(268, 39, 2.5, 47);
 
   // 20 / 27
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 28px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('20', 274, 32);
-  ctx.fillText('27', 274, 60);
+  ctx.font = '900 24px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('20', 278, 60);
+  ctx.fillText('27', 278, 85);
 
   // FUTURE FORWARD >>
-  ctx.font = '700 17px "Plus Jakarta Sans", sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.92)';
-  ctx.fillText('FUTURE FORWARD', 2, 100);
-  ctx.fillStyle = '#00AEEF';
-  ctx.font = '800 18px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('>>', 176, 99);
+  ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText('FUTURE FORWARD >>', 2, 113);
 
   ctx.restore();
 }
@@ -171,8 +215,12 @@ function drawProceduralMigCrest(
   height: number
 ) {
   ctx.save();
-  // White tab container matching 01A brand sheet
-  drawRoundedRectPath(ctx, x, y, width, height, 6);
+  // White circular emblem container
+  const discCenterX = x + width / 2;
+  const discCenterY = y + height / 2;
+  const radius = Math.min(width, height) / 2;
+  ctx.beginPath();
+  ctx.arc(discCenterX, discCenterY, radius, 0, Math.PI * 2);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
   ctx.lineWidth = 3;
@@ -216,7 +264,7 @@ function drawProceduralMigCrest(
   ctx.fillStyle = '#C59B27';
   ctx.fillRect(cx - ribW / 2, y + height * 0.77, ribW, ribH);
   ctx.fillStyle = '#120736';
-  ctx.font = `800 ${Math.max(9, Math.round(height * 0.075))}px "Barlow Condensed", sans-serif`;
+  ctx.font = `800 ${Math.max(9, Math.round(height * 0.075))}px "Big Shoulders Display", sans-serif`;
   ctx.fillText('MAHESH INDUSTRIAL GROUP', cx, y + height * 0.77 + ribH / 2 + 1);
 
   ctx.restore();
@@ -312,7 +360,11 @@ export async function renderBadgeToCanvas(
     if (el.type === 'chevron_motif') {
       drawProceduralPixelChevrons(ctx, el.x, el.y, el.width, el.height, el.opacity ?? 0.9);
     } else if (el.type === 'logo_bizcon') {
-      const customLogo = options.bizconLogoUrl ? await loadImage(options.bizconLogoUrl) : null;
+      const bizconSrc =
+        options.bizconLogoUrl && options.bizconLogoUrl.trim().length > 0
+          ? options.bizconLogoUrl.trim()
+          : DEFAULT_OFFICIAL_BIZCON_LOGO;
+      const customLogo = await loadImage(bizconSrc);
       if (customLogo) {
         const ratio = Math.min(el.width / customLogo.width, el.height / customLogo.height);
         const drawW = customLogo.width * ratio;
@@ -322,12 +374,24 @@ export async function renderBadgeToCanvas(
         drawProceduralBizconLockup(ctx, el.x, el.y, el.width, el.height);
       }
     } else if (el.type === 'logo_mig') {
-      const customMig = options.migLogoUrl ? await loadImage(options.migLogoUrl) : null;
+      const migSrc =
+        options.migLogoUrl && options.migLogoUrl.trim().length > 0
+          ? options.migLogoUrl.trim()
+          : DEFAULT_OFFICIAL_MIG_LOGO;
+      const customMig = await loadImage(migSrc);
       if (customMig) {
-        drawRoundedRectPath(ctx, el.x, el.y, el.width, el.height, 8);
+        const cx = el.x + el.width / 2;
+        const cy = el.y + el.height / 2;
+        const radius = Math.min(el.width, el.height) / 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
-        const pad = 10;
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#D4AF37';
+        ctx.stroke();
+
+        const pad = 8;
         const availW = el.width - pad * 2;
         const availH = el.height - pad * 2;
         const ratio = Math.min(availW / customMig.width, availH / customMig.height);
@@ -385,7 +449,7 @@ export async function renderBadgeToCanvas(
           .slice(0, 2)
           .toUpperCase();
         ctx.fillStyle = '#00AEEF';
-        ctx.font = `800 ${Math.round(el.width * 0.36)}px "Barlow Condensed", sans-serif`;
+        ctx.font = `800 ${Math.round(el.width * 0.36)}px "Big Shoulders Display", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(initials, el.x + el.width / 2, el.y + el.height / 2);

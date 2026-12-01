@@ -1,14 +1,19 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   BadgeTemplate,
   EventSettings,
+  ProgramSession,
   RegistrationCategory,
 } from './types/bizcon';
 import { INITIAL_BADGE_TEMPLATE } from './data/defaultBadgeTemplate';
 import {
   BizconLogoLockup,
+  FlameUniversityWhiteVector,
+  FutureForwardHeroHeadline,
   MigOfficialCrest,
+  PartnerSponsorStrip,
   PixelChevronMatrix,
+  PixelDisplayText,
 } from './components/BrandGraphics';
 import { IndiaMap3D } from './components/IndiaMap3D';
 import { LiveRegistrationWall } from './components/LiveRegistrationWall';
@@ -16,7 +21,6 @@ import { RegistrationWizardModal } from './components/RegistrationWizardModal';
 import { AttendeeTicketModal } from './components/AttendeeTicketModal';
 import { AdminDashboard } from './components/AdminDashboard';
 import {
-  Calendar,
   MapPin,
   ExternalLink,
   ChevronDown,
@@ -29,11 +33,18 @@ import {
   ArrowRight,
   Menu,
   X,
+  Award,
+  Car,
+  UserCheck,
+  Check,
+  Edit3,
+  Layers,
 } from 'lucide-react';
 
 export default function App() {
   const [settings, setSettings] = useState<EventSettings | null>(null);
   const [categories, setCategories] = useState<RegistrationCategory[]>([]);
+  const [sessions, setSessions] = useState<ProgramSession[]>([]);
   const [liveStats, setLiveStats] = useState<{
     totalConfirmed: number;
     statesRepresented: number;
@@ -62,13 +73,37 @@ export default function App() {
   const [openFaqId, setOpenFaqId] = useState<string | null>('faq_1');
   const [legalModalOpen, setLegalModalOpen] = useState<boolean>(false);
 
-  // Real-time Countdown to 6 January 2027 09:00 IST
+  // Logged-in User State (via E-Mail OTP)
+  const [loggedInUser, setLoggedInUser] = useState<{
+    token: string;
+    email: string;
+    name: string;
+  } | null>(() => {
+    const savedToken = localStorage.getItem('bizcon_user_token');
+    const savedEmail = localStorage.getItem('bizcon_user_email');
+    const savedName = localStorage.getItem('bizcon_user_name');
+    if (savedToken && savedEmail) {
+      return {
+        token: savedToken,
+        email: savedEmail,
+        name: savedName || savedEmail,
+      };
+    }
+    return null;
+  });
+
+  // Track the logged-in user's selected session IDs for homepage calendar interaction
+  const [userSelectedSessions, setUserSelectedSessions] = useState<string[]>([]);
+  const [activeCalendarDay, setActiveCalendarDay] = useState<1 | 2>(1);
+  const [savingSlotGroup, setSavingSlotGroup] = useState<string | null>(null);
+
+  // Real-time Countdown to 8 January 2027 08:30 IST
   const [countdown, setCountdown] = useState<{
     days: number;
     hours: number;
     minutes: number;
     seconds: number;
-  }>({ days: 42, hours: 8, minutes: 30, seconds: 0 });
+  }>({ days: 40, hours: 6, minutes: 30, seconds: 0 });
 
   const fetchBootstrap = useCallback(async () => {
     try {
@@ -77,6 +112,7 @@ export default function App() {
         const data = await res.json();
         setSettings(data.settings);
         setCategories(data.categories || []);
+        setSessions(data.sessions || []);
         setLiveStats(
           data.stats || {
             totalConfirmed: 0,
@@ -93,9 +129,20 @@ export default function App() {
     }
   }, []);
 
+  const fetchUserTicketSelections = useCallback(async (token: string) => {
+    try {
+      const res = await fetch(`/api/tickets/${encodeURIComponent(token)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setUserSelectedSessions(data.selected_sessions || []);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   useEffect(() => {
     fetchBootstrap();
-    // Check if URL has ?ticket=<opaque_token> or ?admin=1
     const params = new URLSearchParams(window.location.search);
     const urlTicket = params.get('ticket');
     if (urlTicket) {
@@ -108,7 +155,15 @@ export default function App() {
   }, [fetchBootstrap]);
 
   useEffect(() => {
-    const targetTime = new Date('2027-01-06T09:00:00+05:30').getTime();
+    if (loggedInUser?.token) {
+      fetchUserTicketSelections(loggedInUser.token);
+    } else {
+      setUserSelectedSessions([]);
+    }
+  }, [loggedInUser, fetchUserTicketSelections]);
+
+  useEffect(() => {
+    const targetTime = new Date('2027-01-08T08:30:00+05:30').getTime();
     const updateClock = () => {
       const diff = Math.max(0, targetTime - Date.now());
       const days = Math.floor(diff / (1000 * 60 * 60 * 24));
@@ -127,13 +182,74 @@ export default function App() {
     setRegModalOpen(true);
   };
 
+  // Group sessions by day_date and slot_id for the Dynamic Calendar
+  const groupedSlotsByDay = useMemo(() => {
+    const map: Record<1 | 2, { slotGroup: string; items: ProgramSession[] }[]> = {
+      1: [],
+      2: [],
+    };
+    ([1, 2] as const).forEach((day) => {
+      const targetDate = day === 1 ? '2027-01-08' : '2027-01-09';
+      const daySessions = sessions
+        .filter((s) => s.day_date === targetDate)
+        .sort((a, b) => a.sort_order - b.sort_order);
+      const groups: { slotGroup: string; items: ProgramSession[] }[] = [];
+      for (const sess of daySessions) {
+        let group = groups.find((g) => g.slotGroup === sess.slot_id);
+        if (!group) {
+          group = { slotGroup: sess.slot_id, items: [] };
+          groups.push(group);
+        }
+        group.items.push(sess);
+      }
+      map[day] = groups;
+    });
+    return map;
+  }, [sessions]);
+
+  const handleSelectConcurrentSessionFromHomepage = async (
+    targetSession: ProgramSession,
+    slotItems: ProgramSession[]
+  ) => {
+    if (!loggedInUser?.token) {
+      setActiveTicketToken(null);
+      setTicketModalOpen(true);
+      return;
+    }
+
+    const slotIds = new Set(slotItems.map((s) => s.id));
+    const filtered = userSelectedSessions.filter((id) => !slotIds.has(id));
+    const alreadyPicked = userSelectedSessions.includes(targetSession.id);
+    const nextSelected = alreadyPicked
+      ? filtered
+      : [...filtered, targetSession.id];
+
+    setUserSelectedSessions(nextSelected);
+    setSavingSlotGroup(targetSession.slot_id);
+    try {
+      const res = await fetch(
+        `/api/tickets/${encodeURIComponent(loggedInUser.token)}/sessions`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_ids: nextSelected }),
+        }
+      );
+      if (res.ok) {
+        await fetchBootstrap();
+      }
+    } finally {
+      setSavingSlotGroup(null);
+    }
+  };
+
   if (!settings) {
     return (
       <div className="min-h-screen bizcon-scanlines flex items-center justify-center p-6">
         <div className="text-center space-y-3">
           <BizconLogoLockup size="lg" />
           <div className="text-xs font-mono uppercase tracking-widest text-[#00AEEF]">
-            INITIALIZING MIG BIZCON 2027 PLATFORM...
+            LOADING MIG BIZCON 2027...
           </div>
         </div>
       </div>
@@ -145,24 +261,37 @@ export default function App() {
       <AdminDashboard
         settings={settings}
         categories={categories}
+        sessions={sessions}
         activeBadgeTemplate={badgeTemplate}
         onBackToPublicSite={() => {
           setViewMode('PUBLIC');
           fetchBootstrap();
+        }}
+        onSwitchToUserLogin={() => {
+          setViewMode('PUBLIC');
+          setActiveTicketToken(null);
+          setTicketModalOpen(true);
         }}
         onPublicDataChanged={fetchBootstrap}
       />
     );
   }
 
+  // Ensure tagline never duplicates "FUTURE FORWARD"
+  const cleanTagline =
+    settings.tagline &&
+    !settings.tagline.toUpperCase().includes('FUTURE FORWARD')
+      ? settings.tagline
+      : 'The future of business is being shaped today.';
+
   return (
-    <div className="min-h-screen bg-[#120736] text-white flex flex-col">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#14073A] flex flex-col">
       {/* =================================================================== */}
-      {/* PERSISTENT 3-ZONE TOP NAVIGATION BAR (Matches 01A Web Mockup)       */}
+      {/* PERSISTENT 3-ZONE TOP NAVIGATION BAR (01A ROYAL INDIGO)             */}
       {/* =================================================================== */}
-      <header className="sticky top-0 z-40 bg-[#120636]/95 border-b border-[#00AEEF]/30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-8">
-          {/* Zone 1: Single Brand Lockup */}
+      <header className="sticky top-0 z-40 bg-[#120636]/95 backdrop-blur-md border-b border-[#00AEEF]/30 text-white">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-6">
+          {/* Zone 1: Official RR Kabel Presents MIG Bizcon 2027 Logo */}
           <a
             href="#home"
             className="whitespace-nowrap shrink-0 focus:outline-none"
@@ -174,14 +303,8 @@ export default function App() {
             />
           </a>
 
-          {/* Zone 2: 5 Concise Single-Line Navigation Links */}
-          <nav className="hidden md:flex items-center gap-7 font-display text-lg font-bold uppercase tracking-wider text-slate-200">
-            <a
-              href="#home"
-              className="hover:text-[#00AEEF] transition-colors whitespace-nowrap shrink-0"
-            >
-              Home
-            </a>
+          {/* Zone 2: Concise Single-Line Navigation Links */}
+          <nav className="hidden md:flex items-center gap-6 font-display text-xl font-bold uppercase tracking-wider text-slate-200">
             <a
               href="#about"
               className="hover:text-[#00AEEF] transition-colors whitespace-nowrap shrink-0"
@@ -189,10 +312,16 @@ export default function App() {
               About
             </a>
             <a
-              href="#registrations"
+              href="#agenda"
               className="hover:text-[#00AEEF] transition-colors whitespace-nowrap shrink-0"
             >
-              Registrations
+              Dynamic Calendar
+            </a>
+            <a
+              href="#delegate-passes"
+              className="hover:text-[#00AEEF] transition-colors whitespace-nowrap shrink-0"
+            >
+              Passes
             </a>
             <a
               href="#india-map"
@@ -203,21 +332,29 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                setActiveTicketToken(null);
+                setActiveTicketToken(loggedInUser?.token || null);
                 setTicketModalOpen(true);
               }}
-              className="hover:text-[#00AEEF] transition-colors uppercase whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 text-[#CCFF00] hover:text-[#00AEEF] transition-colors uppercase whitespace-nowrap shrink-0"
             >
-              My Ticket
+              <UserCheck className="w-4 h-4" />
+              {loggedInUser
+                ? `My Pass (${loggedInUser.name.split(' ')[0]})`
+                : 'Sign In / My Pass'}
             </button>
           </nav>
 
-          {/* Zone 3: 1 Primary Conversion CTA ("REGISTER >") */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Zone 3: Primary Conversion CTA + Official MIG Crest */}
+          <div className="flex items-center gap-3.5 shrink-0">
+            <MigOfficialCrest
+              size="sm"
+              migLogoUrl={settings.mig_logo_url}
+              className="hidden sm:inline-flex"
+            />
             <button
               type="button"
               onClick={() => openRegistrationWithCategory()}
-              className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded-sm transition-colors whitespace-nowrap shrink-0"
+              className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-xl uppercase tracking-wider rounded-sm transition-colors whitespace-nowrap shrink-0"
             >
               REGISTER &gt;
             </button>
@@ -239,7 +376,7 @@ export default function App() {
 
         {/* Mobile Drawer Menu */}
         {mobileMenuOpen && (
-          <div className="md:hidden bg-[#160840] border-t border-[#00AEEF]/30 px-6 py-4 space-y-3 font-display text-lg uppercase">
+          <div className="md:hidden bg-[#160840] border-t border-[#00AEEF]/30 px-6 py-4 space-y-3 font-display text-xl uppercase">
             <a
               href="#home"
               onClick={() => setMobileMenuOpen(false)}
@@ -255,11 +392,18 @@ export default function App() {
               About
             </a>
             <a
-              href="#registrations"
+              href="#agenda"
               onClick={() => setMobileMenuOpen(false)}
               className="block text-white hover:text-[#00AEEF]"
             >
-              Registrations
+              Dynamic Calendar
+            </a>
+            <a
+              href="#delegate-passes"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block text-white hover:text-[#00AEEF]"
+            >
+              Passes
             </a>
             <a
               href="#india-map"
@@ -272,70 +416,50 @@ export default function App() {
               type="button"
               onClick={() => {
                 setMobileMenuOpen(false);
-                setActiveTicketToken(null);
+                setActiveTicketToken(loggedInUser?.token || null);
                 setTicketModalOpen(true);
               }}
-              className="block text-left text-[#00AEEF] font-bold uppercase"
+              className="block text-left text-[#CCFF00] font-bold uppercase"
             >
-              My Ticket &amp; #IRegistered Badge
+              {loggedInUser
+                ? `My Pass (${loggedInUser.name})`
+                : 'Sign In (User / Admin)'}
             </button>
           </div>
         )}
       </header>
 
       {/* =================================================================== */}
-      {/* HERO SECTION (01A FUTURE FORWARD >> BRAND SHEET LAYOUT)             */}
+      {/* PAGE 1: HERO SECTION (01A FUTURE FORWARD · BIG SHOULDERS + PIXELS)  */}
       {/* =================================================================== */}
       <section
         id="home"
-        className="relative overflow-hidden bizcon-scanlines pt-10 pb-20 lg:py-20 border-b border-[#00AEEF]/25"
+        className="relative overflow-hidden bizcon-scanlines py-14 lg:py-16 border-b border-[#00AEEF]/25 text-white"
       >
-        {/* Top-Right Official MIG White Tab Crest matching 01A Banner */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
-          <div className="flex items-start justify-between gap-4 mb-8">
-            <BizconLogoLockup
-              size="lg"
-              bizconLogoUrl={settings.bizcon_logo_url}
-            />
-            <MigOfficialCrest
-              size="lg"
-              migLogoUrl={settings.mig_logo_url}
-              withWhiteTab
-            />
-          </div>
-
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-            {/* Left Column (7 Cols): FUTURE FORWARD Headline, Dates, Countdown & CTAs */}
+            {/* Left Column (7 Cols): FUTURE FORWARD Headline, Dates, FLAME Logo & CTAs */}
             <div className="lg:col-span-7 space-y-6">
-              <div className="inline-block text-xs font-mono uppercase tracking-[0.22em] text-[#00AEEF] border-b border-[#00AEEF]/40 pb-1">
-                {settings.organiser_name.toUpperCase()} PRESENTS ·{' '}
-                {settings.event_title}
+              <div className="inline-flex items-center gap-2.5 px-3 py-1 rounded bg-white/10 border border-white/15 text-xs font-mono uppercase tracking-[0.2em] text-[#00AEEF]">
+                <span>A NATIONAL BUSINESS CONCLAVE &amp; EXHIBITION</span>
               </div>
 
-              {/* Massive Condensed Stacked FUTURE / FORWARD Display Headline */}
-              <h1
-                className="font-display font-black uppercase leading-[0.88] tracking-tight select-none"
-                style={{ fontSize: 'clamp(4rem, 9vw, 7.5rem)' }}
-              >
-                <span className="block text-white">FUTURE</span>
-                <span className="block text-[#00AEEF]">FORWARD</span>
-              </h1>
+              <FutureForwardHeroHeadline />
 
-              {/* Official Date & Venue Strip matching 01A Horizontal Banner */}
-              <div className="font-display text-2xl sm:text-3xl font-extrabold uppercase tracking-wide flex flex-wrap items-center gap-x-3 gap-y-1 text-white">
-                <span>6–8 JAN 2027</span>
-                <span className="text-[#00AEEF]">&gt;</span>
-                <span>FLAME UNIVERSITY, PUNE</span>
-                <span className="text-[#00AEEF]">&gt;</span>
-                <span className="text-[#00AEEF]">AN MIG INITIATIVE</span>
-              </div>
-
-              <p className="text-base sm:text-lg text-slate-200 max-w-2xl leading-relaxed">
-                {settings.hero_subheading}
+              <p className="text-xl sm:text-2xl font-semibold text-white/95 max-w-2xl">
+                {cleanTagline}
               </p>
 
-              {/* Animated Event Countdown Clock */}
-              <div className="grid grid-cols-4 gap-3 max-w-lg">
+              <div className="font-display text-3xl sm:text-4xl font-extrabold uppercase tracking-wide flex flex-wrap items-center gap-x-3 gap-y-1 text-white">
+                <span>08–09 JAN 2027</span>
+                <span className="text-[#00AEEF]">&rsaquo;</span>
+                <span>FLAME UNIVERSITY, PUNE</span>
+              </div>
+
+              <PartnerSponsorStrip />
+
+              {/* Event Countdown Clock */}
+              <div className="grid grid-cols-4 gap-3 max-w-lg pt-1">
                 {[
                   { label: 'DAYS', value: countdown.days },
                   { label: 'HOURS', value: countdown.hours },
@@ -344,12 +468,12 @@ export default function App() {
                 ].map((unit) => (
                   <div
                     key={unit.label}
-                    className="bg-[#14073A]/90 border border-[#00AEEF]/35 rounded px-3 py-3 text-center"
+                    className="bg-white/10 backdrop-blur-xs border border-white/20 rounded-lg px-3 py-2.5 text-center"
                   >
                     <div className="font-mono text-2xl sm:text-3xl font-extrabold text-white tabular-nums">
                       {String(unit.value).padStart(2, '0')}
                     </div>
-                    <div className="text-[10px] font-mono uppercase tracking-widest text-[#00AEEF] mt-0.5">
+                    <div className="text-[10px] font-mono uppercase tracking-widest text-[#00AEEF]">
                       {unit.label}
                     </div>
                   </div>
@@ -357,44 +481,57 @@ export default function App() {
               </div>
 
               {/* Primary & Secondary CTAs */}
-              <div className="pt-2 flex flex-wrap items-center gap-4">
+              <div className="pt-1 flex flex-wrap items-center gap-3.5">
                 <button
                   type="button"
                   onClick={() => openRegistrationWithCategory()}
-                  className="px-8 py-4 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-black text-2xl uppercase tracking-wider rounded-sm shadow-xl transition-transform duration-150 hover:-translate-y-0.5 whitespace-nowrap shrink-0"
+                  className="px-8 py-3.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-black text-2xl uppercase tracking-wider rounded-sm shadow-xl transition-transform duration-150 hover:-translate-y-0.5 whitespace-nowrap shrink-0"
                 >
                   REGISTER NOW &gt;&gt;
                 </button>
 
-                <a
-                  href="#registrations"
-                  className="px-6 py-4 bg-[#1C0B50] hover:bg-[#261169] text-white border border-[#00AEEF]/45 font-display font-bold text-xl uppercase tracking-wider rounded-sm transition-colors whitespace-nowrap shrink-0"
-                >
-                  EXPLORE REGISTRATIONS
-                </a>
-
                 <button
                   type="button"
                   onClick={() => {
-                    setActiveTicketToken(null);
+                    setActiveTicketToken(loggedInUser?.token || null);
                     setTicketModalOpen(true);
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-3 text-xs font-mono uppercase tracking-wider text-[#CCFF00] hover:underline whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-5 py-3.5 bg-white hover:bg-slate-100 text-[#14073A] font-display font-extrabold text-xl uppercase tracking-wider rounded-sm transition-colors whitespace-nowrap shrink-0 shadow-md"
                 >
-                  <QrCode className="w-4 h-4" /> Retrieve QR Ticket / #IRegistered Badge
+                  <QrCode className="w-5 h-5 text-[#0088CC]" />
+                  {loggedInUser ? 'MY PASS & CALENDAR' : 'USER / ADMIN LOGIN'}
                 </button>
               </div>
             </div>
 
-            {/* Right Column (5 Cols): Signature 01A Pixel-Matrix Triple Chevron (>>>) & Track List */}
-            <div className="lg:col-span-5 space-y-6">
-              <div className="relative p-4 sm:p-6 rounded-lg bg-[#15083E]/70 border border-[#00AEEF]/30">
+            {/* Right Column (5 Cols): Signature 01A Pixel-Matrix Triple Chevron (>>>) */}
+            <div className="lg:col-span-5">
+              <div className="relative p-6 rounded-2xl bg-[#15083E]/85 border border-white/15 shadow-2xl">
+                <div className="flex items-center justify-between gap-4 pb-4 mb-4 border-b border-white/10">
+                  <BizconLogoLockup
+                    size="md"
+                    bizconLogoUrl={settings.bizcon_logo_url}
+                  />
+                  <MigOfficialCrest
+                    size="md"
+                    migLogoUrl={settings.mig_logo_url}
+                    withWhiteTab
+                  />
+                </div>
+
                 <PixelChevronMatrix className="w-full" />
 
-                <div className="mt-6 pt-5 border-t border-white/15 grid grid-cols-2 gap-2.5 font-display text-lg font-extrabold uppercase tracking-wider">
-                  {settings.highlights.map((hl, idx) => (
+                <div className="mt-5 pt-4 border-t border-white/15 grid grid-cols-2 gap-2 font-display text-xl font-extrabold uppercase tracking-wider">
+                  {[
+                    'IMMERSIVE LEARNING',
+                    'BUSINESS SHOWCASE EXPO',
+                    'BUSINESS NETWORKING',
+                    'VENTURES & MENTORS',
+                    'MIG AWARDS 2027',
+                    'BEYOND CLASSROOMS',
+                  ].map((title, idx) => (
                     <div
-                      key={hl.id}
+                      key={title}
                       className="flex items-center gap-2 text-white"
                     >
                       <span
@@ -406,16 +543,16 @@ export default function App() {
                             : 'text-[#CCFF00]'
                         }
                       >
-                        &gt;
+                        &rsaquo;
                       </span>
-                      <span>{hl.title}</span>
+                      <span>{title}</span>
                     </div>
                   ))}
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs font-mono text-slate-300">
-                  <span>{settings.early_bird_banner}</span>
-                  <span className="text-[#00AEEF] font-bold">INR (₹)</span>
+                <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between text-xs font-mono text-slate-300">
+                  <span>MEET • LEARN • SHARE • GROW</span>
+                  <span className="text-[#00AEEF] font-bold">08–09 JAN 2027</span>
                 </div>
               </div>
             </div>
@@ -424,302 +561,772 @@ export default function App() {
       </section>
 
       {/* =================================================================== */}
-      {/* LIVE REGISTRATION STATISTICS STRIP                                  */}
+      {/* LIVE REGISTRATION STATISTICS STRIP (SOPHISTICATED CRISP WHITE)      */}
       {/* =================================================================== */}
-      <section className="bg-[#0D0426] border-b border-[#00AEEF]/25 py-8">
+      <section className="bg-white border-b border-slate-200/90 py-6 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-2 md:grid-cols-4 gap-6 items-center">
           <div>
-            <div className="text-xs font-mono uppercase text-[#00AEEF]">
-              VERIFIED LIVE PARTICIPATION
+            <div className="text-[11px] font-mono font-bold uppercase text-[#0088CC]">
+              LIVE PARTICIPATION
             </div>
-            <div className="font-display text-2xl font-extrabold uppercase text-white mt-0.5">
-              NATIONWIDE MOMENTUM
+            <div className="font-display text-2xl sm:text-3xl font-extrabold uppercase text-[#14073A]">
+              <PixelDisplayText
+                text="NATIONWIDE MOMENTUM"
+                seed="nationwide-momentum"
+                pixelDensity={0.85}
+              />
             </div>
           </div>
-          <div className="border-l border-white/15 pl-5">
-            <div className="font-mono text-3xl sm:text-4xl font-extrabold text-white tabular-nums">
+          <div className="border-l border-slate-200 pl-5">
+            <div className="font-mono text-3xl font-extrabold text-[#14073A] tabular-nums">
               {liveStats.totalConfirmed}
             </div>
-            <div className="text-xs text-slate-400 uppercase font-mono mt-0.5">
+            <div className="text-xs text-slate-500 uppercase font-mono">
               Confirmed Delegates
             </div>
           </div>
-          <div className="border-l border-white/15 pl-5">
-            <div className="font-mono text-3xl sm:text-4xl font-extrabold text-[#00AEEF] tabular-nums">
+          <div className="border-l border-slate-200 pl-5">
+            <div className="font-mono text-3xl font-extrabold text-[#0088CC] tabular-nums">
               {liveStats.statesRepresented}
             </div>
-            <div className="text-xs text-slate-400 uppercase font-mono mt-0.5">
-              Indian States Represented
+            <div className="text-xs text-slate-500 uppercase font-mono">
+              States Represented
             </div>
           </div>
-          <div className="border-l border-white/15 pl-5">
-            <div className="font-mono text-3xl sm:text-4xl font-extrabold text-[#CCFF00] tabular-nums">
+          <div className="border-l border-slate-200 pl-5">
+            <div className="font-mono text-3xl font-extrabold text-[#14073A] tabular-nums">
               {liveStats.citiesRepresented}
             </div>
-            <div className="text-xs text-slate-400 uppercase font-mono mt-0.5">
-              Participating Business Cities
+            <div className="text-xs text-slate-500 uppercase font-mono">
+              Business Cities
             </div>
           </div>
         </div>
       </section>
 
       {/* =================================================================== */}
-      {/* SECTION 1 & 2: ABOUT BIZCON & WHY ATTEND BIZCON                     */}
+      {/* PAGE 2: THE JOURNEY SO FAR (2015 -> 2016 -> 2018 -> 2020 -> 2027)   */}
       {/* =================================================================== */}
-      <section id="about" className="py-20 bizcon-scanlines">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
-            <div className="lg:col-span-7 space-y-4">
-              <div className="text-xs font-mono uppercase tracking-[0.2em] text-[#00AEEF]">
-                ABOUT MAHESH INDUSTRIAL GROUP &amp; BIZCON 2027
+      <section className="py-16 bg-[#F8FAFC] border-b border-slate-200/90 bizcon-light-grid">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div>
+              <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#0088CC]">
+                MILESTONES · SINCE 2015
               </div>
-              <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase tracking-tight text-white leading-none">
-                {settings.about_title}
+              <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase text-[#14073A] mt-0.5">
+                <PixelDisplayText
+                  text="THE JOURNEY SO FAR"
+                  seed="journey-so-far-2027"
+                  pixelDensity={0.9}
+                />
               </h2>
-              <p className="text-base text-slate-200 leading-relaxed">
-                {settings.about_content}
-              </p>
-              <p className="text-sm text-slate-300 leading-relaxed">
-                {settings.about_ecosystem}
-              </p>
-
-              <div className="pt-3 flex flex-wrap items-center gap-4 text-xs font-mono">
-                <a
-                  href="https://migindia.org/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-[#00AEEF] hover:underline"
-                >
-                  Official MIG Portal (migindia.org) <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-                <span className="text-slate-500">·</span>
-                <a
-                  href="https://migindia.org/events/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-[#CCFF00] hover:underline"
-                >
-                  BIZCON Events Reference <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
             </div>
+            <MigOfficialCrest size="md" migLogoUrl={settings.mig_logo_url} />
+          </div>
 
-            <div className="lg:col-span-5 bizcon-card-surface rounded-lg p-6 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono uppercase text-[#00AEEF]">
-                    CONCLAVE SNAPSHOT
-                  </span>
-                  <MigOfficialCrest size="sm" migLogoUrl={settings.mig_logo_url} />
-                </div>
-                <h3 className="font-display text-3xl font-extrabold uppercase text-white">
-                  3 DAYS OF INDUSTRIAL SCALE, LEARNING &amp; ALLIANCES
-                </h3>
-                <div className="space-y-3 text-xs text-slate-200">
-                  <div className="flex items-start gap-2.5">
-                    <Calendar className="w-4 h-4 text-[#00AEEF] shrink-0 mt-0.5" />
-                    <div>
-                      <strong className="text-white">6, 7 &amp; 8 January 2027</strong>
-                      <div className="text-slate-400">
-                        Full-day conclave sessions, exhibition &amp; networking gala
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-2.5">
-                    <MapPin className="w-4 h-4 text-[#00AEEF] shrink-0 mt-0.5" />
-                    <div>
-                      <strong className="text-white">{settings.venue_name}</strong>
-                      <div className="text-slate-400">{settings.venue_address}</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-6 pt-4 border-t border-white/10">
-                <button
-                  type="button"
-                  onClick={() => openRegistrationWithCategory()}
-                  className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded-sm transition-colors"
+          <div className="relative pt-2">
+            <div className="hidden md:block absolute left-0 right-0 top-[62px] h-0.5 bg-[#00AEEF]/40" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-5 relative">
+              {[
+                {
+                  year: '2015',
+                  location: 'PUNE',
+                  note: 'The first BIZCON',
+                  leaders: '400 BUSINESS LEADERS',
+                },
+                {
+                  year: '2016',
+                  location: 'SURAT',
+                  note: 'Regional expansion',
+                  leaders: '450 BUSINESS LEADERS',
+                },
+                {
+                  year: '2018',
+                  location: 'HYDERABAD',
+                  note: 'National dialogue',
+                  leaders: '550 BUSINESS LEADERS',
+                },
+                {
+                  year: '2020',
+                  location: 'DIGITAL',
+                  note: 'Pan-India reach',
+                  leaders: '3800 BUSINESS LEADERS',
+                },
+              ].map((m) => (
+                <div
+                  key={m.year}
+                  className="bizcon-white-card rounded-xl p-5 text-center relative hover:border-[#00AEEF] transition-colors"
                 >
-                  SECURE YOUR DELEGATE PASS &gt;&gt;
-                </button>
-              </div>
+                  <div className="font-display text-5xl font-black text-[#14073A]">
+                    <PixelDisplayText
+                      text={m.year}
+                      seed={`year-${m.year}`}
+                      pixelDensity={0.85}
+                    />
+                  </div>
+                  <div className="w-3.5 h-3.5 rounded-full bg-[#00AEEF] mx-auto my-2.5 ring-4 ring-[#00AEEF]/20" />
+                  <div className="font-display text-2xl font-extrabold uppercase text-[#14073A] tracking-wide">
+                    {m.location}
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5">{m.note}</div>
+                  <div className="font-mono text-xs font-extrabold text-[#0088CC] mt-1.5">
+                    {m.leaders}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 
-          {/* Why Attend BIZCON (Editorial Numbered Capabilities) */}
-          <div className="space-y-6">
-            <div>
-              <div className="text-xs font-mono uppercase tracking-[0.2em] text-[#00AEEF]">
-                WHY ATTEND MIG BIZCON 2027
+          <div className="bg-[#160840] border border-[#00AEEF]/50 rounded-2xl p-6 sm:p-7 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 text-white shadow-lg">
+            <div className="space-y-1.5">
+              <div className="font-display text-4xl font-black text-[#00AEEF] leading-none">
+                <PixelDisplayText
+                  text="2027 · FLAME UNIVERSITY, PUNE"
+                  seed="2027-flame-pune"
+                  pixelDensity={0.85}
+                />
               </div>
-              <h3 className="font-display text-3xl sm:text-4xl font-extrabold uppercase text-white mt-1">
-                BUILT FOR ENTREPRENEURIAL OUTCOMES &gt;&gt;
+              <h3 className="font-display text-2xl font-extrabold text-white">
+                A national business gathering in collaboration with FLAME
+                University
               </h3>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {settings.why_attend.map((item) => (
-                <div
-                  key={item.id}
-                  className="bizcon-card-surface rounded-lg p-6 flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="font-mono text-sm font-bold text-[#00AEEF]">
-                      {item.number}.
-                    </div>
-                    <h4 className="font-display text-2xl font-extrabold uppercase text-white mt-2">
-                      {item.title}
-                    </h4>
-                    <p className="text-sm text-slate-300 mt-2 leading-relaxed">
-                      {item.description}
-                    </p>
-                  </div>
-                  <div className="mt-6 pt-3 border-t border-white/10 font-mono text-xs text-[#CCFF00]">
-                    {item.metric}
-                  </div>
-                </div>
-              ))}
+            <div className="flex flex-wrap items-center gap-5 shrink-0">
+              <FlameUniversityWhiteVector className="h-10 w-auto" />
+              <button
+                type="button"
+                onClick={() => openRegistrationWithCategory()}
+                className="px-6 py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-black text-xl uppercase tracking-wider rounded-sm shrink-0"
+              >
+                JOIN THE 2027 CHAPTER &gt;&gt;
+              </button>
             </div>
           </div>
         </div>
       </section>
 
       {/* =================================================================== */}
-      {/* SECTION 3 & 4: EVENT HIGHLIGHTS & TARGET AUDIENCE                   */}
+      {/* ABOUT BIZCON, PILLARS & VENTURES (SOPHISTICATED CRISP WHITE)        */}
       {/* =================================================================== */}
-      <section className="py-20 bg-[#0F052D] border-t border-[#00AEEF]/20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
-          {/* Programme Highlights */}
-          <div>
-            <div className="text-xs font-mono uppercase tracking-[0.2em] text-[#00AEEF]">
-              PROGRAMME ARCHITECTURE · 6–8 JANUARY 2027
-            </div>
-            <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase text-white mt-1 mb-8">
-              EVENT HIGHLIGHTS &amp; CONCLAVE TRACKS &gt;&gt;
-            </h2>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {settings.highlights.map((hl, index) => (
-                <div
-                  key={hl.id}
-                  className="bg-[#170942] border border-[#00AEEF]/30 rounded-lg p-6 flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="flex items-center justify-between text-xs font-mono text-slate-400">
-                      <span>TRACK 0{index + 1}</span>
-                      <span className="text-[#00AEEF]">{hl.day}</span>
-                    </div>
-                    <h3 className="font-display text-3xl font-extrabold uppercase text-white mt-2 flex items-center gap-2">
-                      <span className="text-[#00AEEF]">&gt;</span> {hl.title}
-                    </h3>
-                    <p className="text-xs text-slate-300 mt-2 leading-relaxed">
-                      {hl.subtitle}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Target Audience */}
-          <div>
-            <div className="text-xs font-mono uppercase tracking-[0.2em] text-[#00AEEF]">
-              WHO SHOULD ATTEND
-            </div>
-            <h2 className="font-display text-4xl font-extrabold uppercase text-white mt-1 mb-8">
-              DESIGNED FOR INDIA&apos;S ENTREPRENEURIAL SPECTRUM
-            </h2>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {settings.target_audience.map((aud) => (
-                <div
-                  key={aud.id}
-                  className="bg-[#15083B] border border-white/15 rounded-lg p-5"
-                >
-                  <h3 className="font-display text-2xl font-extrabold uppercase text-[#00AEEF]">
-                    {aud.title}
-                  </h3>
-                  <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
-                    {aud.description}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* =================================================================== */}
-      {/* SECTION 6: REGISTRATION CATEGORIES & DYNAMIC PRICING                */}
-      {/* =================================================================== */}
-      <section className="py-20 bizcon-scanlines border-t border-[#00AEEF]/25">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
-            <div>
-              <div className="text-xs font-mono uppercase tracking-[0.2em] text-[#00AEEF]">
-                DIRECT WEBSITE REGISTRATION · INSTANT QR PASS &amp; #IREGISTERED BADGE
+      <section id="about" className="py-16 bg-white border-b border-slate-200/90">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
+          <div className="space-y-6">
+            <div className="max-w-3xl">
+              <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#0088CC]">
+                OVERVIEW · MEET • LEARN • SHARE • GROW
               </div>
-              <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase text-white mt-1">
-                REGISTRATION CATEGORIES &gt;&gt;
+              <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase text-[#14073A] mt-1">
+                <PixelDisplayText
+                  text="WHAT IS BIZCON?"
+                  seed="what-is-bizcon"
+                  pixelDensity={0.9}
+                />
               </h2>
-              <p className="text-sm text-slate-300 max-w-2xl mt-2">
-                Select your delegate category to register directly on this platform. All categories
-                include full 3-day conclave access at FLAME University, Pune.
+              <p className="text-base text-slate-600 mt-2 leading-relaxed">
+                {settings.about_content}
               </p>
             </div>
-            <div className="text-xs font-mono text-[#CCFF00]">
-              All fees in INR (₹) · Instant Razorpay Payment Link
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              <div className="bizcon-white-card rounded-xl p-6 space-y-3 border-t-4 border-t-[#14073A]">
+                <h3 className="font-display text-2xl font-extrabold uppercase text-[#14073A]">
+                  <PixelDisplayText
+                    text="WHO'S IN THE ROOM?"
+                    seed="whos-in-room"
+                    pixelDensity={0.8}
+                  />
+                </h3>
+                <ul className="space-y-2 text-sm text-slate-700">
+                  {[
+                    'Business owners & industrialists',
+                    'Industry leaders',
+                    'Next-generation entrepreneurs',
+                    'Women in business',
+                    'Corporate professionals',
+                  ].map((item) => (
+                    <li key={item} className="flex items-center gap-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#00AEEF]" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="bizcon-white-card rounded-xl p-6 space-y-3 border-t-4 border-t-[#00AEEF]">
+                <h3 className="font-display text-2xl font-extrabold uppercase text-[#14073A]">
+                  <PixelDisplayText
+                    text="WHAT HAPPENS HERE?"
+                    seed="what-happens-here"
+                    pixelDensity={0.8}
+                  />
+                </h3>
+                <ul className="space-y-2 text-sm text-slate-700">
+                  {[
+                    'High-impact keynotes',
+                    'Concurrent masterclasses & workshops',
+                    'Business Showcase Expo',
+                    'Ventures & Mentors pitch arena',
+                    'MIG Awards 2027 & Networking Dinner',
+                  ].map((item) => (
+                    <li key={item} className="flex items-center gap-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#00AEEF]" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="bg-[#160840] text-white border border-[#00AEEF]/50 rounded-xl p-6 flex flex-col justify-between shadow-md">
+                <div className="space-y-2">
+                  <h3 className="font-display text-2xl font-extrabold uppercase text-[#00AEEF]">
+                    WHEN &amp; WHERE
+                  </h3>
+                  <div className="font-display text-3xl font-extrabold text-white">
+                    8–9 JANUARY 2027
+                  </div>
+                  <div className="font-display text-2xl font-bold text-slate-200">
+                    FLAME UNIVERSITY, PUNE
+                  </div>
+                  <div className="pt-2">
+                    <FlameUniversityWhiteVector className="h-9 w-auto" />
+                  </div>
+                </div>
+                <div className="pt-3 border-t border-white/15 font-mono text-xs font-extrabold uppercase tracking-widest text-[#CCFF00]">
+                  MEET • LEARN • SHARE • GROW
+                </div>
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {/* 4 Parallel Knowledge Tracks + Ventures & Mentors */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="lg:col-span-7 bg-[#F8FAFC] border border-slate-200/90 rounded-2xl p-6 space-y-4">
+              <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#0088CC]">
+                4 PARALLEL KNOWLEDGE TRACKS
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {[
+                  {
+                    title: 'AI & INNOVATION',
+                    desc: 'Applied AI, automation & factory intelligence.',
+                  },
+                  {
+                    title: 'GLOBAL OPPORTUNITIES',
+                    desc: 'Export corridors, supply chains & cross-border scale.',
+                  },
+                  {
+                    title: 'LEADERSHIP & MANAGEMENT',
+                    desc: 'Capital allocation, M&A & high-growth talent.',
+                  },
+                  {
+                    title: 'FAMILY BUSINESS DYNAMICS',
+                    desc: 'Succession, family constitutions & wealth offices.',
+                  },
+                ].map((track) => (
+                  <div
+                    key={track.title}
+                    className="bg-white border border-slate-200/90 rounded-xl p-4 space-y-1 shadow-xs"
+                  >
+                    <h3 className="font-display text-2xl font-extrabold uppercase text-[#14073A]">
+                      <PixelDisplayText
+                        text={track.title}
+                        seed={`track-${track.title}`}
+                        pixelDensity={0.8}
+                      />
+                    </h3>
+                    <p className="text-xs text-slate-600">{track.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 bg-[#16083E] text-white border border-[#00AEEF]/50 rounded-2xl p-6 flex flex-col justify-between space-y-4 shadow-md">
+              <div>
+                <div className="text-xs font-mono uppercase tracking-[0.2em] text-[#CCFF00]">
+                  PITCH ARENA
+                </div>
+                <h3 className="font-display text-3xl font-extrabold uppercase text-white mt-0.5">
+                  <PixelDisplayText
+                    text="VENTURES & MENTORS COMPETITION"
+                    seed="ventures-mentors-2027"
+                    pixelDensity={0.85}
+                  />
+                </h3>
+                <p className="text-xs text-slate-300 mt-1">
+                  Present business ideas, receive mentorship, and pitch to the
+                  evaluation panel.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                {[
+                  '01 · PRESENT IDEA',
+                  '02 · SEEK GUIDANCE',
+                  '03 · DEVELOP PLAN',
+                  '04 · PITCH TO JURY',
+                ].map((s) => (
+                  <div
+                    key={s}
+                    className="bg-white/10 border border-white/15 rounded-lg px-3 py-2 font-mono font-bold text-white"
+                  >
+                    {s}
+                  </div>
+                ))}
+              </div>
+              <div className="text-xs font-mono font-extrabold uppercase text-[#00AEEF]">
+                TOP 3 BUSINESS IDEAS RECEIVE PRIZES
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =================================================================== */}
+      {/* DYNAMIC CALENDAR: 48-HOUR HIGH-IMPACT PROGRAM & CONCURRENT SESSIONS */}
+      {/* =================================================================== */}
+      <section
+        id="agenda"
+        className="py-16 bg-[#F8FAFC] border-b border-slate-200/90 bizcon-light-grid"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div>
+              <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#0088CC]">
+                LIVE INTERACTIVE PROGRAM · CONCURRENT MASTERCLASSES &amp; WORKSHOPS
+              </div>
+              <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase text-[#14073A] mt-1">
+                <PixelDisplayText
+                  text={`${settings.calendar_title || '48-HOUR HIGH-IMPACT PROGRAM'} >>`}
+                  seed="dynamic-calendar-2027"
+                  pixelDensity={0.9}
+                />
+              </h2>
+              <p className="text-sm text-slate-600 mt-1">
+                {settings.calendar_subtitle ||
+                  'Rapid 45-minute masterclasses and concurrent tracks. Click any concurrent session to select your seat preference and view live delegate distribution.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Day Switcher */}
+              <button
+                type="button"
+                onClick={() => setActiveCalendarDay(1)}
+                className={`px-4 py-2.5 rounded-lg font-display text-xl font-extrabold uppercase tracking-wider transition-colors ${
+                  activeCalendarDay === 1
+                    ? 'bg-[#14073A] text-white shadow-sm'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:border-[#14073A]'
+                }`}
+              >
+                DAY 1 · FRI 08 JAN
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveCalendarDay(2)}
+                className={`px-4 py-2.5 rounded-lg font-display text-xl font-extrabold uppercase tracking-wider transition-colors ${
+                  activeCalendarDay === 2
+                    ? 'bg-[#14073A] text-white shadow-sm'
+                    : 'bg-white text-slate-700 border border-slate-200 hover:border-[#14073A]'
+                }`}
+              >
+                DAY 2 · SAT 09 JAN
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTicketToken(loggedInUser?.token || null);
+                  setTicketModalOpen(true);
+                }}
+                className="px-4 py-2.5 rounded-lg bg-white border border-[#0088CC] text-[#0088CC] font-mono text-xs font-bold uppercase hover:bg-sky-50"
+              >
+                {loggedInUser
+                  ? `Signed In: ${loggedInUser.email}`
+                  : 'Sign In via OTP to Save Preferences'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setViewMode('ADMIN')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-white border border-slate-200 text-slate-700 hover:text-[#14073A] text-xs font-mono uppercase shadow-2xs"
+                title="Admin: Edit workshop & session names"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-[#0088CC]" /> Curate Calendar
+              </button>
+            </div>
+          </div>
+
+          {/* Dynamic Calendar Slots */}
+          <div className="space-y-4">
+            {groupedSlotsByDay[activeCalendarDay].map((slot) => {
+              const isConcurrent = slot.items.length > 1;
+              const firstItem = slot.items[0];
+              const isSlotSaving = savingSlotGroup === slot.slotGroup;
+
+              return (
+                <div
+                  key={slot.slotGroup}
+                  className={`rounded-2xl border p-4 sm:p-5 transition-colors ${
+                    isConcurrent
+                      ? 'bg-white border-[#00AEEF]/60 shadow-sm'
+                      : 'bg-white border-slate-200/90 shadow-2xs'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-sm sm:text-base font-extrabold text-[#14073A] bg-slate-100 px-2.5 py-0.5 rounded tabular-nums">
+                        {firstItem.time_label}
+                      </span>
+                      <span className="text-xs font-mono font-bold uppercase text-[#0088CC]">
+                        {isConcurrent
+                          ? `${slot.items.length} CONCURRENT SESSIONS · SELECT YOUR PREFERENCE`
+                          : firstItem.session_type}
+                      </span>
+                    </div>
+                    {isConcurrent && (
+                      <div className="flex items-center gap-1.5 text-[11px] font-mono text-slate-500">
+                        <Layers className="w-3.5 h-3.5 text-[#0088CC]" />
+                        <span>
+                          {isSlotSaving
+                            ? 'Updating live distribution...'
+                            : `${firstItem.slot_total_preferences || 0} delegate preferences recorded`}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    className={`grid grid-cols-1 ${
+                      isConcurrent
+                        ? slot.items.length >= 4
+                          ? 'md:grid-cols-2 lg:grid-cols-4'
+                          : 'md:grid-cols-3'
+                        : ''
+                    } gap-3.5`}
+                  >
+                    {slot.items.map((sess) => {
+                      const isPicked = userSelectedSessions.includes(sess.id);
+                      const pct = sess.preference_percent || 0;
+                      const count = sess.preference_count || 0;
+
+                      return (
+                        <div
+                          key={sess.id}
+                          onClick={() => {
+                            if (isConcurrent) {
+                              handleSelectConcurrentSessionFromHomepage(
+                                sess,
+                                slot.items
+                              );
+                            }
+                          }}
+                          className={`rounded-xl p-4 border transition-all flex flex-col justify-between ${
+                            isConcurrent ? 'cursor-pointer' : ''
+                          } ${
+                            isPicked
+                              ? 'bg-[#14073A] text-white border-2 border-[#00AEEF] shadow-md'
+                              : isConcurrent
+                              ? 'bg-slate-50/80 border-slate-200/90 hover:border-[#00AEEF] hover:bg-white'
+                              : 'bg-transparent border-transparent p-1'
+                          }`}
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 text-[11px] font-mono uppercase">
+                              <span
+                                className={`font-bold truncate ${
+                                  isPicked ? 'text-[#00AEEF]' : 'text-[#0088CC]'
+                                }`}
+                              >
+                                {sess.track_name}
+                              </span>
+                              <span
+                                className={`shrink-0 ${
+                                  isPicked ? 'text-slate-300' : 'text-slate-400'
+                                }`}
+                              >
+                                {sess.venue_room}
+                              </span>
+                            </div>
+
+                            <div className="flex items-start justify-between gap-2">
+                              <h3
+                                className={`font-display text-xl sm:text-2xl font-extrabold uppercase leading-tight ${
+                                  isPicked ? 'text-white' : 'text-[#14073A]'
+                                }`}
+                              >
+                                {sess.title}
+                              </h3>
+                              {isPicked && (
+                                <span className="px-2 py-0.5 rounded bg-[#CCFF00] text-[#0B0426] font-mono text-[10px] font-extrabold uppercase shrink-0 flex items-center gap-1">
+                                  <Check className="w-3 h-3 stroke-[3]" /> Picked
+                                </span>
+                              )}
+                            </div>
+
+                            {sess.speaker && (
+                              <div
+                                className={`text-xs font-bold ${
+                                  isPicked ? 'text-slate-200' : 'text-slate-700'
+                                }`}
+                              >
+                                {sess.speaker}
+                              </div>
+                            )}
+
+                            {sess.description && (
+                              <p
+                                className={`text-xs leading-relaxed ${
+                                  isPicked ? 'text-slate-300' : 'text-slate-500'
+                                }`}
+                              >
+                                {sess.description}
+                              </p>
+                            )}
+                          </div>
+
+                          {isConcurrent && (
+                            <div
+                              className={`mt-4 pt-2.5 border-t space-y-1.5 ${
+                                isPicked
+                                  ? 'border-white/15'
+                                  : 'border-slate-200'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-[11px] font-mono">
+                                <span
+                                  className={
+                                    isPicked ? 'text-slate-200' : 'text-slate-600'
+                                  }
+                                >
+                                  Audience Split:{' '}
+                                  <strong
+                                    className={`tabular-nums ${
+                                      isPicked
+                                        ? 'text-[#CCFF00]'
+                                        : 'text-[#14073A]'
+                                    }`}
+                                  >
+                                    {pct}%
+                                  </strong>{' '}
+                                  ({count}/{sess.capacity})
+                                </span>
+                                <span
+                                  className={`font-bold ${
+                                    isPicked
+                                      ? 'text-[#CCFF00]'
+                                      : 'text-[#0088CC]'
+                                  }`}
+                                >
+                                  {isPicked ? 'Selected' : 'Select >'}
+                                </span>
+                              </div>
+                              <div
+                                className={`w-full h-1.5 rounded-full overflow-hidden ${
+                                  isPicked ? 'bg-white/15' : 'bg-slate-200'
+                                }`}
+                              >
+                                <div
+                                  className="h-full bg-gradient-to-r from-[#00AEEF] to-[#14073A] transition-all duration-300"
+                                  style={{ width: `${Math.min(100, pct)}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* MIG Awards 2027 Strip */}
+          <div className="pt-8 border-t border-slate-200 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div>
+                <div className="inline-flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#0088CC]">
+                  <Award className="w-4 h-4" /> NATIONAL HONOURS · DAY 2 (16:45 – 17:45)
+                </div>
+                <h3 className="font-display text-3xl sm:text-4xl font-extrabold uppercase text-[#14073A] mt-0.5">
+                  <PixelDisplayText
+                    text="MIG AWARDS 2027 | CELEBRATING EXCELLENCE"
+                    seed="mig-awards-2027"
+                    pixelDensity={0.85}
+                  />
+                </h3>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+              {[
+                { num: '01', title: 'ENTREPRENEURSHIP', sub: 'Male' },
+                { num: '02', title: 'ENTREPRENEURSHIP', sub: 'Female' },
+                { num: '03', title: 'PROFESSIONAL EXEC', sub: 'Corporate Leadership' },
+                { num: '04', title: 'CIVIL SERVICE', sub: 'Public Governance' },
+                { num: '05', title: 'INNOVATION', sub: 'Tech & Product Pioneer' },
+                { num: '06', title: 'NEXT-GEN LEGACY', sub: '2nd & 3rd-Gen Scaling' },
+              ].map((aw) => (
+                <div
+                  key={aw.num}
+                  className="bg-white border border-slate-200/90 rounded-xl p-4 space-y-1 shadow-2xs"
+                >
+                  <div className="font-display text-2xl font-black text-[#0088CC]">
+                    {aw.num}
+                  </div>
+                  <div className="font-display text-xl font-extrabold uppercase text-[#14073A] leading-tight">
+                    {aw.title}
+                  </div>
+                  <div className="text-[11px] text-slate-500">{aw.sub}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =================================================================== */}
+      {/* DELEGATE REGISTRATION & ACCOMMODATION OPTIONS (+18% GST)            */}
+      {/* =================================================================== */}
+      <section
+        id="delegate-passes"
+        className="py-16 bg-white border-b border-slate-200/90"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div>
+              <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#0088CC]">
+                INSTANT QR PASS &amp; #IREGISTERED BADGE
+              </div>
+              <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase text-[#14073A] mt-1">
+                <PixelDisplayText
+                  text="DELEGATE REGISTRATION >>"
+                  seed="delegate-registration-2027"
+                  pixelDensity={0.9}
+                />
+              </h2>
+            </div>
+            <div className="text-xs font-mono font-bold text-[#14073A] bg-slate-100 px-3.5 py-1.5 rounded-lg">
+              All fees in INR (₹) + 18% GST
+            </div>
+          </div>
+
+          {/* Top 2 Accommodation Overview Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="bg-[#F8FAFC] border border-slate-200/90 rounded-2xl p-6 space-y-2">
+              <div className="text-xs font-mono font-extrabold uppercase tracking-wider text-[#0088CC]">
+                DELEGATE PASS • WITHOUT ACCOMMODATION
+              </div>
+              <div className="font-mono text-2xl sm:text-3xl font-extrabold text-[#14073A] tabular-nums">
+                ₹3,000 / ₹5,000 / ₹6,000{' '}
+                <span className="text-[#0088CC] text-lg">+ 18% GST</span>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                <strong>₹3,000 + 18% GST</strong> for{' '}
+                <strong>MIG Member Pune</strong> ·{' '}
+                <strong>₹5,000 + 18% GST</strong> for{' '}
+                <strong>National Member</strong>,{' '}
+                <strong>Women Entrepreneur</strong> &amp;{' '}
+                <strong>Students (18+)</strong> ·{' '}
+                <strong>₹6,000 + 18% GST</strong> for{' '}
+                <strong>Non-Members</strong>.
+              </p>
+            </div>
+
+            <div className="bg-[#F8FAFC] border border-slate-200/90 rounded-2xl p-6 space-y-2.5">
+              <div className="text-xs font-mono font-extrabold uppercase tracking-wider text-[#0088CC]">
+                OPTIONAL STAY ADD-ONS • NIGHT OF 8 JANUARY 2027
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div className="bg-white px-4 py-3 rounded-xl border border-slate-200 flex flex-col justify-between">
+                  <strong className="text-[#14073A]">
+                    Option 1: FLAME University
+                  </strong>
+                  <span className="font-mono font-extrabold text-[#0088CC] mt-1">
+                    + ₹2,000 + 18% GST
+                  </span>
+                </div>
+                <div className="bg-white px-4 py-3 rounded-xl border border-slate-200 flex flex-col justify-between">
+                  <strong className="text-[#14073A]">
+                    Option 2: Oxford Golf Club
+                  </strong>
+                  <span className="font-mono font-extrabold text-[#0088CC] mt-1">
+                    + ₹5,000 + 18% GST
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Complimentary Pickup & Drop Banner */}
+          <div className="bg-[#160840] text-white border border-[#00AEEF]/40 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Car className="w-5 h-5 text-[#CCFF00] shrink-0" />
+              <div className="text-xs text-slate-200">
+                <strong className="text-white">
+                  Complimentary Pickup &amp; Drop:
+                </strong>{' '}
+                Available from <strong>Pune Railway Station</strong> and{' '}
+                <strong>Pune Airport</strong> upon request and as per
+                availability.
+              </div>
+            </div>
+            <span className="text-[11px] font-mono uppercase text-[#00AEEF] shrink-0">
+              Selectable at Checkout
+            </span>
+          </div>
+
+          {/* CATEGORY-WISE REGISTRATION CARDS */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {categories
               .filter((c) => c.active)
               .map((cat) => {
-                const effectiveFee = cat.effective_fee_inr ?? cat.fee_inr;
-                const hasEarlyBird = effectiveFee < cat.fee_inr;
+                const gstInr = Math.round(cat.fee_inr * 0.18);
+                const totalWithGst = cat.fee_inr + gstInr;
 
                 return (
                   <div
                     key={cat.id}
-                    className="bizcon-card-surface rounded-lg p-6 flex flex-col justify-between border-2 border-[#00AEEF]/40 hover:border-[#00AEEF] transition-colors"
+                    className="bizcon-white-card rounded-2xl p-6 flex flex-col justify-between hover:border-[#00AEEF] transition-all"
                   >
                     <div>
-                      <div className="text-[11px] font-mono uppercase text-[#00AEEF]">
+                      <div className="text-[11px] font-mono font-bold uppercase text-[#0088CC]">
                         {cat.discount_label || 'DELEGATE CATEGORY'}
                       </div>
-                      <h3 className="font-display text-3xl font-extrabold uppercase text-white mt-1">
-                        {cat.name}
+                      <h3 className="font-display text-3xl font-extrabold uppercase text-[#14073A] mt-0.5">
+                        <PixelDisplayText
+                          text={cat.name}
+                          seed={`cat-${cat.id}`}
+                          pixelDensity={0.85}
+                        />
                       </h3>
-                      <p className="text-xs text-slate-300 mt-2 leading-relaxed">
+                      <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
                         {cat.description}
                       </p>
                     </div>
 
-                    <div className="mt-6 pt-4 border-t border-white/15">
-                      <div className="flex items-baseline gap-2">
-                        <span className="font-mono text-3xl font-extrabold text-[#CCFF00] tabular-nums">
-                          ₹{effectiveFee.toLocaleString('en-IN')}
-                        </span>
-                        {hasEarlyBird && (
-                          <span className="font-mono text-xs text-slate-400 line-through tabular-nums">
+                    <div className="mt-5 pt-3.5 border-t border-slate-200">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div>
+                          <span className="font-mono text-3xl font-extrabold text-[#14073A] tabular-nums">
                             ₹{cat.fee_inr.toLocaleString('en-IN')}
                           </span>
-                        )}
-                      </div>
-                      {hasEarlyBird && cat.early_bird_until && (
-                        <div className="text-[11px] font-mono text-[#00AEEF] mt-0.5">
-                          Early-Bird valid till {cat.early_bird_until}
+                          <span className="ml-1.5 font-mono text-xs font-bold text-[#0088CC]">
+                            + 18% GST
+                          </span>
                         </div>
-                      )}
+                        <span className="text-xs font-mono text-slate-500 tabular-nums">
+                          ₹{totalWithGst.toLocaleString('en-IN')} incl. GST
+                        </span>
+                      </div>
 
                       <button
                         type="button"
                         onClick={() => openRegistrationWithCategory(cat.id)}
-                        className="mt-4 w-full py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded-sm transition-colors flex items-center justify-center gap-1.5"
+                        className="mt-3.5 w-full py-2.5 bg-[#14073A] hover:bg-[#00AEEF] text-white hover:text-[#0B0426] font-display font-extrabold text-xl uppercase tracking-wider rounded-sm transition-colors flex items-center justify-center gap-1.5"
                       >
-                        REGISTER AS {cat.name.toUpperCase()} <ArrowRight className="w-4 h-4" />
+                        REGISTER AS {cat.name.toUpperCase()}{' '}
+                        <ArrowRight className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
@@ -730,7 +1337,7 @@ export default function App() {
       </section>
 
       {/* =================================================================== */}
-      {/* SECTION 8: SIGNATURE INTERACTIVE 3D INDIA REGISTRATION MAP          */}
+      {/* REACTIVE D3 INTERACTIVE MAP OF INDIA                                */}
       {/* =================================================================== */}
       <IndiaMap3D
         categories={categories}
@@ -738,7 +1345,7 @@ export default function App() {
       />
 
       {/* =================================================================== */}
-      {/* SECTION 9: LIVE DELEGATE REGISTRATION WALL                          */}
+      {/* LIVE DELEGATE REGISTRATION WALL                                     */}
       {/* =================================================================== */}
       <LiveRegistrationWall
         categories={categories}
@@ -747,45 +1354,44 @@ export default function App() {
       />
 
       {/* =================================================================== */}
-      {/* SECTION 5, 10 & 11: VENUE DETAILS, EVENT FAQS & CONTACT INFORMATION */}
+      {/* VENUE DETAILS, EVENT FAQS & CONTACT INFORMATION (LIGHT ALABASTER)   */}
       {/* =================================================================== */}
-      <section className="py-20 bg-[#0E052A] border-t border-[#00AEEF]/25">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12">
+      <section className="py-16 bg-[#F8FAFC] border-t border-slate-200/90">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10">
           {/* Left 7 Cols: Event FAQs */}
-          <div className="lg:col-span-7 space-y-6">
-            <div>
-              <div className="text-xs font-mono uppercase tracking-[0.2em] text-[#00AEEF]">
-                FREQUENTLY ASKED QUESTIONS
-              </div>
-              <h2 className="font-display text-4xl font-extrabold uppercase text-white mt-1">
-                DELEGATE &amp; REGISTRATION FAQS &gt;&gt;
-              </h2>
-            </div>
+          <div className="lg:col-span-7 space-y-4">
+            <h2 className="font-display text-4xl font-extrabold uppercase text-[#14073A]">
+              <PixelDisplayText
+                text="FAQS >>"
+                seed="faqs-2027"
+                pixelDensity={0.85}
+              />
+            </h2>
 
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {settings.faqs.map((faq) => {
                 const isOpen = openFaqId === faq.id;
                 return (
                   <div
                     key={faq.id}
-                    className="bg-[#160840] border border-white/15 rounded-lg overflow-hidden"
+                    className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-2xs"
                   >
                     <button
                       type="button"
                       onClick={() => setOpenFaqId(isOpen ? null : faq.id)}
-                      className="w-full px-5 py-4 text-left flex items-center justify-between gap-4 hover:bg-[#1D0B4F] transition-colors"
+                      className="w-full px-4 py-3.5 text-left flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors"
                     >
-                      <span className="font-bold text-sm text-white">
+                      <span className="font-bold text-xs sm:text-sm text-[#14073A]">
                         {faq.question}
                       </span>
                       <ChevronDown
-                        className={`w-4 h-4 text-[#00AEEF] shrink-0 transition-transform ${
+                        className={`w-4 h-4 text-[#0088CC] shrink-0 transition-transform ${
                           isOpen ? 'rotate-180' : ''
                         }`}
                       />
                     </button>
                     {isOpen && (
-                      <div className="px-5 pb-4 text-xs text-slate-300 leading-relaxed border-t border-white/10 pt-3">
+                      <div className="px-4 pb-3.5 text-xs text-slate-600 leading-relaxed border-t border-slate-100 pt-2.5">
                         {faq.answer}
                       </div>
                     )}
@@ -796,54 +1402,52 @@ export default function App() {
           </div>
 
           {/* Right 5 Cols: Venue & Contact Details */}
-          <div className="lg:col-span-5 space-y-6">
-            <div className="bizcon-card-surface rounded-lg p-6 space-y-4">
-              <div className="text-xs font-mono uppercase text-[#00AEEF]">
-                EVENT VENUE &amp; LOCATION
+          <div className="lg:col-span-5 space-y-4">
+            <div className="bg-[#160840] text-white rounded-2xl p-6 space-y-3.5 shadow-md">
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-xs font-mono uppercase text-[#00AEEF]">
+                  HOST VENUE
+                </div>
+                <FlameUniversityWhiteVector className="h-8 w-auto" />
               </div>
               <h3 className="font-display text-3xl font-extrabold uppercase text-white">
                 {settings.venue_name}
               </h3>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                {settings.venue_address}
-              </p>
-              <div className="text-xs font-mono text-[#CCFF00]">
-                Conclave Dates: 6, 7 &amp; 8 January 2027
-              </div>
+              <p className="text-xs text-slate-300">{settings.venue_address}</p>
               <a
                 href={settings.venue_map_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#00AEEF] text-[#0B0426] font-bold text-xs uppercase tracking-wider rounded"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-[#00AEEF] text-[#0B0426] font-bold text-xs uppercase tracking-wider rounded-sm"
               >
-                <MapPin className="w-4 h-4" /> Open FLAME University in Google Maps{' '}
+                <MapPin className="w-3.5 h-3.5" /> Google Maps{' '}
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
 
-            <div className="bizcon-card-surface rounded-lg p-6 space-y-3 text-xs">
-              <div className="text-xs font-mono uppercase text-[#00AEEF]">
-                MIG BIZCON 2027 SECRETARIAT &amp; CONTACT
+            <div className="bizcon-white-card rounded-2xl p-6 space-y-2.5 text-xs">
+              <div className="text-xs font-mono font-bold uppercase text-[#0088CC]">
+                SECRETARIAT CONTACT
               </div>
-              <div className="flex items-center gap-2.5 text-slate-200">
-                <Mail className="w-4 h-4 text-[#00AEEF] shrink-0" />
+              <div className="flex items-center gap-2.5 text-slate-700">
+                <Mail className="w-4 h-4 text-[#0088CC] shrink-0" />
                 <span>{settings.contact.email}</span>
               </div>
-              <div className="flex items-center gap-2.5 text-slate-200">
-                <Phone className="w-4 h-4 text-[#00AEEF] shrink-0" />
+              <div className="flex items-center gap-2.5 text-slate-700">
+                <Phone className="w-4 h-4 text-[#0088CC] shrink-0" />
                 <span className="font-mono">{settings.contact.phone}</span>
               </div>
-              <div className="flex items-center gap-2.5 text-slate-200">
-                <Clock className="w-4 h-4 text-[#00AEEF] shrink-0" />
+              <div className="flex items-center gap-2.5 text-slate-700">
+                <Clock className="w-4 h-4 text-[#0088CC] shrink-0" />
                 <span>{settings.contact.helplineHours}</span>
               </div>
-              <div className="flex items-center gap-2.5 text-slate-200">
-                <Globe className="w-4 h-4 text-[#00AEEF] shrink-0" />
+              <div className="flex items-center gap-2.5 text-slate-700">
+                <Globe className="w-4 h-4 text-[#0088CC] shrink-0" />
                 <a
                   href={settings.contact.website}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[#00AEEF] hover:underline"
+                  className="text-[#0088CC] hover:underline font-medium"
                 >
                   {settings.contact.website}
                 </a>
@@ -854,92 +1458,61 @@ export default function App() {
       </section>
 
       {/* =================================================================== */}
-      {/* SECTION 12: FINAL REGISTRATION CTA BANNER                           */}
+      {/* QUIET FOOTER (01A ROYAL INDIGO FOR WHITE BRAND LOGOS)               */}
       {/* =================================================================== */}
-      <section className="py-16 bizcon-scanlines border-t-2 border-[#00AEEF]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row items-center justify-between gap-8">
-          <div className="space-y-2 text-center lg:text-left">
-            <div className="text-xs font-mono uppercase tracking-[0.2em] text-[#00AEEF]">
-              JOIN INDIA&apos;S FLAGSHIP ENTREPRENEURIAL CONCLAVE
-            </div>
-            <h2 className="font-display text-4xl sm:text-6xl font-black uppercase text-white leading-none">
-              BE PART OF <span className="text-[#00AEEF]">MIG BIZCON 2027 &gt;&gt;</span>
-            </h2>
-            <p className="text-sm text-slate-300">
-              6–8 January 2027 · FLAME University, Lavale, Pune · Instant QR Pass &amp;
-              Personalised #IRegistered Badges
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-4 shrink-0">
-            <button
-              type="button"
-              onClick={() => openRegistrationWithCategory()}
-              className="px-8 py-4 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-black text-2xl uppercase tracking-wider rounded-sm shadow-2xl transition-colors"
-            >
-              REGISTER NOW &gt;&gt;
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTicketToken(null);
-                setTicketModalOpen(true);
-              }}
-              className="px-6 py-4 bg-[#190A47] hover:bg-[#241063] text-white border border-white/25 font-display font-bold text-xl uppercase tracking-wider rounded-sm transition-colors"
-            >
-              DOWNLOAD #IREGISTERED BADGE
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* =================================================================== */}
-      {/* QUIET FOOTER (WITH DISCREET ADMIN LOGIN LINK)                       */}
-      {/* =================================================================== */}
-      <footer className="bg-[#09031C] border-t border-white/10 py-10 text-xs text-slate-400">
+      <footer className="bg-[#0B0426] border-t border-white/10 py-8 text-xs text-slate-400">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-6">
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             <BizconLogoLockup
               size="sm"
               bizconLogoUrl={settings.bizcon_logo_url}
             />
+            <MigOfficialCrest size="sm" migLogoUrl={settings.mig_logo_url} />
+            <FlameUniversityWhiteVector className="h-8 w-auto" />
             <div className="border-l border-white/15 pl-4">
               <div className="text-white font-bold">
                 {settings.organiser_name}
               </div>
               <div>
-                © {new Date().getFullYear()} MIG BIZCON 2027 · FLAME University, Pune
+                © {new Date().getFullYear()} MIG BIZCON 2027 · FLAME University,
+                Pune
               </div>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-5">
-            <a href="#home" className="hover:text-white">
-              Home
+            <a href="#agenda" className="hover:text-white">
+              Dynamic Calendar
             </a>
-            <a href="#about" className="hover:text-white">
-              About
+            <a href="#delegate-passes" className="hover:text-white">
+              Passes
             </a>
             <a href="#india-map" className="hover:text-white">
-              3D India Map
-            </a>
-            <a href="#registrations" className="hover:text-white">
-              Registration Wall
+              India Map
             </a>
             <button
               type="button"
               onClick={() => setLegalModalOpen(true)}
               className="hover:text-white"
             >
-              Terms &amp; Privacy Policy
+              Terms &amp; Privacy
             </button>
-            {/* Discreet Admin Login link as required by Section 3.A */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTicketToken(loggedInUser?.token || null);
+                setTicketModalOpen(true);
+              }}
+              className="text-[#00AEEF] hover:underline"
+            >
+              User Login (OTP)
+            </button>
             <button
               type="button"
               onClick={() => setViewMode('ADMIN')}
-              className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-300 transition-colors"
+              className="inline-flex items-center gap-1 text-slate-400 hover:text-white transition-colors"
             >
-              <Lock className="w-3 h-3" /> Admin Login
+              <Lock className="w-3 h-3" /> Site Admin
             </button>
           </div>
         </div>
@@ -960,39 +1533,57 @@ export default function App() {
         }}
       />
 
-      {/* Attendee Ticket, Payment Checkout & #IRegistered Badge Modal */}
+      {/* Attendee User Portal (OTP Login, Pass Download, Dynamic Calendar & Security/Marketing Preferences) */}
       <AttendeeTicketModal
         isOpen={ticketModalOpen}
         onClose={() => setTicketModalOpen(false)}
         initialToken={activeTicketToken}
         settings={settings}
-        onDataUpdated={fetchBootstrap}
+        sessions={sessions}
+        onDataUpdated={() => {
+          fetchBootstrap();
+          if (loggedInUser?.token) {
+            fetchUserTicketSelections(loggedInUser.token);
+          }
+        }}
+        onSwitchToAdminLogin={() => {
+          setTicketModalOpen(false);
+          setViewMode('ADMIN');
+        }}
+        onUserAuthenticated={(token, email, name) => {
+          setLoggedInUser({ token, email, name });
+          fetchUserTicketSelections(token);
+        }}
+        onUserLogout={() => {
+          setLoggedInUser(null);
+          setUserSelectedSessions([]);
+        }}
       />
 
       {/* Terms & Privacy Policy Modal */}
       {legalModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-          <div className="max-w-2xl w-full bg-[#14073A] border border-[#00AEEF] rounded-lg p-6 space-y-4 max-h-[80vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-white/15 pb-3">
-              <h3 className="font-display text-2xl font-extrabold uppercase text-white">
+          <div className="max-w-2xl w-full bg-white text-[#14073A] border border-slate-200 rounded-2xl p-6 space-y-4 max-h-[80vh] overflow-y-auto shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="font-display text-2xl font-extrabold uppercase text-[#14073A]">
                 EVENT TERMS &amp; PRIVACY POLICY
               </h3>
               <button
                 type="button"
                 onClick={() => setLegalModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-white"
+                className="p-1 text-slate-500 hover:text-[#14073A]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="space-y-3 text-xs text-slate-200">
-              <h4 className="font-bold text-[#00AEEF] uppercase">
+            <div className="space-y-3 text-xs text-slate-700">
+              <h4 className="font-bold text-[#0088CC] uppercase">
                 Terms &amp; Conditions
               </h4>
               <p className="whitespace-pre-line leading-relaxed">
                 {settings.terms_content}
               </p>
-              <h4 className="font-bold text-[#00AEEF] uppercase pt-2">
+              <h4 className="font-bold text-[#0088CC] uppercase pt-2">
                 Data Security &amp; Privacy Policy
               </h4>
               <p className="whitespace-pre-line leading-relaxed">

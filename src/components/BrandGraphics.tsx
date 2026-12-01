@@ -1,4 +1,10 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+
+export const OFFICIAL_MIG_LOGO_ASSET =
+  '/assets/aistudio/MIG_Final_Logo_CDR_Approved_26ad45fb.png';
+
+export const OFFICIAL_BIZCON_LOGO_ASSET =
+  '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png';
 
 interface BizconLockupProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -7,83 +13,33 @@ interface BizconLockupProps {
 }
 
 /**
- * Official 01A Brand Lockup:
- * MIG stacked above BIZCON | 20/27 with FUTURE FORWARD >> underneath.
- * If the administrator uploads a custom BIZCON logo image URL, it displays that image cleanly.
+ * Official RR KĀBEL Presents MIG BiZCON 2027 Logo Lockup
+ * Uses the attached PNG (/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png) across the entire website.
  */
 export const BizconLogoLockup: React.FC<BizconLockupProps> = ({
   size = 'md',
   bizconLogoUrl,
   className = '',
 }) => {
-  if (bizconLogoUrl && bizconLogoUrl.trim().length > 0) {
-    const heightMap = {
-      sm: 'h-9',
-      md: 'h-12',
-      lg: 'h-16',
-      xl: 'h-24',
-    };
-    return (
-      <img
-        src={bizconLogoUrl}
-        alt="MIG BIZCON 2027"
-        referrerPolicy="no-referrer"
-        className={`${heightMap[size]} w-auto object-contain ${className}`}
-      />
-    );
-  }
+  const resolvedLogoSrc =
+    bizconLogoUrl && bizconLogoUrl.trim().length > 0
+      ? bizconLogoUrl.trim()
+      : OFFICIAL_BIZCON_LOGO_ASSET;
 
-  const scaleClasses = {
-    sm: {
-      mig: 'text-xs tracking-[0.14em]',
-      bizcon: 'text-2xl tracking-[-0.03em]',
-      year: 'text-[10px] leading-[1.05]',
-      tagline: 'text-[8px] tracking-[0.22em] mt-0.5',
-      divider: 'h-5',
-    },
-    md: {
-      mig: 'text-sm tracking-[0.14em]',
-      bizcon: 'text-3xl tracking-[-0.03em]',
-      year: 'text-xs leading-[1.05]',
-      tagline: 'text-[9px] tracking-[0.25em] mt-1',
-      divider: 'h-6',
-    },
-    lg: {
-      mig: 'text-lg tracking-[0.15em]',
-      bizcon: 'text-5xl tracking-[-0.03em]',
-      year: 'text-base leading-[1.02]',
-      tagline: 'text-xs tracking-[0.28em] mt-1.5',
-      divider: 'h-9',
-    },
-    xl: {
-      mig: 'text-2xl tracking-[0.16em]',
-      bizcon: 'text-6xl sm:text-7xl tracking-[-0.03em]',
-      year: 'text-xl sm:text-2xl leading-[1.0]',
-      tagline: 'text-sm sm:text-base tracking-[0.3em] mt-2',
-      divider: 'h-12 sm:h-14',
-    },
-  }[size];
+  const heightMap = {
+    sm: 'h-10 sm:h-11',
+    md: 'h-14',
+    lg: 'h-20 sm:h-24',
+    xl: 'h-28',
+  };
 
   return (
-    <div className={`inline-flex flex-col select-none text-white font-sans ${className}`}>
-      <span className={`font-extrabold uppercase leading-none text-white ${scaleClasses.mig}`}>
-        MIG
-      </span>
-      <div className="flex items-center gap-2 leading-none mt-0.5">
-        <span className={`font-extrabold uppercase leading-none text-white ${scaleClasses.bizcon}`}>
-          BIZCON
-        </span>
-        <span className={`w-[1.5px] bg-white/75 ${scaleClasses.divider}`} aria-hidden="true" />
-        <div className={`flex flex-col font-extrabold uppercase text-white tabular-nums ${scaleClasses.year}`}>
-          <span>20</span>
-          <span>27</span>
-        </div>
-      </div>
-      <div className={`flex items-center gap-1 font-bold uppercase text-white/90 ${scaleClasses.tagline}`}>
-        <span>FUTURE FORWARD</span>
-        <span className="text-[#00AEEF] font-extrabold tracking-tighter">&gt;&gt;</span>
-      </div>
-    </div>
+    <img
+      src={resolvedLogoSrc}
+      alt="RR KĀBEL Presents MIG BiZCON 2027"
+      referrerPolicy="no-referrer"
+      className={`${heightMap[size]} w-auto object-contain select-none shrink-0 ${className}`}
+    />
   );
 };
 
@@ -95,8 +51,7 @@ interface MigCrestProps {
 }
 
 /**
- * Official Mahesh Industrial Group (MIG) Crest Emblem (Gold Laurel Wreath + Green/Black Diamond MIG Monogram)
- * Supports administrator custom logo override via migLogoUrl.
+ * Official Mahesh Industrial Group (MIG) Crest Emblem (SINCE 1977)
  */
 export const MigOfficialCrest: React.FC<MigCrestProps> = ({
   migLogoUrl,
@@ -104,94 +59,229 @@ export const MigOfficialCrest: React.FC<MigCrestProps> = ({
   withWhiteTab = false,
   className = '',
 }) => {
-  const dim = size === 'sm' ? 38 : size === 'lg' ? 76 : 54;
-
-  const content = migLogoUrl && migLogoUrl.trim().length > 0 ? (
-    <img
-      src={migLogoUrl}
-      alt="Mahesh Industrial Group (MIG)"
-      referrerPolicy="no-referrer"
-      style={{ width: dim, height: dim }}
-      className="object-contain"
-    />
-  ) : (
-    <svg
-      width={dim}
-      height={dim}
-      viewBox="0 0 100 100"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-label="Mahesh Industrial Group Official Emblem"
-    >
-      {/* Outer Gold Wreath Circle */}
-      <circle cx="50" cy="48" r="40" stroke="#C59B27" strokeWidth="2.5" strokeDasharray="4 2" fill="#FFFDF7" />
-      <circle cx="50" cy="48" r="35" stroke="#D4AF37" strokeWidth="1.5" fill="#FFFFFF" />
-      {/* Gold Wreath Leaves Left & Right */}
-      <path
-        d="M22 65 C12 48, 16 25, 36 14"
-        stroke="#C59B27"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-        fill="none"
-      />
-      <path
-        d="M78 65 C88 48, 84 25, 64 14"
-        stroke="#C59B27"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-        fill="none"
-      />
-      {/* Top Crown Emblem */}
-      <rect x="44" y="9" width="12" height="7" rx="1.5" fill="#C59B27" />
-      {/* Inner Green & Obsidian Diamond */}
-      <polygon points="50,20 76,46 50,72 24,46" fill="#15803D" stroke="#0F172A" strokeWidth="2.5" />
-      <polygon points="50,25 71,46 50,67 29,46" fill="none" stroke="#FFFFFF" strokeWidth="1.2" />
-      {/* MIG Monogram Inside Diamond */}
-      <text
-        x="50"
-        y="52"
-        textAnchor="middle"
-        fill="#FFFFFF"
-        fontFamily="Plus Jakarta Sans, sans-serif"
-        fontWeight="800"
-        fontSize="17"
-        letterSpacing="1"
-      >
-        MIG
-      </text>
-      {/* Bottom Gold Ribbon Banner */}
-      <path
-        d="M15 76 L85 76 L80 88 L20 88 Z"
-        fill="#C59B27"
-        stroke="#9A7414"
-        strokeWidth="1.2"
-      />
-      <text
-        x="50"
-        y="84.5"
-        textAnchor="middle"
-        fill="#120736"
-        fontFamily="Barlow Condensed, sans-serif"
-        fontWeight="800"
-        fontSize="7.2"
-        letterSpacing="0.8"
-      >
-        MAHESH INDUSTRIAL GROUP
-      </text>
-    </svg>
-  );
+  const dim = size === 'sm' ? 44 : size === 'lg' ? 84 : 60;
+  const resolvedLogoSrc =
+    migLogoUrl && migLogoUrl.trim().length > 0
+      ? migLogoUrl.trim()
+      : OFFICIAL_MIG_LOGO_ASSET;
 
   if (withWhiteTab) {
     return (
       <div
-        className={`inline-flex items-center justify-center bg-white px-3.5 py-2.5 shadow-lg border-b-2 border-[#C59B27] ${className}`}
+        className={`inline-flex items-center justify-center rounded-full bg-white p-1.5 shadow-xl border-2 border-[#D4AF37] shrink-0 ${className}`}
       >
-        {content}
+        <img
+          src={resolvedLogoSrc}
+          alt="Mahesh Industrial Group (MIG) — Since 1977"
+          style={{ width: dim, height: dim }}
+          className="object-contain"
+        />
       </div>
     );
   }
 
-  return <div className={`inline-flex items-center justify-center ${className}`}>{content}</div>;
+  return (
+    <div
+      className={`inline-flex items-center justify-center rounded-full bg-white p-1 shadow-md border border-[#D4AF37]/80 shrink-0 ${className}`}
+    >
+      <img
+        src={resolvedLogoSrc}
+        alt="Mahesh Industrial Group (MIG) — Since 1977"
+        style={{ width: dim, height: dim }}
+        className="object-contain"
+      />
+    </div>
+  );
+};
+
+/**
+ * Real Official FLAME University Vector Logo in Plain White (#FFFFFF)
+ * Sourced directly from the official FLAME University vector paths (flame.edu.in/images/white-Logo-FLAME.svg).
+ */
+export const FlameUniversityWhiteVector: React.FC<{ className?: string }> = ({
+  className = 'h-10 w-auto',
+}) => {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 445 140"
+      fill="none"
+      role="img"
+      aria-label="FLAME University"
+      className={`select-none shrink-0 ${className}`}
+    >
+      {/* Official FLAME University Geometric Emblem Vector Paths in Pure White */}
+      <g transform="translate(-145, -48) scale(0.95)">
+        <polygon fill="#FFFFFF" fillOpacity="0.72" points="157,61.1 157,108.6 218.4,84.9" />
+        <polygon
+          fill="#FFFFFF"
+          points="279.8,108.7 279.8,61.1 218.4,84.9 157,108.6 157,108.7 157,156.2 218.4,132.4"
+        />
+        <polygon fill="#FFFFFF" fillOpacity="0.88" points="157,211.2 218.4,235 218.4,187.5" />
+        <polygon
+          fill="#FFFFFF"
+          fillOpacity="0.72"
+          points="218.4,187.5 218.4,235 279.8,211.2 279.8,163.7"
+        />
+        <polygon
+          fill="#FFFFFF"
+          points="279.8,163.7 279.8,116.1 218.4,139.9 157,163.7 157,211.2 218.4,187.5"
+        />
+      </g>
+      {/* Official FLAME UNIVERSITY Serif Wordmark Vector Paths in Pure White */}
+      <g transform="translate(82, -252) scale(1.15)" fill="#FFFFFF">
+        <path d="M64.9,326.2c3.6-0.4,5.9-1.1,6.8-2s1.3-3.4,1.3-7.4v-40c0-3.3-0.5-5.4-1.5-6.4s-3.2-1.6-6.6-1.9v-1.7h49.2l0.3,13.2h-2.6c-0.6-4.2-1.8-6.9-3.5-8s-5.2-1.7-10.3-1.7H85.3c-1.2,0-2,0.2-2.4,0.6c-0.3,0.4-0.5,1.2-0.5,2.5V294h13.4c3.9,0,6.4-0.6,7.5-1.8c1.1-1.2,2-3.5,2.6-7.1h2.2v21.3h-2.2c-0.7-3.6-1.6-5.9-2.7-7.1s-3.6-1.7-7.5-1.7H82.4v20.2c0,3.4,0.5,5.5,1.5,6.5c1,0.9,3.3,1.5,6.8,1.8v1.7H64.9V326.2z" />
+        <path d="M116.2,326.2c3.4-0.4,5.6-1,6.6-1.8c1-0.9,1.5-3,1.5-6.5v-41.1c0-3.3-0.5-5.4-1.5-6.4s-3.2-1.6-6.6-1.9v-1.7h26v1.7c-3.4,0.2-5.7,0.7-6.8,1.7c-1.2,0.9-1.7,2.9-1.7,6v44.4c0,1,0.2,1.8,0.5,2.4s1.1,1,2.3,1.1c0.7,0.1,1.4,0.2,2.2,0.2s2.2,0,4.3,0c8.2,0,13.8-0.7,16.7-2c2.9-1.4,5.7-4.8,8.4-10.4h2.4l-4.5,16h-49.7L116.2,326.2L116.2,326.2z" />
+        <path d="M209.1,304.2l-10.6-25.4l-10.6,25.4H209.1L209.1,304.2z M169.3,327.9v-1.7c2.4-0.3,4.2-1.2,5.3-2.7c1.2-1.5,3.2-5.7,6.1-12.5l19.2-45.3h1.8l23,52.3c1.5,3.5,2.8,5.6,3.7,6.4s2.5,1.4,4.6,1.7v1.7h-23.5v-1.7c2.7-0.2,4.4-0.5,5.2-0.9c0.8-0.3,1.2-1.2,1.2-2.5c0-0.4-0.1-1.2-0.4-2.4c-0.3-1.1-0.7-2.3-1.3-3.6l-3.7-8.9h-24.3c-2.4,6-3.8,9.7-4.3,11.1c-0.5,1.3-0.7,2.4-0.7,3.2c0,1.6,0.6,2.6,1.9,3.2c0.8,0.4,2.2,0.6,4.4,0.8v1.7L169.3,327.9L169.3,327.9z" />
+        <path d="M235.7,326.2c3.8-0.4,6.3-1.3,7.3-2.6c1.1-1.3,1.6-4.4,1.6-9.3v-37.5c0-3.3-0.5-5.5-1.6-6.5s-3.4-1.6-7.2-1.8v-1.7H254l21.2,46l20.7-46h18.4v1.7c-3.4,0.2-5.6,0.9-6.6,1.9s-1.5,3.1-1.5,6.4v41c0,3.4,0.5,5.5,1.5,6.5c1,0.9,3.2,1.6,6.6,1.9v1.7h-25.8v-1.7c3.7-0.3,6-1,7-2c0.9-1,1.4-3.5,1.4-7.4v-41.4L273.3,328H272l-23.2-50.4v36.8c0,5,0.7,8.3,2.2,9.9c1,1,3.1,1.7,6.4,2v1.7h-21.7L235.7,326.2L235.7,326.2z" />
+        <path d="M317.8,326.2c3.4-0.4,5.6-1,6.6-1.8c1-0.9,1.5-3,1.5-6.5v-41.1c0-3.3-0.5-5.4-1.5-6.4s-3.2-1.6-6.6-1.9v-1.7h49l0.3,13.2h-2.3c-0.8-4.1-2-6.7-3.5-7.9c-1.6-1.2-5.1-1.8-10.5-1.8h-12.6c-1.4,0-2.2,0.2-2.5,0.7c-0.3,0.4-0.5,1.3-0.5,2.5V294h14.2c3.9,0,6.4-0.6,7.5-1.8c1.1-1.2,2-3.5,2.6-7.1h2.2v21.3h-2.2c-0.7-3.6-1.6-5.9-2.7-7.1s-3.6-1.7-7.5-1.7h-14.2v22.8c0,1.8,0.6,2.9,1.7,3.2c1.2,0.3,4.6,0.5,10.4,0.5c6.3,0,10.9-0.7,13.9-2.1s5.7-4.7,8-9.9h2.6l-4.2,15.6h-49.9v-1.5H317.8z" />
+        <path d="M77.5,343.4v0.8c-1.7,0.1-2.8,0.4-3.3,0.9s-0.8,1.5-0.8,3.1v14.3c0,2.3,0.3,4.2,1,5.5c1.2,2.4,3.5,3.6,6.8,3.6c3.6,0,6.1-1.2,7.3-3.7c0.7-1.4,1-3.5,1-6.3V350c0-2.4-0.3-3.9-0.9-4.6c-0.6-0.6-1.7-1-3.3-1.2v-0.8h10.3v0.8c-1.7,0.2-2.9,0.6-3.4,1.2s-0.8,2.1-0.8,4.5v11.6c0,3.1-0.5,5.5-1.4,7.2c-1.7,3.2-5.1,4.8-9.9,4.8s-8.1-1.6-9.8-4.7c-0.9-1.7-1.4-3.9-1.4-6.7v-13.9c0-1.6-0.2-2.7-0.7-3.1c-0.5-0.5-1.6-0.8-3.3-0.9v-0.8H77.5z" />
+        <path d="M102.2,372.1c1.8-0.2,3-0.6,3.5-1.3c0.5-0.6,0.8-2.1,0.8-4.5v-19.7l-0.6-0.7c-0.7-0.8-1.2-1.2-1.7-1.4c-0.5-0.2-1.1-0.3-2.1-0.3v-0.8h7.6l17.2,21.3v-14.8c0-2.4-0.4-4-1.1-4.8c-0.5-0.5-1.5-0.8-3.2-0.9v-0.8h10.5v0.8c-1.7,0.2-2.8,0.6-3.4,1.2c-0.6,0.7-0.9,2.1-0.9,4.5v23.5H128L108.5,349v17.4c0,2.4,0.4,4,1.1,4.8c0.5,0.5,1.5,0.8,3.1,1v0.8h-10.5V372.1z" />
+        <path d="M139.9,372.1c1.8-0.1,3-0.4,3.5-0.8s0.8-1.5,0.8-3.2v-19.8c0-1.6-0.3-2.7-0.8-3.2s-1.7-0.8-3.5-0.8v-0.8h13.2v0.8c-1.8,0.1-3,0.4-3.5,0.8c-0.5,0.5-0.8,1.5-0.8,3.2v19.8c0,1.7,0.3,2.8,0.8,3.2c0.5,0.4,1.7,0.7,3.5,0.8v0.8h-13.2V372.1z" />
+        <path d="M171.8,343.4v0.8c-1.1,0-1.9,0.1-2.3,0.2c-0.7,0.2-1.1,0.7-1.1,1.4c0,0.4,0.1,0.9,0.4,1.5c0.3,0.7,0.7,1.8,1.4,3.3l7,15.5l6.3-16.8c0.3-0.7,0.5-1.4,0.6-1.9s0.2-0.9,0.2-1.3c0-0.9-0.4-1.5-1.1-1.8c-0.4-0.2-1.2-0.3-2.2-0.3v-0.8h9.1v0.8c-0.9,0.1-1.6,0.4-2.1,0.8c-0.7,0.6-1.4,1.7-2,3.4l-9.9,25.1h-0.7l-11-24.5c-0.9-2.1-1.7-3.4-2.2-3.9c-0.6-0.5-1.4-0.8-2.4-0.9v-0.8h12V343.4z" />
+        <path d="M194.7,372.1c1.6-0.2,2.7-0.5,3.2-0.9s0.7-1.5,0.7-3.1v-19.8c0-1.6-0.2-2.6-0.7-3.1s-1.6-0.8-3.2-0.9v-0.8h23.7l0.2,6.4h-1.1c-0.4-2-0.9-3.2-1.7-3.8c-0.8-0.6-2.4-0.9-5.1-0.9h-6.1c-0.7,0-1.1,0.1-1.2,0.3c-0.1,0.2-0.2,0.6-0.2,1.2v10h6.9c1.9,0,3.1-0.3,3.6-0.8c0.5-0.6,0.9-1.7,1.3-3.4h1v10.3h-1c-0.3-1.7-0.8-2.9-1.3-3.4c-0.5-0.6-1.7-0.8-3.6-0.8h-6.9v11c0,0.9,0.3,1.4,0.8,1.6c0.6,0.2,2.2,0.2,5,0.2c3,0,5.3-0.3,6.7-1s2.7-2.3,3.9-4.8h1.2l-2,7.5h-24.1L194.7,372.1L194.7,372.1z" />
+        <path d="M242.4,356.6c2.4-1,3.5-2.8,3.5-5.5c0-2.6-1.1-4.3-3.2-5.3c-1.1-0.5-2.6-0.8-4.5-0.8c-1.3,0-2,0.1-2.3,0.3c-0.3,0.2-0.4,0.6-0.4,1.3v11C238.8,357.5,241.1,357.2,242.4,356.6L242.4,356.6z M227.2,372.1c1.7-0.2,2.8-0.5,3.2-1s0.6-1.7,0.6-3.5v-19.3c0-1.6-0.2-2.6-0.7-3.1s-1.5-0.8-3.1-0.9v-0.8h12.3c2.6,0,4.7,0.3,6.4,1c3.3,1.2,4.9,3.5,4.9,6.8c0,2.2-0.7,3.9-2.2,5.1c-1.4,1.2-3.4,2-5.9,2.4L252,370c0.6,0.7,1.1,1.2,1.7,1.5c0.6,0.3,1.3,0.5,2.2,0.6v0.8h-7.2l-11.2-13.7l-2,0.1v8.8c0,1.7,0.3,2.7,0.8,3.1s1.6,0.7,3.3,0.9v0.8h-12.4L227.2,372.1L227.2,372.1z" />
+        <path d="M262.1,363.9c0.8,2,1.6,3.6,2.7,4.8c1.8,2.1,4,3.1,6.6,3.1c1.4,0,2.7-0.5,3.7-1.4s1.6-2.2,1.6-3.8c0-1.5-0.5-2.7-1.6-3.8c-0.7-0.7-2.1-1.7-4.3-3.1l-3.8-2.4c-1.1-0.7-2.1-1.5-2.7-2.2c-1.3-1.4-1.9-3-1.9-4.7c0-2.2,0.7-4.1,2.2-5.6s3.5-2.2,5.9-2.2c1,0,2.2,0.3,3.7,0.8c1.4,0.5,2.2,0.8,2.5,0.8c0.6,0,0.9-0.1,1.1-0.4s0.4-0.6,0.5-1.1h0.9l1,9.5H279c-0.7-2.9-1.9-4.9-3.5-6s-3.2-1.7-4.8-1.7c-1.2,0-2.3,0.4-3.2,1.1c-0.9,0.7-1.4,1.7-1.4,3c0,1.1,0.3,2.1,1,2.9s1.8,1.7,3.2,2.6l3.9,2.4c2.5,1.5,4.2,2.9,5.2,4.2c1,1.3,1.5,2.8,1.5,4.5c0,2.3-0.9,4.3-2.6,5.9c-1.8,1.6-4,2.4-6.8,2.4c-1.4,0-2.8-0.3-4.3-0.8s-2.4-0.8-2.6-0.8c-0.5,0-0.9,0.2-1.1,0.5s-0.3,0.7-0.4,1h-1l-1.3-9.5L262.1,363.9L262.1,363.9z" />
+        <path d="M288.8,372.1c1.8-0.1,3-0.4,3.5-0.8s0.8-1.5,0.8-3.2v-19.8c0-1.6-0.3-2.7-0.8-3.2s-1.7-0.8-3.5-0.8v-0.8H302v0.8c-1.8,0.1-3,0.4-3.5,0.8c-0.5,0.5-0.8,1.5-0.8,3.2v19.8c0,1.7,0.3,2.8,0.8,3.2c0.5,0.4,1.7,0.7,3.5,0.8v0.8h-13.2V372.1z" />
+        <path d="M309,343.4h25.2l0.2,7.6h-1.1c-0.5-2.4-1.2-3.9-2-4.6s-2.5-1.1-5.1-1.1h-2.5v22.8c0,1.7,0.3,2.8,0.8,3.2c0.5,0.4,1.7,0.7,3.5,0.8v0.8h-13v-0.8c1.9-0.1,3.1-0.5,3.5-0.9c0.5-0.5,0.7-1.7,0.7-3.6v-22.3h-2.5c-2.5,0-4.2,0.4-5,1.1c-0.9,0.7-1.6,2.3-2,4.7h-1.1L309,343.4z" />
+        <path d="M354,343.4v0.8c-1,0-1.8,0-2.4,0.2c-0.5,0.2-0.8,0.6-0.8,1.2c0,0.2,0,0.4,0.1,0.7c0.1,0.3,0.3,0.7,0.6,1.1l6.6,9.6l6.4-9.8c0.3-0.4,0.4-0.8,0.5-1c0.1-0.3,0.1-0.5,0.1-0.6c0-0.6-0.3-1.1-1-1.3c-0.4-0.1-1.1-0.2-2.1-0.2v-0.8h9.8v0.8c-0.9,0-1.7,0.3-2.4,0.8c-1.1,0.8-2.3,2.2-3.7,4.3l-6.6,10.1v8.7c0,1.7,0.3,2.8,0.8,3.2c0.6,0.4,1.8,0.7,3.8,0.8v0.8h-13.6V372c2-0.1,3.3-0.4,3.8-0.9s0.7-1.7,0.7-3.6v-7.7l-5.8-8.6c-2-2.9-3.4-4.8-4.2-5.7c-0.8-0.8-1.8-1.3-3-1.3v-0.8L354,343.4L354,343.4z" />
+      </g>
+    </svg>
+  );
+};
+
+/**
+ * Official Partner & Initiative Strip:
+ * - AN MIG INITIATIVE
+ * - POWERED BY : FLAME UNIVERSITY (Plain White Vector Logo)
+ * (Title sponsor box removed since RR KĀBEL Presents is part of the main Bizcon logo)
+ */
+export const PartnerSponsorStrip: React.FC<{ className?: string }> = ({
+  className = '',
+}) => {
+  return (
+    <div
+      className={`flex flex-wrap items-center gap-8 sm:gap-12 pt-2 ${className}`}
+    >
+      {/* AN MIG INITIATIVE */}
+      <div className="text-xs font-mono font-extrabold uppercase tracking-[0.18em] text-[#00AEEF] leading-tight">
+        <div>AN MIG</div>
+        <div>INITIATIVE</div>
+      </div>
+
+      {/* Divider */}
+      <div className="h-9 w-px bg-white/20" />
+
+      {/* POWERED BY : FLAME UNIVERSITY (PLAIN WHITE VECTOR) */}
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[10px] font-mono font-extrabold uppercase tracking-[0.18em] text-[#00AEEF]">
+          POWERED BY :
+        </span>
+        <FlameUniversityWhiteVector className="h-9 sm:h-10 w-auto" />
+      </div>
+    </div>
+  );
+};
+
+const PIXEL_PALETTE = [
+  '#00AEEF', // Electric Cyan
+  '#CCFF00', // Signal Lime
+  '#E11D74', // Magenta Accent
+  '#745AC9', // Royal Violet
+  '#38BDF8', // Sky Cyan
+];
+
+interface PixelDisplayTextProps {
+  text: string;
+  as?: 'h1' | 'h2' | 'h3' | 'span' | 'div';
+  className?: string;
+  pixelCount?: number;
+  pixelSize?: number;
+}
+
+/**
+ * Renders Big Shoulders Display typography with randomized colourful square pixels
+ * embedded along the middle band of the letterforms.
+ */
+export const PixelDisplayText: React.FC<PixelDisplayTextProps> = ({
+  text,
+  as: Tag = 'span',
+  className = '',
+  pixelCount = 6,
+  pixelSize = 5,
+}) => {
+  const pixels = useMemo(() => {
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const rand = () => {
+      hash ^= hash << 13;
+      hash ^= hash >>> 17;
+      hash ^= hash << 5;
+      return ((hash >>> 0) % 10000) / 10000;
+    };
+
+    const count = Math.max(3, Math.min(12, pixelCount));
+    const list: { leftPct: number; topPct: number; color: string; size: number }[] = [];
+    for (let i = 0; i < count; i++) {
+      const slotWidth = 88 / count;
+      const leftPct = 5 + i * slotWidth + rand() * (slotWidth * 0.72);
+      // Positioned in the middle vertical band of the Big Shoulders letterforms (34% - 62%)
+      const topPct = 35 + rand() * 26;
+      const color = PIXEL_PALETTE[Math.floor(rand() * PIXEL_PALETTE.length)];
+      const size = pixelSize + (rand() > 0.6 ? 1 : 0);
+      list.push({ leftPct, topPct, color, size });
+    }
+    return list;
+  }, [text, pixelCount, pixelSize]);
+
+  return (
+    <Tag className={`relative inline-block font-display ${className}`}>
+      <span className="relative z-10">{text}</span>
+      <span
+        className="pointer-events-none select-none absolute inset-0 z-20"
+        aria-hidden="true"
+      >
+        {pixels.map((p, idx) => (
+          <span
+            key={idx}
+            style={{
+              left: `${p.leftPct.toFixed(1)}%`,
+              top: `${p.topPct.toFixed(1)}%`,
+              width: `${p.size}px`,
+              height: `${p.size}px`,
+              backgroundColor: p.color,
+            }}
+            className="absolute block shadow-xs"
+          />
+        ))}
+      </span>
+    </Tag>
+  );
+};
+
+/**
+ * Hero Stacked "FUTURE / FORWARD" Headline in Big Shoulders Display
+ * with randomized colourful square pixels in the middle of the letterforms.
+ */
+export const FutureForwardHeroHeadline: React.FC<{ className?: string }> = ({
+  className = '',
+}) => {
+  return (
+    <h1
+      className={`font-display font-black uppercase leading-[0.86] tracking-wide select-none ${className}`}
+      style={{ fontSize: 'clamp(4.4rem, 9.5vw, 8.2rem)' }}
+    >
+      <div className="block text-white">
+        <PixelDisplayText text="FUTURE" pixelCount={8} pixelSize={7} />
+      </div>
+      <div className="block text-[#00AEEF]">
+        <PixelDisplayText text="FORWARD" pixelCount={8} pixelSize={7} />
+      </div>
+    </h1>
+  );
 };
 
 interface PixelChevronMatrixProps {
@@ -203,8 +293,6 @@ interface PixelChevronMatrixProps {
 
 /**
  * Signature 01A Pixel-Matrix Triple Forward Chevron (>>>) Mosaic
- * Renders the exact geometric square-tile triple chevron pattern from the 01A Future Forward brand board,
- * with lavender/indigo base tiles and Electric Cyan (#00AEEF), Acid Lime (#CCFF00), and Signal Magenta (#E11D74) accent pixels.
  */
 export const PixelChevronMatrix: React.FC<PixelChevronMatrixProps> = ({
   className = '',
@@ -214,7 +302,6 @@ export const PixelChevronMatrix: React.FC<PixelChevronMatrixProps> = ({
   const cols = compact ? 24 : 33;
   const midRow = Math.floor(rows / 2);
 
-  // Define 3 chevron bands along columns
   const chevronOffsets = compact ? [1, 8, 15] : [1, 11, 21];
   const thickness = compact ? 3 : 4;
 
@@ -235,19 +322,23 @@ export const PixelChevronMatrix: React.FC<PixelChevronMatrixProps> = ({
       }
 
       if (inChevronIndex !== -1) {
-        // Deterministic pseudo-random accent selection matching 01A poster
         const seed = (r * 37 + c * 19 + inChevronIndex * 11) % 47;
-        let color = inChevronIndex === 0 ? '#4B3596' : inChevronIndex === 1 ? '#5D44B3' : '#745AC9';
+        let color =
+          inChevronIndex === 0
+            ? '#4B3596'
+            : inChevronIndex === 1
+            ? '#5D44B3'
+            : '#745AC9';
         let opacity = 0.85;
 
         if (seed === 3 || seed === 17) {
-          color = '#00AEEF'; // Electric Cyan pixel
+          color = '#00AEEF';
           opacity = 1;
         } else if (seed === 11) {
-          color = '#CCFF00'; // Acid Lime pixel
+          color = '#CCFF00';
           opacity = 0.95;
         } else if (seed === 29) {
-          color = '#E11D74'; // Signal Magenta pixel
+          color = '#E11D74';
           opacity = 0.95;
         } else if (seed % 5 === 0) {
           color = '#8C73DE';

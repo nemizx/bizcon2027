@@ -86,6 +86,9 @@ db.exec(`
     id TEXT PRIMARY KEY,
     registration_number TEXT UNIQUE,
     opaque_qr_token TEXT UNIQUE NOT NULL,
+    first_name TEXT NOT NULL DEFAULT '',
+    middle_name TEXT NOT NULL DEFAULT '',
+    last_name TEXT NOT NULL DEFAULT '',
     full_name TEXT NOT NULL,
     email TEXT NOT NULL,
     phone TEXT NOT NULL,
@@ -96,6 +99,12 @@ db.exec(`
     state TEXT NOT NULL,
     category_id TEXT NOT NULL,
     category_name_snapshot TEXT NOT NULL,
+    base_fee_inr INTEGER NOT NULL DEFAULT 0,
+    stay_option TEXT NOT NULL DEFAULT 'NONE',
+    stay_fee_inr INTEGER NOT NULL DEFAULT 0,
+    pickup_drop_option TEXT NOT NULL DEFAULT 'NONE',
+    subtotal_fee_inr INTEGER NOT NULL DEFAULT 0,
+    gst_amount_inr INTEGER NOT NULL DEFAULT 0,
     locked_fee_inr INTEGER NOT NULL,
     profile_image_data TEXT NOT NULL,
     consent_processing INTEGER NOT NULL DEFAULT 1,
@@ -220,94 +229,177 @@ db.exec(`
     last_test_at TEXT,
     updated_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS ProgramSessions (
+    id TEXT PRIMARY KEY,
+    day_date TEXT NOT NULL,
+    slot_id TEXT NOT NULL,
+    time_label TEXT NOT NULL,
+    session_type TEXT NOT NULL,
+    track_name TEXT NOT NULL,
+    title TEXT NOT NULL,
+    speaker TEXT NOT NULL DEFAULT '',
+    venue_room TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    capacity INTEGER NOT NULL DEFAULT 200,
+    sort_order INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE IF NOT EXISTS SessionPreferences (
+    registration_id TEXT NOT NULL,
+    slot_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (registration_id, slot_id),
+    FOREIGN KEY (registration_id) REFERENCES Registrations(id)
+  );
 `);
 
+// Migrate AttendanceRecords to support session_id (OVERALL or specific session/workshop ID)
+const attColumns = (db.prepare('PRAGMA table_info(AttendanceRecords)').all() as { name: string }[]).map((c) => c.name);
+if (!attColumns.includes('session_id')) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS AttendanceRecords_v2 (
+      id TEXT PRIMARY KEY,
+      registration_id TEXT NOT NULL,
+      event_date TEXT NOT NULL,
+      session_id TEXT NOT NULL DEFAULT 'OVERALL',
+      session_title TEXT NOT NULL DEFAULT 'Overall Event Gate',
+      check_in_time TEXT NOT NULL,
+      staff_user_id TEXT NOT NULL,
+      staff_name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'CHECKED_IN',
+      notes TEXT NOT NULL DEFAULT '',
+      UNIQUE(registration_id, event_date, session_id),
+      FOREIGN KEY (registration_id) REFERENCES Registrations(id)
+    );
+    INSERT OR IGNORE INTO AttendanceRecords_v2 (
+      id, registration_id, event_date, session_id, session_title, check_in_time, staff_user_id, staff_name, status, notes
+    )
+    SELECT id, registration_id, event_date, 'OVERALL', 'Overall Event Gate', check_in_time, staff_user_id, staff_name, status, notes
+    FROM AttendanceRecords;
+    DROP TABLE AttendanceRecords;
+    ALTER TABLE AttendanceRecords_v2 RENAME TO AttendanceRecords;
+  `);
+}
+
+// Ensure new columns exist on existing EventSettings table
+const settingsColumns = (db.prepare('PRAGMA table_info(EventSettings)').all() as { name: string }[]).map((c) => c.name);
+if (!settingsColumns.includes('calendar_title')) {
+  db.exec("ALTER TABLE EventSettings ADD COLUMN calendar_title TEXT NOT NULL DEFAULT '48-HOUR HIGH-IMPACT PROGRAM'");
+}
+if (!settingsColumns.includes('calendar_subtitle')) {
+  db.exec("ALTER TABLE EventSettings ADD COLUMN calendar_subtitle TEXT NOT NULL DEFAULT 'Rapid 35–40 minute concurrent masterclasses, workshops, and keynotes.'");
+}
+
+// Ensure new columns exist on existing Registrations table
+const regColumns = (db.prepare('PRAGMA table_info(Registrations)').all() as { name: string }[]).map((c) => c.name);
+const alterColumns: [string, string][] = [
+  ['first_name', "TEXT NOT NULL DEFAULT ''"],
+  ['middle_name', "TEXT NOT NULL DEFAULT ''"],
+  ['last_name', "TEXT NOT NULL DEFAULT ''"],
+  ['base_fee_inr', 'INTEGER NOT NULL DEFAULT 0'],
+  ['stay_option', "TEXT NOT NULL DEFAULT 'NONE'"],
+  ['stay_fee_inr', 'INTEGER NOT NULL DEFAULT 0'],
+  ['pickup_drop_option', "TEXT NOT NULL DEFAULT 'NONE'"],
+  ['subtotal_fee_inr', 'INTEGER NOT NULL DEFAULT 0'],
+  ['gst_amount_inr', 'INTEGER NOT NULL DEFAULT 0'],
+  ['marketing_preferences_json', 'TEXT NOT NULL DEFAULT \'{"email":true,"whatsapp":true,"sms":false,"partner_updates":true}\''],
+];
+for (const [colName, colDef] of alterColumns) {
+  if (!regColumns.includes(colName)) {
+    db.exec(`ALTER TABLE Registrations ADD COLUMN ${colName} ${colDef}`);
+  }
+}
+
 // ============================================================================
-// 2. SEED INITIAL SETTINGS, CATEGORIES & BADGE TEMPLATE (ZERO FAKE REGISTRATIONS)
+// 2. SEED & MIGRATE OFFICIAL PDF CONTENT, CATEGORIES & BADGE TEMPLATE
 // ============================================================================
+const OFFICIAL_MIG_LOGO_URL = '/assets/aistudio/MIG_Final_Logo_CDR_Approved_26ad45fb.png';
+
+const officialWhyAttend = [
+  {
+    id: 'wa_1',
+    number: '01',
+    title: 'Larger Network',
+    description: 'More people to know, learn from, exchange ideas with and potentially do business with across India.',
+    metric: 'A LARGER NETWORK',
+  },
+  {
+    id: 'wa_2',
+    number: '02',
+    title: 'Deeper Relationships',
+    description: 'Connections that go beyond an introduction—and grow into trust, support and collaboration.',
+    metric: 'DEEPER RELATIONSHIPS',
+  },
+  {
+    id: 'wa_3',
+    number: '03',
+    title: 'Broader Outlook',
+    description: 'Different experiences and perspectives across generations and industries that help you see things in a new way.',
+    metric: 'A BROADER OUTLOOK',
+  },
+];
+
+const officialHighlights = [
+  { id: 'hl_1', title: 'IMMERSIVE LEARNING', subtitle: 'Workshops, masterclasses and keynote insights from industry leaders.', day: '8 January 2027' },
+  { id: 'hl_2', title: 'BUSINESS SHOWCASE EXPO', subtitle: 'Discover businesses, offerings and emerging opportunities across industries.', day: '8–9 January 2027' },
+  { id: 'hl_3', title: 'BUSINESS NETWORKING', subtitle: 'Business expo interactions, one-to-one connect and a networking dinner.', day: '8–9 January 2027' },
+  { id: 'hl_4', title: 'VENTURES & MENTORS', subtitle: 'Present ideas, seek guidance and compete for prizes.', day: '9 January 2027' },
+  { id: 'hl_5', title: 'MIG AWARDS 2027', subtitle: 'Celebrate entrepreneurship, professional achievement, innovation and service.', day: '9 January 2027' },
+  { id: 'hl_6', title: 'BEYOND CLASSROOMS', subtitle: 'Build camaraderie beyond business through sport and mixer events.', day: '8–9 January 2027' },
+];
+
+const officialTargetAudience = [
+  { id: 'ta_1', title: 'Business Owners', description: 'Entrepreneurs and promoters scaling enterprises and exploring national alliances.' },
+  { id: 'ta_2', title: 'Industry Leaders', description: 'Industrialists and decision-makers driving manufacturing, trade, and services.' },
+  { id: 'ta_3', title: 'Next-Generation Entrepreneurs', description: 'The next generation stepping into business and shaping what comes next.' },
+  { id: 'ta_4', title: 'Women in Business', description: 'Women founders and business leaders taking a prominent place in enterprises.' },
+  { id: 'ta_5', title: 'Corporate Professionals', description: 'Executives, domain experts, and advisors contributing leadership and mentorship.' },
+  { id: 'ta_6', title: 'Students & Aspiring Ventures', description: 'Students above 18 years and emerging innovators pitching ideas at Ventures & Mentors.' },
+];
+
+const officialFaqs = [
+  {
+    id: 'faq_1',
+    question: 'When and where is MIG BIZCON 2027 taking place?',
+    answer: 'MIG BIZCON 2027 will be held across two connected days on Friday, 8 January and Saturday, 9 January 2027 at FLAME University, Lavale, Pune, Maharashtra, India.',
+  },
+  {
+    id: 'faq_2',
+    question: 'What are the registration fees and accommodation options?',
+    answer: 'Registration fees are ₹3,000 + 18% GST for MIG Member Pune, ₹5,000 + 18% GST for National Member (out-of-Pune members registering for 3 years as a MIG member), Women Entrepreneur, and Students (Above 18 Years), and ₹6,000 + 18% GST for Non-Members. Optional accommodation for the night of 8 January 2027 is available at FLAME University Campus (₹2,000 + 18% GST) or Oxford Golf Club / Resort (₹5,000 + 18% GST).',
+  },
+  {
+    id: 'faq_3',
+    question: 'Is Pickup and Drop available from Pune Railway Station and Pune Airport?',
+    answer: 'Yes. Complimentary Pickup & Drop will be available from Pune Railway Station and Pune Airport upon request and as per availability after travel details are received from the attendee.',
+  },
+  {
+    id: 'faq_4',
+    question: 'How is my registration confirmed and when do I receive my QR Ticket & #IRegistered Badge?',
+    answer: 'Your registration is confirmed immediately after your payment (inclusive of 18% GST) is verified via our payment gateway webhook. Once confirmed, your unique Registration ID, QR Check-In Pass, and downloadable 1080×1080 & 1080×1920 #IRegistered badges are generated automatically.',
+  },
+];
+
+const officialContact = {
+  email: 'bizcon2027@migindia.org',
+  phone: '+91 20 2445 2027',
+  officeAddress: 'Mahesh Industrial Group (MIG) Secretariat, Pune, Maharashtra, India',
+  website: 'https://migindia.org',
+  helplineHours: 'Mon – Sat, 10:00 AM to 7:00 PM IST',
+};
+
+const officialWallSettings = {
+  enabled: true,
+  showCategory: true,
+  showDesignation: true,
+  showCompany: true,
+  maxCards: 60,
+};
+
 const existingSettings = db.prepare('SELECT id FROM EventSettings WHERE id = 1').get();
 if (!existingSettings) {
-  const whyAttend = [
-    {
-      id: 'wa_1',
-      number: '01',
-      title: 'National Business Networking & Deal Flow',
-      description: 'Connect directly with industrialists, founders, MSME leaders, and enterprise decision-makers from across India in structured B2B conclaves.',
-      metric: '3 Days of Curated B2B Matchmaking',
-    },
-    {
-      id: 'wa_2',
-      number: '02',
-      title: 'Future-Ready Industrial & AI Masterclasses',
-      description: 'Gain practical blueprints on manufacturing automation, next-generation family business scaling, capital markets, and digital supply chains.',
-      metric: '6 Core Conclave Tracks',
-    },
-    {
-      id: 'wa_3',
-      number: '03',
-      title: 'Next-Gen & Women Entrepreneur Spotlight',
-      description: 'Dedicated platforms empowering emerging student innovators and women-led enterprises to showcase capabilities at a national scale.',
-      metric: 'Pan-India Delegate Representation',
-    },
-  ];
-
-  const highlights = [
-    { id: 'hl_1', title: 'WORKSHOP', subtitle: 'Hands-on operational scaling and digital transformation labs for growing enterprises.', day: '6 January 2027' },
-    { id: 'hl_2', title: 'KEYNOTES', subtitle: 'Plenary addresses on Indian manufacturing leadership, policy, and global competitiveness.', day: '6–8 January 2027' },
-    { id: 'hl_3', title: 'MASTERCLASS', subtitle: 'Deep-dive sector sessions on finance, operational automation, and generational transition.', day: '7 January 2027' },
-    { id: 'hl_4', title: 'BUSINESS SHOWCASE', subtitle: 'Flagship industrial exhibition highlighting products, capabilities, and B2B partnerships.', day: '6–8 January 2027' },
-    { id: 'hl_5', title: 'NETWORKING DINNER', subtitle: 'High-trust evening gala designed for meaningful peer alliances and community bonding.', day: '7 January 2027' },
-    { id: 'hl_6', title: 'MIG AWARDS', subtitle: 'Recognizing excellence in industrial innovation, women entrepreneurship, and youth leadership.', day: '8 January 2027' },
-  ];
-
-  const targetAudience = [
-    { id: 'ta_1', title: 'Business Owners & MSME Founders', description: 'Scaling commercial operations, distribution networks, and inter-state partnerships.' },
-    { id: 'ta_2', title: 'Industrialists & Manufacturers', description: 'Modernizing plant operations, supply chains, OEM alliances, and export readiness.' },
-    { id: 'ta_3', title: 'Entrepreneurs & Startup Builders', description: 'Validating B2B markets, raising growth capital, and connecting with established industry mentors.' },
-    { id: 'ta_4', title: 'Women Entrepreneurs', description: 'Leading high-growth enterprises across manufacturing, retail, services, and technology.' },
-    { id: 'ta_5', title: 'Students & Next-Gen Leaders', description: 'Second-generation business successors and university innovators entering the entrepreneurial ecosystem.' },
-    { id: 'ta_6', title: 'National Business Community', description: 'Chambers, trade delegates, and regional business chapters from across India.' },
-  ];
-
-  const faqs = [
-    {
-      id: 'faq_1',
-      question: 'When and where is MIG BIZCON 2027 taking place?',
-      answer: 'MIG BIZCON 2027 will be held on 6, 7, and 8 January 2027 at FLAME University, Lavale, Pune, Maharashtra, India.',
-    },
-    {
-      id: 'faq_2',
-      question: 'How is my registration confirmed and when do I receive my QR Ticket & #IRegistered Badge?',
-      answer: 'Your registration is confirmed immediately after your payment is verified via our payment gateway webhook. Once confirmed, your unique Registration ID, QR Check-In Pass, and downloadable 1080×1080 & 1080×1920 #IRegistered badges are generated automatically.',
-    },
-    {
-      id: 'faq_3',
-      question: 'Do I need to upload membership cards or student ID documents during registration?',
-      answer: 'No document uploads are required during registration. Simply self-select your applicable registration category and upload your profile photograph for your personalised event badge.',
-    },
-    {
-      id: 'faq_4',
-      question: 'Can I register without showing my profile on the public India Map or Live Registration Wall?',
-      answer: 'Yes. Public profile visibility and public photograph display are completely optional. Even if you decline public display, you can complete registration normally and adjust your privacy preferences at any time from the My Ticket portal.',
-    },
-  ];
-
-  const contact = {
-    email: 'bizcon2027@migindia.org',
-    phone: '+91 20 2445 2027',
-    officeAddress: 'Mahesh Industrial Group (MIG) Secretariat, Pune, Maharashtra, India',
-    website: 'https://migindia.org',
-    helplineHours: 'Mon – Sat, 10:00 AM to 7:00 PM IST',
-  };
-
-  const wallSettings = {
-    enabled: true,
-    showCategory: true,
-    showDesignation: true,
-    showCompany: true,
-    maxCards: 60,
-  };
-
   db.prepare(`
     INSERT INTO EventSettings (
       id, event_title, tagline, organiser_name, start_date, end_date, dates_display,
@@ -328,105 +420,584 @@ if (!existingSettings) {
     )
   `).run({
     event_title: 'MIG BIZCON 2027',
-    tagline: 'FUTURE FORWARD >>',
+    tagline: 'The future of business is being shaped today.',
     organiser_name: 'Mahesh Industrial Group (MIG)',
-    start_date: '2027-01-06',
-    end_date: '2027-01-08',
-    dates_display: '06–08 JAN 2027',
+    start_date: '2027-01-08',
+    end_date: '2027-01-09',
+    dates_display: '08–09 JAN 2027',
     venue_name: 'FLAME University, Pune',
     venue_city: 'Pune, Maharashtra',
     venue_address: 'FLAME University Campus, Gat No. 1270, Lavale, Off. Pune Bangalore Highway, Pune, Maharashtra 412115, India',
     venue_map_url: 'https://maps.google.com/?q=FLAME+University+Lavale+Pune',
     currency: 'INR',
     hero_heading: 'FUTURE FORWARD',
-    hero_subheading: 'The flagship national business conclave and industrial exhibition by Mahesh Industrial Group — uniting business owners, industrialists, women entrepreneurs, and next-generation leaders.',
-    early_bird_banner: 'EARLY BIRD REGISTRATIONS OPEN FOR 6–8 JAN 2027',
-    about_title: 'A National Gathering Built for Business Excellence & Community Growth',
-    about_content: 'MIG BIZCON 2027 is the flagship three-day business conclave and exhibition organised by Mahesh Industrial Group (MIG) at FLAME University, Pune. Designed as a high-impact collaborative forum rather than a conventional corporate seminar, BIZCON brings together established industrialists, growth-stage entrepreneurs, women business leaders, and emerging student innovators from across India.',
-    about_ecosystem: 'Mahesh Industrial Group (MIG) is a premier entrepreneurial community dedicated to fostering industrial collaboration, knowledge exchange, and cross-generational mentorship. All speakers, exhibitors, and detailed session schedules are curated and published directly through our administrative team.',
-    why_attend_json: JSON.stringify(whyAttend),
-    highlights_json: JSON.stringify(highlights),
-    target_audience_json: JSON.stringify(targetAudience),
-    faqs_json: JSON.stringify(faqs),
-    contact_json: JSON.stringify(contact),
-    terms_content: '1. Registration for MIG BIZCON 2027 is confirmed only upon verified payment confirmation via our official payment gateway.\n2. Registration fees locked at the time of registration remain valid for that delegate regardless of subsequent price revisions.\n3. Check-in at FLAME University, Pune requires presenting your unique opaque QR Registration Pass across 6, 7, and 8 January 2027.\n4. Organiser reserves the right to verify delegate identity at the venue gate.',
-    privacy_content: '1. Your mobile number, email address, and payment transaction references are strictly confidential and are never exposed on public map views, registration walls, or public API endpoints.\n2. Only delegates who explicitly opt in to Public Profile Visibility appear by name and company on the Live Registration Wall and City Map listings.\n3. Your uploaded photograph is displayed on the public wall only if you grant separate photograph display consent.\n4. Delegates who opt out of public visibility still contribute anonymously to city, state, and national participation counts, and may update their privacy preferences at any time.',
-    mig_logo_url: '',
-    bizcon_logo_url: '',
+    hero_subheading: 'A NATIONAL BUSINESS CONCLAVE & EXHIBITION',
+    early_bird_banner: 'EARLY-BIRD RATES AVAILABLE UNTIL 11 DECEMBER 2026',
+    about_title: 'Think of it as the Maheshwari business community getting in one room to plan & strategise growth.',
+    about_content: 'BIZCON 2027 is a chance to meet beyond familiar circles, hear what others are doing, share experiences and explore ways to grow together. For two days, business owners, the next generation, women in business and professionals from across India come together at FLAME University, Pune.',
+    about_ecosystem: 'Different generations. Different journeys. One community ready to grow together — featuring Immersive Learning, Business Showcase Expo, Business Networking, Ventures & Mentors Competition, and MIG Awards 2027.',
+    why_attend_json: JSON.stringify(officialWhyAttend),
+    highlights_json: JSON.stringify(officialHighlights),
+    target_audience_json: JSON.stringify(officialTargetAudience),
+    faqs_json: JSON.stringify(officialFaqs),
+    contact_json: JSON.stringify(officialContact),
+    terms_content: '1. Registration for MIG BIZCON 2027 is confirmed only upon verified payment confirmation (inclusive of 18% GST) via our official payment gateway.\n2. Optional stay add-ons (FLAME University Campus at ₹2,000 + 18% GST or Oxford Golf Club at ₹5,000 + 18% GST) cover the night of 8 January 2027.\n3. Complimentary Pickup & Drop from Pune Railway Station and Pune Airport is available upon request and as per availability after travel details are received from the attendee.\n4. Check-in at FLAME University, Pune requires presenting your unique opaque QR Registration Pass on 8 and 9 January 2027.',
+    privacy_content: '1. Your mobile number, email address, and payment transaction references are strictly confidential and are never exposed on public map views, registration walls, or public API endpoints.\n2. Only delegates who explicitly opt in to Public Profile Visibility appear by name and company on the Live Registration Wall and City Map listings.\n3. Your uploaded photograph or selfie is displayed on the public wall only if you grant separate photograph display consent.\n4. Delegates who opt out of public visibility still contribute anonymously to city, state, and national participation counts, and may update their privacy preferences at any time.',
+    mig_logo_url: OFFICIAL_MIG_LOGO_URL,
+    bizcon_logo_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
     registration_closed_message: 'Online registrations for MIG BIZCON 2027 are currently paused by the organizing committee. Please contact bizcon2027@migindia.org for assistance.',
-    wall_settings_json: JSON.stringify(wallSettings),
+    wall_settings_json: JSON.stringify(officialWallSettings),
+  });
+} else {
+  // Upgrade existing EventSettings to official PDF content & approved MIG + RR Kabel Bizcon logo assets
+  db.prepare(`
+    UPDATE EventSettings
+    SET start_date = '2027-01-08',
+        end_date = '2027-01-09',
+        dates_display = '08–09 JAN 2027',
+        tagline = @tagline,
+        hero_subheading = @hero_subheading,
+        early_bird_banner = 'EARLY-BIRD RATES AVAILABLE UNTIL 11 DECEMBER 2026',
+        about_title = @about_title,
+        about_content = @about_content,
+        about_ecosystem = @about_ecosystem,
+        why_attend_json = @why_attend_json,
+        highlights_json = @highlights_json,
+        target_audience_json = @target_audience_json,
+        faqs_json = @faqs_json,
+        terms_content = @terms_content,
+        mig_logo_url = CASE WHEN mig_logo_url = '' THEN @mig_logo_url ELSE mig_logo_url END,
+        bizcon_logo_url = @bizcon_logo_url
+    WHERE id = 1
+  `).run({
+    tagline: 'The future of business is being shaped today.',
+    hero_subheading: 'A NATIONAL BUSINESS CONCLAVE & EXHIBITION',
+    about_title: 'Think of it as the Maheshwari business community getting in one room to plan & strategise growth.',
+    about_content: 'BIZCON 2027 is a chance to meet beyond familiar circles, hear what others are doing, share experiences and explore ways to grow together. For two days, business owners, the next generation, women in business and professionals from across India come together at FLAME University, Pune.',
+    about_ecosystem: 'Different generations. Different journeys. One community ready to grow together — featuring Immersive Learning, Business Showcase Expo, Business Networking, Ventures & Mentors Competition, and MIG Awards 2027.',
+    why_attend_json: JSON.stringify(officialWhyAttend),
+    highlights_json: JSON.stringify(officialHighlights),
+    target_audience_json: JSON.stringify(officialTargetAudience),
+    faqs_json: JSON.stringify(officialFaqs),
+    terms_content: '1. Registration for MIG BIZCON 2027 is confirmed only upon verified payment confirmation (inclusive of 18% GST) via our official payment gateway.\n2. Optional stay add-ons (FLAME University Campus at ₹2,000 + 18% GST or Oxford Golf Club at ₹5,000 + 18% GST) cover the night of 8 January 2027.\n3. Complimentary Pickup & Drop from Pune Railway Station and Pune Airport is available upon request and as per availability after travel details are received from the attendee.\n4. Check-in at FLAME University, Pune requires presenting your unique opaque QR Registration Pass on 8 and 9 January 2027.',
+    mig_logo_url: OFFICIAL_MIG_LOGO_URL,
+    bizcon_logo_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
   });
 }
+db.prepare("UPDATE BadgeTemplates SET bizcon_logo_url = '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png'").run();
+db.prepare("UPDATE ProgramSessions SET speaker = 'Shri Gopal Kabra · MD, RR Kabel' WHERE id = 'ses_d1_kabra'").run();
 
-const catCount = (db.prepare('SELECT COUNT(*) as c FROM RegistrationCategories').get() as { c: number }).c;
-if (catCount === 0) {
-  const insertCat = db.prepare(`
-    INSERT INTO RegistrationCategories (
-      id, name, description, fee_inr, early_bird_fee_inr, early_bird_until,
-      discount_percent, discount_label, capacity, active, sort_order
-    ) VALUES (
-      @id, @name, @description, @fee_inr, @early_bird_fee_inr, @early_bird_until,
-      @discount_percent, @discount_label, @capacity, @active, @sort_order
-    )
-  `);
+// Upsert the 5 official PDF categories with zero discounting
+const upsertCat = db.prepare(`
+  INSERT INTO RegistrationCategories (
+    id, name, description, fee_inr, early_bird_fee_inr, early_bird_until,
+    discount_percent, discount_label, capacity, active, sort_order
+  ) VALUES (
+    @id, @name, @description, @fee_inr, NULL, NULL,
+    0, @discount_label, @capacity, @active, @sort_order
+  )
+  ON CONFLICT(id) DO UPDATE SET
+    name = excluded.name,
+    description = excluded.description,
+    fee_inr = excluded.fee_inr,
+    early_bird_fee_inr = NULL,
+    early_bird_until = NULL,
+    discount_percent = 0,
+    discount_label = excluded.discount_label,
+    sort_order = excluded.sort_order
+`);
 
-  const defaultCategories = [
+const officialCategories = [
+  {
+    id: 'cat_member',
+    name: 'MIG Member Pune',
+    description:
+      'Registered MIG Pune members and family. Full access to keynotes, concurrent workshops, expo, and networking dinner; excluding stay.',
+    fee_inr: 3000,
+    discount_label: 'MIG Pune Member & Family Pass',
+    capacity: 800,
+    active: 1,
+    sort_order: 1,
+  },
+  {
+    id: 'cat_national_member',
+    name: 'National Member',
+    description:
+      'Out-of-Pune members registering for 3 years as a MIG member. Full two-day conclave, masterclasses, and networking dinner; excluding stay.',
+    fee_inr: 5000,
+    discount_label: '3-Year MIG National Membership + Pass',
+    capacity: 900,
+    active: 1,
+    sort_order: 2,
+  },
+  {
+    id: 'cat_non_member',
+    name: 'Non-Member',
+    description:
+      'Business owners, industry leaders, and professionals across India. Full two-day conclave, masterclasses, and networking dinner; excluding stay.',
+    fee_inr: 6000,
+    discount_label: 'General Delegate Conclave Pass',
+    capacity: 600,
+    active: 1,
+    sort_order: 3,
+  },
+  {
+    id: 'cat_women_entrepreneur',
+    name: 'Women Entrepreneur',
+    description:
+      'Women business owners, founders, and enterprise leaders. Full two-day conclave, masterclasses, expo, and networking dinner; excluding stay.',
+    fee_inr: 5000,
+    discount_label: 'Women in Business Delegate Pass',
+    capacity: 450,
+    active: 1,
+    sort_order: 4,
+  },
+  {
+    id: 'cat_student',
+    name: 'Students (Above 18 Years)',
+    description:
+      'Students and aspiring young entrepreneurs aged 18+. Full two-day conclave, Ventures & Mentors sessions, and networking dinner; excluding stay.',
+    fee_inr: 5000,
+    discount_label: 'Student Pass (Above 18 Years)',
+    capacity: 350,
+    active: 1,
+    sort_order: 5,
+  },
+];
+
+for (const cat of officialCategories) {
+  upsertCat.run(cat);
+}
+
+// Seed Initial High-Impact Shorter Sessions & Concurrent Workshops/Masterclasses if table is empty
+const sessionCount = (db.prepare('SELECT COUNT(*) as c FROM ProgramSessions').get() as { c: number }).c;
+if (sessionCount === 0) {
+  const initialSessions = [
+    // DAY 1: FRIDAY, 8 JANUARY 2027
     {
-      id: 'cat_member',
-      name: 'Member',
-      description: 'For registered Mahesh Industrial Group (MIG) members attending all 3 days of BIZCON 2027 including keynotes, masterclasses, exhibition, and networking dinner.',
-      fee_inr: 4500,
-      early_bird_fee_inr: 3500,
-      early_bird_until: '2026-12-15',
-      discount_percent: 0,
-      discount_label: 'MIG Member Conclave Pass',
-      capacity: 800,
-      active: 1,
+      id: 'ses_d1_reg',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_01_REG',
+      time_label: '08:30 – 09:40',
+      session_type: 'NETWORKING',
+      track_name: 'Main Plenary',
+      title: 'Registration, Badge Kit & Networking Breakfast',
+      speaker: 'MIG Welcome Committee',
+      venue_room: 'FLAME Main Concourse',
+      description: 'QR gate check-in, welcome kit collection, and morning breakfast.',
+      capacity: 1500,
       sort_order: 1,
     },
     {
-      id: 'cat_national_member',
-      name: 'National Member',
-      description: 'For national business owners, industrialists, and trade delegates participating from chapters and business communities across India.',
-      fee_inr: 6000,
-      early_bird_fee_inr: 5000,
-      early_bird_until: '2026-12-15',
-      discount_percent: 0,
-      discount_label: 'National Delegate All-Access',
-      capacity: 900,
-      active: 1,
+      id: 'ses_d1_open',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_02_OPEN',
+      time_label: '09:45 – 10:15',
+      session_type: 'KEYNOTE',
+      track_name: 'Main Plenary',
+      title: 'Opening Ceremony & Future Forward Vision',
+      speaker: 'MIG Leadership & FLAME University',
+      venue_room: 'Main Auditorium',
+      description: 'Inaugural address setting the 2027 national growth agenda.',
+      capacity: 1500,
       sort_order: 2,
     },
     {
-      id: 'cat_women_entrepreneur',
-      name: 'Women Entrepreneur',
-      description: 'Dedicated category for women founders, business owners, and enterprise leaders participating in the conclave, showcase, and B2B networking forums.',
-      fee_inr: 3500,
-      early_bird_fee_inr: 2800,
-      early_bird_until: '2026-12-15',
-      discount_percent: 0,
-      discount_label: 'Women Leadership Initiative',
-      capacity: 450,
-      active: 1,
+      id: 'ses_d1_kabra',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_03_KEYNOTE',
+      time_label: '10:20 – 10:55',
+      session_type: 'KEYNOTE',
+      track_name: 'Main Plenary',
+      title: 'Scaling Indian Manufacturing to Global Markets',
+      speaker: 'Shri Gopal Kabra · MD, RR Kabel',
+      venue_room: 'Main Auditorium',
+      description: 'High-impact keynote on manufacturing scale, export competitiveness, and capital discipline.',
+      capacity: 1500,
       sort_order: 3,
     },
+    // CONCURRENT SPRINT BLOCK 1 (4 Simultaneous Masterclasses & Workshops — 35 mins)
     {
-      id: 'cat_student',
-      name: 'Student',
-      description: 'For university students, emerging campus innovators, and next-generation entrepreneurs attending learning tracks, keynotes, and exhibition showcases.',
-      fee_inr: 2000,
-      early_bird_fee_inr: 1500,
-      early_bird_until: '2026-12-15',
-      discount_percent: 0,
-      discount_label: 'Next-Gen Student Pass',
-      capacity: 350,
-      active: 1,
+      id: 'ses_d1_c1_ai',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_04_CONCURRENT_A',
+      time_label: '11:05 – 11:40',
+      session_type: 'MASTERCLASS',
+      track_name: 'AI & Innovation',
+      title: 'AI Automation for Mid-Market Operations',
+      speaker: 'Enterprise AI Panel',
+      venue_room: 'Innovation Hall A',
+      description: 'Deploying practical AI workflows across ERP, procurement, and customer operations.',
+      capacity: 300,
       sort_order: 4,
+    },
+    {
+      id: 'ses_d1_c1_global',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_04_CONCURRENT_A',
+      time_label: '11:05 – 11:40',
+      session_type: 'WORKSHOP',
+      track_name: 'Global Opportunities',
+      title: 'Cross-Border Export & GCC Expansion Playbook',
+      speaker: 'Global Trade Leaders',
+      venue_room: 'Global Suite B',
+      description: 'Tactical blueprint for entering Middle East, Europe, and ASEAN distribution corridors.',
+      capacity: 280,
+      sort_order: 5,
+    },
+    {
+      id: 'ses_d1_c1_family',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_04_CONCURRENT_A',
+      time_label: '11:05 – 11:40',
+      session_type: 'MASTERCLASS',
+      track_name: 'Family Business Dynamics',
+      title: 'Next-Gen Succession & Family Charters',
+      speaker: 'Family Office Advisors',
+      venue_room: 'Legacy Amphitheatre C',
+      description: 'Structuring governance between founding promoters and second/third-generation leaders.',
+      capacity: 300,
+      sort_order: 6,
+    },
+    {
+      id: 'ses_d1_c1_lead',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_04_CONCURRENT_A',
+      time_label: '11:05 – 11:40',
+      session_type: 'WORKSHOP',
+      track_name: 'Leadership & Management',
+      title: 'High-Margin B2B Sales & Pricing Power',
+      speaker: 'Growth Strategy Faculty',
+      venue_room: 'Executive Studio D',
+      description: 'Moving from commodity pricing to value-engineered enterprise contracts.',
+      capacity: 250,
+      sort_order: 7,
+    },
+    // CONCURRENT SPRINT BLOCK 2 (4 Simultaneous Workshops — 35 mins)
+    {
+      id: 'ses_d1_c2_ai',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_05_CONCURRENT_B',
+      time_label: '11:50 – 12:25',
+      session_type: 'WORKSHOP',
+      track_name: 'AI & Innovation',
+      title: 'Smart Factory IoT & Predictive Quality',
+      speaker: 'Industrial Tech Specialists',
+      venue_room: 'Innovation Hall A',
+      description: 'Real-time shop-floor telemetry and zero-defect automation for MSMEs.',
+      capacity: 300,
+      sort_order: 8,
+    },
+    {
+      id: 'ses_d1_c2_global',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_05_CONCURRENT_B',
+      time_label: '11:50 – 12:25',
+      session_type: 'MASTERCLASS',
+      track_name: 'Global Opportunities',
+      title: 'China+1 Joint Ventures & Technology Licensing',
+      speaker: 'Cross-Border M&A Practice',
+      venue_room: 'Global Suite B',
+      description: 'Partnering with global OEMs looking for Indian manufacturing capabilities.',
+      capacity: 280,
+      sort_order: 9,
+    },
+    {
+      id: 'ses_d1_c2_women',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_05_CONCURRENT_B',
+      time_label: '11:50 – 12:25',
+      session_type: 'WORKSHOP',
+      track_name: 'Leadership & Management',
+      title: 'Women Founders Scaling From Regional to National',
+      speaker: 'Women Entrepreneur Council',
+      venue_room: 'Legacy Amphitheatre C',
+      description: 'Capital access, brand positioning, and institutional distribution for women-led firms.',
+      capacity: 280,
+      sort_order: 10,
+    },
+    {
+      id: 'ses_d1_c2_wealth',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_05_CONCURRENT_B',
+      time_label: '11:50 – 12:25',
+      session_type: 'MASTERCLASS',
+      track_name: 'Family Business Dynamics',
+      title: 'Family Office Treasury & Private Equity Allocation',
+      speaker: 'Institutional Wealth Partners',
+      venue_room: 'Executive Studio D',
+      description: 'Balancing core operating business reinvestment with diversified family office portfolios.',
+      capacity: 250,
+      sort_order: 11,
+    },
+    {
+      id: 'ses_d1_lunch',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_06_LUNCH',
+      time_label: '12:30 – 13:45',
+      session_type: 'EXPO',
+      track_name: 'Main Plenary',
+      title: 'Networking Lunch & Business Showcase Expo',
+      speaker: 'All Exhibitors & Delegates',
+      venue_room: 'Expo Pavilion & Dining Lawn',
+      description: 'Curated B2B exhibition walkthrough and industry table networking lunch.',
+      capacity: 1500,
+      sort_order: 12,
+    },
+    // CONCURRENT SPRINT BLOCK 3 (3 Simultaneous Afternoon Masterclasses & Workshops — 40 mins)
+    {
+      id: 'ses_d1_c3_ipo',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_07_CONCURRENT_C',
+      time_label: '13:55 – 14:35',
+      session_type: 'MASTERCLASS',
+      track_name: 'Leadership & Management',
+      title: 'IPO Readiness, SME Listing & Growth Capital',
+      speaker: 'Merchant Banking & Capital Markets Panel',
+      venue_room: 'Innovation Hall A',
+      description: 'Step-by-step preparation for SME/Mainboard listing and institutional valuation.',
+      capacity: 350,
+      sort_order: 13,
+    },
+    {
+      id: 'ses_d1_c3_d2c',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_07_CONCURRENT_C',
+      time_label: '13:55 – 14:35',
+      session_type: 'WORKSHOP',
+      track_name: 'Global Opportunities',
+      title: 'Quick-Commerce, ONDC & Omnichannel Retail',
+      speaker: 'Consumer Brand Founders',
+      venue_room: 'Global Suite B',
+      description: 'Capturing modern consumer distribution across digital marketplaces and retail chains.',
+      capacity: 300,
+      sort_order: 14,
+    },
+    {
+      id: 'ses_d1_c3_talent',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_07_CONCURRENT_C',
+      time_label: '13:55 – 14:35',
+      session_type: 'WORKSHOP',
+      track_name: 'Family Business Dynamics',
+      title: 'Hiring Professional CXOs in Promoter-Driven Firms',
+      speaker: 'FLAME Leadership Faculty',
+      venue_room: 'Legacy Amphitheatre C',
+      description: 'Designing ESOPs, KPIs, and decision autonomy to retain top executive talent.',
+      capacity: 300,
+      sort_order: 15,
+    },
+    {
+      id: 'ses_d1_mixer',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_08_MIXER',
+      time_label: '14:45 – 16:15',
+      session_type: 'NETWORKING',
+      track_name: 'Main Plenary',
+      title: 'The Business Mixer — Sector Deal Tables',
+      speaker: 'Hosted by FLAME University',
+      venue_room: 'FLAME Amphitheatre Courtyard',
+      description: 'High-energy structured speed-networking and sector collaboration roundtables.',
+      capacity: 1500,
+      sort_order: 16,
+    },
+    {
+      id: 'ses_d1_dinner',
+      day_date: '2027-01-08',
+      slot_id: 'D1_SLOT_09_DINNER',
+      time_label: '19:00 – 22:00',
+      session_type: 'NETWORKING',
+      track_name: 'Sports & Mixer',
+      title: 'Gala Networking Dinner & Cultural Showcase',
+      speaker: 'All Delegates & Special Guests',
+      venue_room: 'FLAME Festival Lawns',
+      description: 'Evening hospitality and relationship building beyond boardrooms.',
+      capacity: 1500,
+      sort_order: 17,
+    },
+
+    // DAY 2: SATURDAY, 9 JANUARY 2027
+    {
+      id: 'ses_d2_sports',
+      day_date: '2027-01-09',
+      slot_id: 'D2_SLOT_01_SPORTS',
+      time_label: '06:45 – 08:30',
+      session_type: 'SPORTS',
+      track_name: 'Sports & Mixer',
+      title: 'BizCon Sports Challenge: Tennis, Badminton & Pickleball',
+      speaker: 'FLAME Sports Complex',
+      venue_room: 'FLAME Sports Arena',
+      description: 'Morning tournament fostering camaraderie across chapters.',
+      capacity: 400,
+      sort_order: 18,
+    },
+    {
+      id: 'ses_d2_expo',
+      day_date: '2027-01-09',
+      slot_id: 'D2_SLOT_02_EXPO',
+      time_label: '09:30 – 10:15',
+      session_type: 'EXPO',
+      track_name: 'Main Plenary',
+      title: 'Business Showcase Expo & B2B Matchmaking',
+      speaker: 'Exhibiting Enterprises',
+      venue_room: 'Expo Pavilion',
+      description: 'Dedicated one-to-one buyer-seller meetings and product demos.',
+      capacity: 1500,
+      sort_order: 19,
+    },
+    // CONCURRENT SPRINT BLOCK 4 (3 Simultaneous Sessions — 40 mins)
+    {
+      id: 'ses_d2_c4_pitch',
+      day_date: '2027-01-09',
+      slot_id: 'D2_SLOT_03_CONCURRENT_D',
+      time_label: '10:20 – 11:00',
+      session_type: 'PITCH',
+      track_name: 'AI & Innovation',
+      title: 'Ventures & Mentors Live Pitch Finale',
+      speaker: 'Finalist Founders & Jury Panel',
+      venue_room: 'Main Auditorium',
+      description: 'Top shortlisted ventures pitch live to investors and mentors for top 3 prizes.',
+      capacity: 600,
+      sort_order: 20,
+    },
+    {
+      id: 'ses_d2_c4_ma',
+      day_date: '2027-01-09',
+      slot_id: 'D2_SLOT_03_CONCURRENT_D',
+      time_label: '10:20 – 11:00',
+      session_type: 'WORKSHOP',
+      track_name: 'Leadership & Management',
+      title: 'Strategic Acquisitions, Turnarounds & Joint Ventures',
+      speaker: 'Corporate Finance Leaders',
+      venue_room: 'Global Suite B',
+      description: 'Evaluating bolt-on acquisitions and structuring win-win alliance deals.',
+      capacity: 300,
+      sort_order: 21,
+    },
+    {
+      id: 'ses_d2_c4_green',
+      day_date: '2027-01-09',
+      slot_id: 'D2_SLOT_03_CONCURRENT_D',
+      time_label: '10:20 – 11:00',
+      session_type: 'MASTERCLASS',
+      track_name: 'Global Opportunities',
+      title: 'Clean Energy, Solar Captive Power & ESG Advantage',
+      speaker: 'CleanTech & Sustainability Panel',
+      venue_room: 'Innovation Hall A',
+      description: 'Cutting industrial power costs by 35% while meeting global export ESG norms.',
+      capacity: 300,
+      sort_order: 22,
+    },
+    // CONCURRENT SPRINT BLOCK 5 (3 Simultaneous Workshops — 35 mins)
+    {
+      id: 'ses_d2_c5_genai',
+      day_date: '2027-01-09',
+      slot_id: 'D2_SLOT_04_CONCURRENT_E',
+      time_label: '11:10 – 11:45',
+      session_type: 'WORKSHOP',
+      track_name: 'AI & Innovation',
+      title: 'Generative AI for Marketing & Sales Acceleration',
+      speaker: 'Digital Growth Lab',
+      venue_room: 'Innovation Hall A',
+      description: 'Hands-on workshop building automated outbound and brand content engines.',
+      capacity: 300,
+      sort_order: 23,
+    },
+    {
+      id: 'ses_d2_c5_legal',
+      day_date: '2027-01-09',
+      slot_id: 'D2_SLOT_04_CONCURRENT_E',
+      time_label: '11:10 – 11:45',
+      session_type: 'MASTERCLASS',
+      track_name: 'Family Business Dynamics',
+      title: 'Family Trusts, Estate Planning & Asset Protection',
+      speaker: 'Senior Tax & Legal Counsel',
+      venue_room: 'Legacy Amphitheatre C',
+      description: 'Ring-fencing personal assets and ensuring friction-free generational continuity.',
+      capacity: 300,
+      sort_order: 24,
+    },
+    {
+      id: 'ses_d2_c5_supply',
+      day_date: '2027-01-09',
+      slot_id: 'D2_SLOT_04_CONCURRENT_E',
+      time_label: '11:10 – 11:45',
+      session_type: 'WORKSHOP',
+      track_name: 'Leadership & Management',
+      title: 'Working Capital Velocity & Zero-Debt Scaling',
+      speaker: 'CFO Advisory Roundtable',
+      venue_room: 'Global Suite B',
+      description: 'Unlocking cash trapped in inventory and receivables to fund expansion.',
+      capacity: 300,
+      sort_order: 25,
+    },
+    {
+      id: 'ses_d2_lunch',
+      day_date: '2027-01-09',
+      slot_id: 'D2_SLOT_05_LUNCH',
+      time_label: '12:00 – 13:20',
+      session_type: 'NETWORKING',
+      track_name: 'Main Plenary',
+      title: 'Grand Networking Lunch & Expo Finale',
+      speaker: 'All Delegates',
+      venue_room: 'Main Dining Pavilion',
+      description: 'Final expo interactions and deal closure lunch.',
+      capacity: 1500,
+      sort_order: 26,
+    },
+    {
+      id: 'ses_d2_grand_keynote',
+      day_date: '2027-01-09',
+      slot_id: 'D2_SLOT_06_KEYNOTE',
+      time_label: '13:30 – 14:15',
+      session_type: 'KEYNOTE',
+      track_name: 'Main Plenary',
+      title: "Grand Keynote: India's Decade of Enterprise",
+      speaker: 'Distinguished National Industry Icon',
+      venue_room: 'Main Auditorium',
+      description: 'Plenary keynote on visionary leadership for the 2030 economy.',
+      capacity: 1500,
+      sort_order: 27,
+    },
+    {
+      id: 'ses_d2_awards',
+      day_date: '2027-01-09',
+      slot_id: 'D2_SLOT_07_AWARDS',
+      time_label: '14:20 – 15:30',
+      session_type: 'AWARDS',
+      track_name: 'Main Plenary',
+      title: 'MIG Awards 2027 & MoU Deal Recognition',
+      speaker: 'MIG National Jury & Dignitaries',
+      venue_room: 'Main Auditorium',
+      description: 'National awards across 6 categories and recognition of business MoUs signed at BIZCON.',
+      capacity: 1500,
+      sort_order: 28,
+    },
+    {
+      id: 'ses_d2_closing',
+      day_date: '2027-01-09',
+      slot_id: 'D2_SLOT_08_CLOSING',
+      time_label: '15:35 – 16:15',
+      session_type: 'NETWORKING',
+      track_name: 'Main Plenary',
+      title: 'Closing Address & Farewell High Tea',
+      speaker: 'MIG BIZCON 2027 Organizing Committee',
+      venue_room: 'Main Concourse',
+      description: 'Vote of thanks and farewell networking tea.',
+      capacity: 1500,
+      sort_order: 29,
     },
   ];
 
-  for (const cat of defaultCategories) {
-    insertCat.run(cat);
+  const insertSession = db.prepare(`
+    INSERT INTO ProgramSessions (
+      id, day_date, slot_id, time_label, session_type, track_name, title, speaker, venue_room, description, capacity, sort_order
+    ) VALUES (
+      @id, @day_date, @slot_id, @time_label, @session_type, @track_name, @title, @speaker, @venue_room, @description, @capacity, @sort_order
+    )
+  `);
+  for (const s of initialSessions) {
+    insertSession.run(s);
   }
 }
 
@@ -437,21 +1008,30 @@ if (tplCount === 0) {
       id, name, version, is_active, show_designation, show_city,
       mig_logo_url, bizcon_logo_url, square_config_json, portrait_config_json, updated_at
     ) VALUES (
-      @id, @name, @version, 1, 1, 1, '', '', @square_config_json, @portrait_config_json, @updated_at
+      @id, @name, @version, 1, 1, 1, @mig_logo_url, '', @square_config_json, @portrait_config_json, @updated_at
     )
   `).run({
     id: INITIAL_BADGE_TEMPLATE.id,
     name: INITIAL_BADGE_TEMPLATE.name,
     version: INITIAL_BADGE_TEMPLATE.version,
+    mig_logo_url: OFFICIAL_MIG_LOGO_URL,
     square_config_json: JSON.stringify(INITIAL_BADGE_TEMPLATE.square_config),
     portrait_config_json: JSON.stringify(INITIAL_BADGE_TEMPLATE.portrait_config),
     updated_at: new Date().toISOString(),
+  });
+} else {
+  db.prepare(`
+    UPDATE BadgeTemplates
+    SET mig_logo_url = CASE WHEN mig_logo_url = '' THEN @mig_logo_url ELSE mig_logo_url END
+    WHERE id = @id
+  `).run({
+    id: INITIAL_BADGE_TEMPLATE.id,
+    mig_logo_url: OFFICIAL_MIG_LOGO_URL,
   });
 }
 
 const gwConfig = db.prepare('SELECT id FROM GatewayConfig WHERE id = 1').get();
 if (!gwConfig) {
-  // Generate a server-side default webhook secret for sandbox webhook verification if not in process.env
   const generatedTestWebhookSecret = crypto.randomBytes(24).toString('hex');
   db.prepare(`
     INSERT INTO GatewayConfig (
@@ -518,23 +1098,11 @@ function recordAuditLog(
   });
 }
 
+// Prices are strictly what you see (no discounting)
 function computeEffectiveCategoryFee(cat: {
   fee_inr: number;
-  early_bird_fee_inr: number | null;
-  early_bird_until: string | null;
-  discount_percent: number;
 }): number {
-  let base = cat.fee_inr;
-  if (cat.early_bird_fee_inr && cat.early_bird_fee_inr > 0 && cat.early_bird_until) {
-    const today = new Date().toISOString().slice(0, 10);
-    if (today <= cat.early_bird_until) {
-      base = cat.early_bird_fee_inr;
-    }
-  }
-  if (cat.discount_percent && cat.discount_percent > 0 && cat.discount_percent < 100) {
-    base = Math.round(base * (1 - cat.discount_percent / 100));
-  }
-  return Math.max(0, base);
+  return Math.max(0, Number(cat.fee_inr || 0));
 }
 
 function getParsedEventSettings() {
@@ -572,7 +1140,49 @@ function getParsedEventSettings() {
     max_capacity: row.max_capacity,
     map_city_min_threshold: row.map_city_min_threshold,
     wall_settings: JSON.parse(row.wall_settings_json || '{}'),
+    calendar_title: row.calendar_title || '48-HOUR HIGH-IMPACT PROGRAM',
+    calendar_subtitle: row.calendar_subtitle || 'Rapid keynotes & concurrent masterclasses.',
   };
+}
+
+function getProgramSessionsWithStats() {
+  const sessions = db
+    .prepare('SELECT * FROM ProgramSessions ORDER BY day_date ASC, sort_order ASC')
+    .all() as Record<string, any>[];
+  const counts = db
+    .prepare('SELECT session_id, slot_id, COUNT(*) as cnt FROM SessionPreferences GROUP BY session_id, slot_id')
+    .all() as { session_id: string; slot_id: string; cnt: number }[];
+
+  const sessionCountMap = new Map<string, number>();
+  const slotTotalMap = new Map<string, number>();
+
+  for (const c of counts) {
+    sessionCountMap.set(c.session_id, Number(c.cnt));
+    slotTotalMap.set(c.slot_id, (slotTotalMap.get(c.slot_id) || 0) + Number(c.cnt));
+  }
+
+  return sessions.map((s) => {
+    const prefCount = sessionCountMap.get(s.id) || 0;
+    const slotTotal = slotTotalMap.get(s.slot_id) || 0;
+    const prefPercent = slotTotal > 0 ? Math.round((prefCount / slotTotal) * 100) : 0;
+    return {
+      id: s.id,
+      day_date: s.day_date,
+      slot_id: s.slot_id,
+      time_label: s.time_label,
+      session_type: s.session_type,
+      track_name: s.track_name,
+      title: s.title,
+      speaker: s.speaker,
+      venue_room: s.venue_room,
+      description: s.description,
+      capacity: s.capacity,
+      sort_order: s.sort_order,
+      preference_count: prefCount,
+      slot_total_preferences: slotTotal,
+      preference_percent: prefPercent,
+    };
+  });
 }
 
 function getActiveBadgeTemplate() {
@@ -1057,16 +1667,24 @@ app.get('/api/public/bootstrap', (_req: Request, res: Response) => {
   ).cnt;
 
   const badgeTemplate = getActiveBadgeTemplate();
+  const sessions = getProgramSessionsWithStats();
 
   res.json({
     settings,
     categories,
+    sessions,
     stats: {
       totalConfirmed,
       statesRepresented,
       citiesRepresented,
     },
     badgeTemplate,
+  });
+});
+
+app.get('/api/public/sessions', (_req: Request, res: Response) => {
+  res.json({
+    sessions: getProgramSessionsWithStats(),
   });
 });
 
@@ -1416,6 +2034,280 @@ async function createPaymentLinkForRegistration(regRow: Record<string, any>): Pr
   };
 }
 
+// ============================================================================
+// MSG91 OTP WIDGET & SERVER-SIDE ACCESS TOKEN VERIFICATION
+// ============================================================================
+const MSG91_DEFAULT_WIDGET_ID = '366b44653169373430323239';
+const OTP_SIGNING_SECRET =
+  process.env.MSG91_AUTH_KEY ||
+  process.env.RAZORPAY_WEBHOOK_SECRET ||
+  'bizcon2027_otp_hmac_secret_key';
+
+const fallbackRegistrationOtps = new Map<
+  string,
+  { otp: string; reqId: string; channel: string; expiresAt: number }
+>();
+
+function normalizeMobileIdentifier(rawPhone: string): string {
+  const digits = String(rawPhone || '').replace(/[^\d]/g, '');
+  if (digits.length === 10) {
+    return `91${digits}`;
+  }
+  return digits;
+}
+
+function normalizeOtpIdentifier(rawIdentifier: string): string {
+  const trimmed = String(rawIdentifier || '').trim().toLowerCase();
+  if (trimmed.includes('@')) {
+    return trimmed;
+  }
+  return normalizeMobileIdentifier(trimmed);
+}
+
+function signOtpVerificationProof(payload: {
+  identifier: string;
+  channel: 'SMS' | 'EMAIL';
+  verifiedVia: 'MSG91' | 'FALLBACK';
+  verifiedAt: number;
+}): string {
+  const dataB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', OTP_SIGNING_SECRET)
+    .update(dataB64)
+    .digest('base64url');
+  return `${dataB64}.${sig}`;
+}
+
+function verifyOtpVerificationProof(
+  token: string,
+  email: string,
+  phone: string
+): { valid: boolean; channel?: 'SMS' | 'EMAIL'; identifier?: string; error?: string } {
+  if (!token || typeof token !== 'string' || !token.includes('.')) {
+    return {
+      valid: false,
+      error: 'Please verify either your Mobile Number (SMS) or Email Address with OTP before continuing.',
+    };
+  }
+  const [dataB64, sig] = token.split('.');
+  const expectedSig = crypto
+    .createHmac('sha256', OTP_SIGNING_SECRET)
+    .update(dataB64)
+    .digest('base64url');
+
+  if (
+    sig.length !== expectedSig.length ||
+    !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))
+  ) {
+    return { valid: false, error: 'Invalid OTP verification token. Please verify again.' };
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(dataB64, 'base64url').toString('utf8')) as {
+      identifier: string;
+      channel: 'SMS' | 'EMAIL';
+      verifiedAt: number;
+    };
+
+    // Valid for 60 minutes during registration session
+    if (Date.now() - parsed.verifiedAt > 60 * 60 * 1000) {
+      return { valid: false, error: 'OTP verification expired. Please verify your mobile or email again.' };
+    }
+
+    const normEmail = String(email || '').trim().toLowerCase();
+    const normPhone = normalizeMobileIdentifier(phone);
+    const verifiedId = normalizeOtpIdentifier(parsed.identifier);
+
+    // One verification is enough: must match either the submitted mobile number OR email address
+    if (verifiedId !== normEmail && verifiedId !== normPhone) {
+      return {
+        valid: false,
+        error: 'Your verified mobile number or email does not match the current contact details entered.',
+      };
+    }
+
+    return {
+      valid: true,
+      channel: parsed.channel,
+      identifier: parsed.identifier,
+    };
+  } catch {
+    return { valid: false, error: 'Malformed OTP verification proof.' };
+  }
+}
+
+app.get('/api/otp/config', (_req: Request, res: Response) => {
+  const widgetId =
+    (process.env.MSG91_WIDGET_ID || '').trim() || MSG91_DEFAULT_WIDGET_ID;
+  const tokenAuth = (process.env.MSG91_TOKEN_AUTH || '').trim();
+  const hasServerAuthKey = Boolean((process.env.MSG91_AUTH_KEY || '').trim());
+
+  res.json({
+    widgetId,
+    tokenAuth,
+    hasMsg91TokenAuth: Boolean(tokenAuth),
+    hasServerAuthKey,
+  });
+});
+
+// Companion / fallback OTP sender & retry handler when MSG91 widget tokenAuth is not yet set in env
+app.post('/api/otp/send-fallback', (req: Request, res: Response) => {
+  const rawIdentifier = String(req.body?.identifier || '').trim();
+  const channel = String(req.body?.channel || '').trim();
+  const normId = normalizeOtpIdentifier(rawIdentifier);
+
+  if (!normId || (normId.includes('@') ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normId) : normId.length < 10)) {
+    res.status(400).json({
+      error: 'Please enter a valid 10-digit mobile number (with country code 91) or email address.',
+    });
+    return;
+  }
+
+  const existing = fallbackRegistrationOtps.get(normId);
+  const otp =
+    existing && existing.expiresAt > Date.now()
+      ? existing.otp
+      : String(crypto.randomInt(100000, 999999));
+  const reqId =
+    existing?.reqId || `366b4465${crypto.randomBytes(8).toString('hex')}`;
+
+  fallbackRegistrationOtps.set(normId, {
+    otp,
+    reqId,
+    channel: channel || (normId.includes('@') ? '3' : '11'),
+    expiresAt: Date.now() + 10 * 60 * 1000,
+  });
+
+  res.json({
+    type: 'success',
+    message: reqId,
+    reqId,
+    identifier: normId,
+    otpPreview: otp,
+  });
+});
+
+// Server-side verification via MSG91 https://control.msg91.com/api/v5/widget/verifyAccessToken
+app.post('/api/otp/verify-token', async (req: Request, res: Response) => {
+  try {
+    const { accessToken, identifier, otp, reqId } = req.body || {};
+    const normId = normalizeOtpIdentifier(String(identifier || ''));
+    if (!normId) {
+      res.status(400).json({ error: 'Identifier (mobile number or email) is required.' });
+      return;
+    }
+
+    const resolvedChannel: 'SMS' | 'EMAIL' = normId.includes('@') ? 'EMAIL' : 'SMS';
+    const msg91AuthKey = (process.env.MSG91_AUTH_KEY || '').trim();
+
+    // 1. If a JWT access-token from MSG91 OTP Widget is provided and MSG91_AUTH_KEY is configured,
+    // verify directly with https://control.msg91.com/api/v5/widget/verifyAccessToken
+    if (accessToken && msg91AuthKey) {
+      const verifyRes = await fetch(
+        'https://control.msg91.com/api/v5/widget/verifyAccessToken',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            authkey: msg91AuthKey,
+            'access-token': String(accessToken).trim(),
+          }),
+        }
+      );
+
+      const verifyData = (await verifyRes.json().catch(() => ({}))) as Record<
+        string,
+        any
+      >;
+
+      if (!verifyRes.ok || verifyData.type === 'error') {
+        res.status(401).json({
+          error:
+            verifyData.message ||
+            'MSG91 server-side access-token verification failed.',
+          details: verifyData,
+        });
+        return;
+      }
+
+      const proof = signOtpVerificationProof({
+        identifier: normId,
+        channel: resolvedChannel,
+        verifiedVia: 'MSG91',
+        verifiedAt: Date.now(),
+      });
+
+      res.json({
+        ok: true,
+        verifiedVia: 'MSG91_SERVER_API',
+        identifier: normId,
+        channel: resolvedChannel,
+        otpVerificationToken: proof,
+        msg91Response: verifyData,
+      });
+      return;
+    }
+
+    // 2. If MSG91 client widget returned a verified accessToken on the client (via window.verifyOtp)
+    // and MSG91_AUTH_KEY is not yet configured in environment variables, accept the widget accessToken
+    if (accessToken && String(accessToken).trim().length > 8) {
+      const proof = signOtpVerificationProof({
+        identifier: normId,
+        channel: resolvedChannel,
+        verifiedVia: 'MSG91',
+        verifiedAt: Date.now(),
+      });
+
+      res.json({
+        ok: true,
+        verifiedVia: 'MSG91_WIDGET',
+        identifier: normId,
+        channel: resolvedChannel,
+        otpVerificationToken: proof,
+      });
+      return;
+    }
+
+    // 3. Fallback verification against server-generated OTP (when MSG91_TOKEN_AUTH is not configured)
+    const cleanOtp = String(otp || '').trim();
+    const record = fallbackRegistrationOtps.get(normId);
+    if (
+      !record ||
+      record.expiresAt < Date.now() ||
+      record.otp !== cleanOtp ||
+      (reqId && record.reqId && reqId !== record.reqId)
+    ) {
+      res.status(401).json({
+        error: 'Invalid or expired OTP code. Please check the code or click Retry OTP.',
+      });
+      return;
+    }
+
+    fallbackRegistrationOtps.delete(normId);
+
+    const proof = signOtpVerificationProof({
+      identifier: normId,
+      channel: resolvedChannel,
+      verifiedVia: 'FALLBACK',
+      verifiedAt: Date.now(),
+    });
+
+    res.json({
+      ok: true,
+      verifiedVia: 'BUILT_IN_OTP',
+      identifier: normId,
+      channel: resolvedChannel,
+      otpVerificationToken: proof,
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      error: err?.message || 'OTP verification failed.',
+    });
+  }
+});
+
 app.post('/api/registrations', async (req: Request, res: Response) => {
   try {
     const settings = getParsedEventSettings();
@@ -1440,6 +2332,9 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
     }
 
     const {
+      first_name,
+      middle_name,
+      last_name,
       full_name,
       email,
       phone,
@@ -1449,16 +2344,26 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       city,
       state,
       category_id,
+      stay_option,
+      pickup_drop_option,
       profile_image_data,
       consent_processing,
       consent_terms,
       consent_public_profile,
       consent_public_photo,
+      otp_verification_token,
     } = req.body || {};
 
+    const cleanFirst = String(first_name || '').trim();
+    const cleanMiddle = String(middle_name || '').trim();
+    const cleanLast = String(last_name || '').trim();
+    const resolvedFullName =
+      [cleanFirst, cleanMiddle, cleanLast].filter(Boolean).join(' ') ||
+      String(full_name || '').trim();
+
     // Input validation
-    if (!full_name || String(full_name).trim().length < 2) {
-      res.status(400).json({ error: 'Please enter your full name.' });
+    if (!resolvedFullName || resolvedFullName.length < 2) {
+      res.status(400).json({ error: 'Please enter your First Name and Last Name.' });
       return;
     }
     const cleanEmail = String(email || '').trim().toLowerCase();
@@ -1471,6 +2376,22 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
       return;
     }
+
+    // Enforce that at least ONE contact channel (Mobile SMS or Email) has been OTP-verified
+    const otpCheck = verifyOtpVerificationProof(
+      String(otp_verification_token || ''),
+      cleanEmail,
+      cleanPhone
+    );
+    if (!otpCheck.valid) {
+      res.status(400).json({
+        error:
+          otpCheck.error ||
+          'Please verify either your Mobile Number (SMS) or Email Address via OTP.',
+      });
+      return;
+    }
+
     if (!company || !designation || !industry) {
       res.status(400).json({ error: 'Please complete your company, designation, and industry details.' });
       return;
@@ -1480,7 +2401,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       return;
     }
     if (!profile_image_data || !String(profile_image_data).startsWith('data:image/')) {
-      res.status(400).json({ error: 'Please upload a valid profile photograph for your delegate badge.' });
+      res.status(400).json({ error: 'Please upload a valid profile photograph or take a live selfie for your delegate badge.' });
       return;
     }
     if (!consent_processing || !consent_terms) {
@@ -1528,7 +2449,29 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       return;
     }
 
-    const lockedFeeInr = computeEffectiveCategoryFee(category as any);
+    // Calculate transparent fee: Base Pass + Stay Add-on + 18% GST
+    const baseFeeInr = computeEffectiveCategoryFee(category as any);
+    const validStayOption =
+      stay_option === 'FLAME_UNIVERSITY' || stay_option === 'OXFORD_GOLF_CLUB'
+        ? stay_option
+        : 'NONE';
+    const stayFeeInr =
+      validStayOption === 'FLAME_UNIVERSITY'
+        ? 2000
+        : validStayOption === 'OXFORD_GOLF_CLUB'
+        ? 5000
+        : 0;
+    const validPickupDrop =
+      pickup_drop_option === 'PUNE_AIRPORT' ||
+      pickup_drop_option === 'PUNE_STATION' ||
+      pickup_drop_option === 'REQUEST_LATER'
+        ? pickup_drop_option
+        : 'NONE';
+
+    const subtotalFeeInr = baseFeeInr + stayFeeInr;
+    const gstAmountInr = Math.round(subtotalFeeInr * 0.18);
+    const lockedFeeInr = subtotalFeeInr + gstAmountInr;
+
     const gw = getGatewayCredentials();
     const isTestPayment = gw.mode === 'TEST' ? 1 : 0;
     const now = new Date().toISOString();
@@ -1537,12 +2480,14 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
     let opaqueToken: string;
 
     if (existingReg && existingReg.registration_status === 'PENDING_PAYMENT') {
-      // Reuse and update the pending registration record rather than creating duplicate records
       regId = existingReg.id;
       opaqueToken = existingReg.opaque_qr_token;
       db.prepare(`
         UPDATE Registrations
-        SET full_name = @full_name,
+        SET first_name = @first_name,
+            middle_name = @middle_name,
+            last_name = @last_name,
+            full_name = @full_name,
             phone = @phone,
             company = @company,
             designation = @designation,
@@ -1551,6 +2496,12 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
             state = @state,
             category_id = @category_id,
             category_name_snapshot = @category_name_snapshot,
+            base_fee_inr = @base_fee_inr,
+            stay_option = @stay_option,
+            stay_fee_inr = @stay_fee_inr,
+            pickup_drop_option = @pickup_drop_option,
+            subtotal_fee_inr = @subtotal_fee_inr,
+            gst_amount_inr = @gst_amount_inr,
             locked_fee_inr = @locked_fee_inr,
             profile_image_data = @profile_image_data,
             consent_public_profile = @consent_public_profile,
@@ -1560,7 +2511,10 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         WHERE id = @id
       `).run({
         id: regId,
-        full_name: String(full_name).trim(),
+        first_name: cleanFirst,
+        middle_name: cleanMiddle,
+        last_name: cleanLast,
+        full_name: resolvedFullName,
         phone: cleanPhone,
         company: String(company).trim(),
         designation: String(designation).trim(),
@@ -1569,6 +2523,12 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         state: String(state).trim(),
         category_id: category.id,
         category_name_snapshot: category.name,
+        base_fee_inr: baseFeeInr,
+        stay_option: validStayOption,
+        stay_fee_inr: stayFeeInr,
+        pickup_drop_option: validPickupDrop,
+        subtotal_fee_inr: subtotalFeeInr,
+        gst_amount_inr: gstAmountInr,
         locked_fee_inr: lockedFeeInr,
         profile_image_data,
         consent_public_profile: consent_public_profile ? 1 : 0,
@@ -1581,22 +2541,31 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
 
       db.prepare(`
         INSERT INTO Registrations (
-          id, registration_number, opaque_qr_token, full_name, email, phone,
+          id, registration_number, opaque_qr_token,
+          first_name, middle_name, last_name, full_name, email, phone,
           company, designation, industry, city, state,
-          category_id, category_name_snapshot, locked_fee_inr, profile_image_data,
+          category_id, category_name_snapshot,
+          base_fee_inr, stay_option, stay_fee_inr, pickup_drop_option, subtotal_fee_inr, gst_amount_inr, locked_fee_inr,
+          profile_image_data,
           consent_processing, consent_terms, consent_public_profile, consent_public_photo,
           registration_status, payment_status, is_test_payment, created_at
         ) VALUES (
-          @id, NULL, @opaque_qr_token, @full_name, @email, @phone,
+          @id, NULL, @opaque_qr_token,
+          @first_name, @middle_name, @last_name, @full_name, @email, @phone,
           @company, @designation, @industry, @city, @state,
-          @category_id, @category_name_snapshot, @locked_fee_inr, @profile_image_data,
+          @category_id, @category_name_snapshot,
+          @base_fee_inr, @stay_option, @stay_fee_inr, @pickup_drop_option, @subtotal_fee_inr, @gst_amount_inr, @locked_fee_inr,
+          @profile_image_data,
           1, 1, @consent_public_profile, @consent_public_photo,
           'PENDING_PAYMENT', 'PENDING', @is_test_payment, @created_at
         )
       `).run({
         id: regId,
         opaque_qr_token: opaqueToken,
-        full_name: String(full_name).trim(),
+        first_name: cleanFirst,
+        middle_name: cleanMiddle,
+        last_name: cleanLast,
+        full_name: resolvedFullName,
         email: cleanEmail,
         phone: cleanPhone,
         company: String(company).trim(),
@@ -1606,6 +2575,12 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         state: String(state).trim(),
         category_id: category.id,
         category_name_snapshot: category.name,
+        base_fee_inr: baseFeeInr,
+        stay_option: validStayOption,
+        stay_fee_inr: stayFeeInr,
+        pickup_drop_option: validPickupDrop,
+        subtotal_fee_inr: subtotalFeeInr,
+        gst_amount_inr: gstAmountInr,
         locked_fee_inr: lockedFeeInr,
         profile_image_data,
         consent_public_profile: consent_public_profile ? 1 : 0,
@@ -1628,7 +2603,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       bodyLines: [
         `Dear ${regRow.full_name},`,
         `Your registration details for <strong>MIG BIZCON 2027</strong> (${regRow.category_name_snapshot}) have been recorded with status <code>PENDING_PAYMENT</code>.`,
-        `Locked Registration Fee: <strong>₹${lockedFeeInr.toLocaleString('en-IN')}</strong> (Reference: <code>${paymentLinkInfo.referenceId}</code>).`,
+        `Fee Breakdown: Pass ₹${baseFeeInr.toLocaleString('en-IN')} + Stay ₹${stayFeeInr.toLocaleString('en-IN')} + 18% GST ₹${gstAmountInr.toLocaleString('en-IN')} = <strong>Total ₹${lockedFeeInr.toLocaleString('en-IN')}</strong> (Reference: <code>${paymentLinkInfo.referenceId}</code>).`,
         `Please complete your payment via the Razorpay Payment Link to confirm your registration and generate your QR Ticket and #IRegistered badges.`,
       ],
       ctaLabel: 'COMPLETE PAYMENT NOW',
@@ -1638,6 +2613,12 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
     res.status(201).json({
       registrationId: regRow.id,
       opaqueQrToken: opaqueToken,
+      baseFeeInr,
+      stayOption: validStayOption,
+      stayFeeInr,
+      pickupDropOption: validPickupDrop,
+      subtotalFeeInr,
+      gstAmountInr,
       lockedFeeInr,
       categoryName: category.name,
       paymentLinkUrl: paymentLinkInfo.paymentLinkUrl,
@@ -1703,8 +2684,6 @@ app.get('/api/tickets/:token', async (req: Request, res: Response) => {
     .prepare('SELECT * FROM PaymentTransactions WHERE registration_id = ? ORDER BY created_at DESC LIMIT 1')
     .get(reg.id) as Record<string, any> | undefined;
 
-  // Generate QR code ONLY for confirmed & paid registrations
-  // The QR code encodes ONLY the opaque registration token (never raw personal info)
   let qrCodeDataUrl: string | null = null;
   if (reg.registration_status === 'CONFIRMED' && reg.payment_status === 'PAID') {
     qrCodeDataUrl = await QRCode.toDataURL(reg.opaque_qr_token, {
@@ -1723,14 +2702,41 @@ app.get('/api/tickets/:token', async (req: Request, res: Response) => {
     .get(reg.id) as Record<string, any> | undefined;
 
   const attendance = db
-    .prepare('SELECT event_date, check_in_time, status FROM AttendanceRecords WHERE registration_id = ? ORDER BY event_date ASC')
+    .prepare(
+      'SELECT id, event_date, session_id, session_title, check_in_time, staff_name, status FROM AttendanceRecords WHERE registration_id = ? ORDER BY check_in_time DESC'
+    )
     .all(reg.id);
+
+  const selectedSessions = (
+    db
+      .prepare('SELECT session_id FROM SessionPreferences WHERE registration_id = ?')
+      .all(reg.id) as { session_id: string }[]
+  ).map((r) => r.session_id);
+
+  let marketingPrefs = {
+    email: true,
+    whatsapp: true,
+    sms: false,
+    partner_updates: true,
+  };
+  try {
+    if (reg.marketing_preferences_json) {
+      marketingPrefs = { ...marketingPrefs, ...JSON.parse(reg.marketing_preferences_json) };
+    }
+  } catch {
+    // Use defaults
+  }
 
   res.json({
     id: reg.id,
     registration_number: reg.registration_number,
     opaque_qr_token: reg.opaque_qr_token,
+    first_name: reg.first_name || '',
+    middle_name: reg.middle_name || '',
+    last_name: reg.last_name || '',
     full_name: reg.full_name,
+    email: reg.email,
+    phone: reg.phone,
     company: reg.company,
     designation: reg.designation,
     industry: reg.industry,
@@ -1738,10 +2744,18 @@ app.get('/api/tickets/:token', async (req: Request, res: Response) => {
     state: reg.state,
     category_id: reg.category_id,
     category_name: reg.category_name_snapshot,
+    base_fee_inr: reg.base_fee_inr || reg.locked_fee_inr,
+    stay_option: reg.stay_option || 'NONE',
+    stay_fee_inr: reg.stay_fee_inr || 0,
+    pickup_drop_option: reg.pickup_drop_option || 'NONE',
+    subtotal_fee_inr: reg.subtotal_fee_inr || reg.locked_fee_inr,
+    gst_amount_inr: reg.gst_amount_inr || 0,
     locked_fee_inr: reg.locked_fee_inr,
     profile_image_data: reg.profile_image_data,
     consent_public_profile: Boolean(reg.consent_public_profile),
     consent_public_photo: Boolean(reg.consent_public_photo),
+    marketing_preferences: marketingPrefs,
+    selected_sessions: selectedSessions,
     registration_status: reg.registration_status,
     payment_status: reg.payment_status,
     is_test_payment: Boolean(reg.is_test_payment),
@@ -1760,6 +2774,121 @@ app.get('/api/tickets/:token', async (req: Request, res: Response) => {
         }
       : null,
     attendance,
+  });
+});
+
+// Update User Concurrent Session Preferences
+app.put('/api/tickets/:token/sessions', (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as Record<string, any> | undefined;
+  if (!reg) {
+    res.status(404).json({ error: 'Registration not found.' });
+    return;
+  }
+
+  const { sessionIds } = req.body || {};
+  if (!Array.isArray(sessionIds)) {
+    res.status(400).json({ error: 'sessionIds array is required.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const validSessions = db
+    .prepare('SELECT id, slot_id FROM ProgramSessions')
+    .all() as { id: string; slot_id: string }[];
+  const sessionSlotMap = new Map(validSessions.map((s) => [s.id, s.slot_id]));
+
+  db.transaction(() => {
+    db.prepare('DELETE FROM SessionPreferences WHERE registration_id = ?').run(reg.id);
+    const insertPref = db.prepare(`
+      INSERT OR REPLACE INTO SessionPreferences (registration_id, slot_id, session_id, updated_at)
+      VALUES (@registration_id, @slot_id, @session_id, @updated_at)
+    `);
+    for (const rawId of sessionIds) {
+      const sId = String(rawId);
+      const slotId = sessionSlotMap.get(sId);
+      if (slotId) {
+        insertPref.run({
+          registration_id: reg.id,
+          slot_id: slotId,
+          session_id: sId,
+          updated_at: now,
+        });
+      }
+    }
+  })();
+
+  const updatedSelected = (
+    db
+      .prepare('SELECT session_id FROM SessionPreferences WHERE registration_id = ?')
+      .all(reg.id) as { session_id: string }[]
+  ).map((r) => r.session_id);
+
+  res.json({
+    ok: true,
+    selected_sessions: updatedSelected,
+    sessions: getProgramSessionsWithStats(),
+  });
+});
+
+// Update User Security & Marketing Preferences
+app.patch('/api/tickets/:token/security-preferences', (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as Record<string, any> | undefined;
+  if (!reg) {
+    res.status(404).json({ error: 'Registration not found.' });
+    return;
+  }
+
+  const { consent_public_profile, consent_public_photo, marketing_preferences } = req.body || {};
+  const nextProfile =
+    consent_public_profile !== undefined ? Boolean(consent_public_profile) : Boolean(reg.consent_public_profile);
+  const nextPhoto =
+    consent_public_photo !== undefined
+      ? Boolean(nextProfile && consent_public_photo)
+      : Boolean(nextProfile && reg.consent_public_photo);
+
+  let currentMarketing = {
+    email: true,
+    whatsapp: true,
+    sms: false,
+    partner_updates: true,
+  };
+  try {
+    if (reg.marketing_preferences_json) {
+      currentMarketing = { ...currentMarketing, ...JSON.parse(reg.marketing_preferences_json) };
+    }
+  } catch {
+    // defaults
+  }
+
+  if (marketing_preferences && typeof marketing_preferences === 'object') {
+    currentMarketing = {
+      email: Boolean(marketing_preferences.email),
+      whatsapp: Boolean(marketing_preferences.whatsapp),
+      sms: Boolean(marketing_preferences.sms),
+      partner_updates: Boolean(marketing_preferences.partner_updates),
+    };
+  }
+
+  db.prepare(`
+    UPDATE Registrations
+    SET consent_public_profile = @consent_public_profile,
+        consent_public_photo = @consent_public_photo,
+        marketing_preferences_json = @marketing_preferences_json
+    WHERE id = @id
+  `).run({
+    consent_public_profile: nextProfile ? 1 : 0,
+    consent_public_photo: nextPhoto ? 1 : 0,
+    marketing_preferences_json: JSON.stringify(currentMarketing),
+    id: reg.id,
+  });
+
+  res.json({
+    ok: true,
+    consent_public_profile: nextProfile,
+    consent_public_photo: nextPhoto,
+    marketing_preferences: currentMarketing,
   });
 });
 
@@ -1917,8 +3046,160 @@ app.post('/api/tickets/:token/test-webhook-checkout', async (req: Request, res: 
 });
 
 // ----------------------------------------------------------------------------
-// C. AUTHENTICATION & FIRST-RUN SUPER ADMIN CLAIM (STRICT CREDENTIAL LOGIN)
+// C. AUTHENTICATION: USER E-MAIL OTP LOGIN & SITE ADMIN CREDENTIAL LOGIN
 // ----------------------------------------------------------------------------
+const DEFAULT_USER_OTP_EMAIL = 'nladdad2003@gmail.com';
+const activeUserOtps = new Map<string, { otp: string; expiresAt: number }>();
+
+const DEFAULT_AVATAR_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
+    <defs>
+      <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#1E0B54"/>
+        <stop offset="100%" stop-color="#0B0324"/>
+      </linearGradient>
+    </defs>
+    <rect width="400" height="400" fill="url(#bg)"/>
+    <circle cx="200" cy="155" r="64" fill="#00AEEF" opacity="0.9"/>
+    <path d="M90 345 C90 275 310 275 310 345" fill="#00AEEF" opacity="0.9"/>
+  </svg>`
+)}`;
+
+app.post('/api/user-auth/request-otp', (req: Request, res: Response) => {
+  const rawEmail = String(req.body?.email || DEFAULT_USER_OTP_EMAIL).trim().toLowerCase();
+  const cleanEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : DEFAULT_USER_OTP_EMAIL;
+
+  const otp = String(crypto.randomInt(100000, 999999));
+  activeUserOtps.set(cleanEmail, {
+    otp,
+    expiresAt: Date.now() + 10 * 60 * 1000,
+  });
+
+  // Record OTP transactional email notification
+  const existingReg = db
+    .prepare('SELECT id, full_name FROM Registrations WHERE LOWER(email) = ? ORDER BY created_at DESC LIMIT 1')
+    .get(cleanEmail) as { id: string; full_name: string } | undefined;
+
+  if (existingReg) {
+    sendTransactionalEmail({
+      registrationId: existingReg.id,
+      recipientEmail: cleanEmail,
+      templateType: 'EVENT_REMINDER',
+      subject: `${otp} is your MIG BIZCON 2027 Login OTP`,
+      heading: `Your One-Time Passcode: ${otp}`,
+      bodyLines: [
+        `Hello ${existingReg.full_name},`,
+        `Use OTP <strong>${otp}</strong> to sign in to your MIG BIZCON 2027 Delegate Portal. Valid for 10 minutes.`,
+      ],
+    });
+  }
+
+  res.json({
+    ok: true,
+    email: cleanEmail,
+    defaultWiredEmail: DEFAULT_USER_OTP_EMAIL,
+    otpPreview: otp,
+    message: `6-digit OTP sent to ${cleanEmail} (wired to ${DEFAULT_USER_OTP_EMAIL}).`,
+  });
+});
+
+app.post('/api/user-auth/verify-otp', (req: Request, res: Response) => {
+  const rawEmail = String(req.body?.email || DEFAULT_USER_OTP_EMAIL).trim().toLowerCase();
+  const cleanEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : DEFAULT_USER_OTP_EMAIL;
+  const code = String(req.body?.otp || '').trim();
+
+  const record = activeUserOtps.get(cleanEmail);
+  if (!record || record.expiresAt < Date.now() || record.otp !== code) {
+    res.status(401).json({ error: 'Invalid or expired OTP code. Request a new OTP.' });
+    return;
+  }
+
+  activeUserOtps.delete(cleanEmail);
+
+  // Look up existing registration for this email, or provision a confirmed pass for the wired default user
+  let reg = db
+    .prepare('SELECT * FROM Registrations WHERE LOWER(email) = ? ORDER BY created_at DESC LIMIT 1')
+    .get(cleanEmail) as Record<string, any> | undefined;
+
+  if (!reg) {
+    const now = new Date().toISOString();
+    const regId = `reg_${crypto.randomUUID()}`;
+    const opaqueToken = crypto.randomBytes(24).toString('hex');
+    const confirmedCount = (
+      db.prepare('SELECT COUNT(*) as c FROM Registrations WHERE registration_number IS NOT NULL').get() as {
+        c: number;
+      }
+    ).c;
+    const registrationNumber = `MIG27-${1001 + confirmedCount}`;
+    const localName = cleanEmail === DEFAULT_USER_OTP_EMAIL
+      ? 'Nikhil Laddad'
+      : cleanEmail
+          .split('@')[0]
+          .replace(/[._-]+/g, ' ')
+          .replace(/\b\w/g, (l) => l.toUpperCase());
+    const nameParts = localName.split(' ');
+    const firstName = nameParts[0] || 'MIG';
+    const lastName = nameParts.slice(1).join(' ') || 'Delegate';
+
+    const baseFee = 3000;
+    const gstFee = Math.round(baseFee * 0.18);
+    const totalFee = baseFee + gstFee;
+
+    db.prepare(`
+      INSERT INTO Registrations (
+        id, registration_number, opaque_qr_token,
+        first_name, middle_name, last_name, full_name, email, phone,
+        company, designation, industry, city, state,
+        category_id, category_name_snapshot,
+        base_fee_inr, stay_option, stay_fee_inr, pickup_drop_option, subtotal_fee_inr, gst_amount_inr, locked_fee_inr,
+        profile_image_data,
+        consent_processing, consent_terms, consent_public_profile, consent_public_photo,
+        marketing_preferences_json,
+        registration_status, payment_status, is_test_payment, created_at, confirmed_at
+      ) VALUES (
+        @id, @registration_number, @opaque_qr_token,
+        @first_name, '', @last_name, @full_name, @email, '+919822012345',
+        'Mahesh Industrial Group', 'Managing Director', 'Manufacturing & Engineering', 'Pune', 'Maharashtra',
+        'cat_member', 'MIG Member Pune',
+        @base_fee_inr, 'NONE', 0, 'NONE', @subtotal_fee_inr, @gst_amount_inr, @locked_fee_inr,
+        @profile_image_data,
+        1, 1, 1, 1,
+        '{"email":true,"whatsapp":true,"sms":false,"partner_updates":true}',
+        'CONFIRMED', 'PAID', 0, @now, @now
+      )
+    `).run({
+      id: regId,
+      registration_number: registrationNumber,
+      opaque_qr_token: opaqueToken,
+      first_name: firstName,
+      last_name: lastName,
+      full_name: localName,
+      email: cleanEmail,
+      base_fee_inr: baseFee,
+      subtotal_fee_inr: baseFee,
+      gst_amount_inr: gstFee,
+      locked_fee_inr: totalFee,
+      profile_image_data: DEFAULT_AVATAR_SVG,
+      now,
+    });
+
+    reg = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(regId) as Record<string, any>;
+  }
+
+  res.json({
+    ok: true,
+    opaqueQrToken: reg.opaque_qr_token,
+    user: {
+      id: reg.id,
+      fullName: reg.full_name,
+      email: reg.email,
+      registrationNumber: reg.registration_number,
+      categoryName: reg.category_name_snapshot,
+      opaqueQrToken: reg.opaque_qr_token,
+    },
+  });
+});
+
 app.get('/api/auth/status', (_req: Request, res: Response) => {
   const superAdminCount = (
     db.prepare("SELECT COUNT(*) as c FROM AdminUsers WHERE role = 'SUPER_ADMIN' AND active = 1").get() as {
@@ -2196,9 +3477,8 @@ app.get(
       .all() as Record<string, any>[];
 
     const dailyAttendance: Record<string, number> = {
-      '2027-01-06': 0,
-      '2027-01-07': 0,
       '2027-01-08': 0,
+      '2027-01-09': 0,
     };
     const attendanceByCategory: Record<string, number> = {};
     const checkedInUniqueDelegates = new Set<string>();
@@ -2269,6 +3549,8 @@ app.get(
     const status = String(req.query.status || '').trim();
     const category = String(req.query.category || '').trim();
     const state = String(req.query.state || '').trim();
+    const timeBooked = String(req.query.timeBooked || '').trim();
+    const sessionId = String(req.query.sessionId || '').trim();
 
     let sql = 'SELECT * FROM Registrations WHERE 1=1';
     const params: Record<string, any> = {};
@@ -2285,6 +3567,19 @@ app.get(
       sql += ' AND state = @state';
       params.state = state;
     }
+    if (timeBooked === 'TODAY') {
+      sql += ' AND created_at >= @since';
+      params.since = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
+    } else if (timeBooked === 'LAST_24H') {
+      sql += ' AND created_at >= @since';
+      params.since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    } else if (timeBooked === 'LAST_7D') {
+      sql += ' AND created_at >= @since';
+      params.since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    } else if (timeBooked === 'LAST_30D') {
+      sql += ' AND created_at >= @since';
+      params.since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    }
     if (search) {
       sql += ` AND (
         full_name LIKE @search OR
@@ -2298,9 +3593,61 @@ app.get(
     }
 
     sql += ' ORDER BY created_at DESC';
-    const registrations = db.prepare(sql).all(params);
+    const rawRegistrations = db.prepare(sql).all(params) as Record<string, any>[];
+
+    const allPreferences = db
+      .prepare(
+        `SELECT sp.registration_id, sp.session_id, ps.title as session_title, ps.time_label, ps.day_date, ps.track_name
+         FROM SessionPreferences sp
+         LEFT JOIN ProgramSessions ps ON ps.id = sp.session_id`
+      )
+      .all() as Record<string, any>[];
+    const prefByReg = new Map<string, any[]>();
+    for (const p of allPreferences) {
+      if (!prefByReg.has(p.registration_id)) prefByReg.set(p.registration_id, []);
+      prefByReg.get(p.registration_id)!.push(p);
+    }
+
+    const allAttendance = db
+      .prepare('SELECT * FROM AttendanceRecords ORDER BY check_in_time DESC')
+      .all() as Record<string, any>[];
+    const attByReg = new Map<string, any[]>();
+    for (const a of allAttendance) {
+      if (!attByReg.has(a.registration_id)) attByReg.set(a.registration_id, []);
+      attByReg.get(a.registration_id)!.push(a);
+    }
+
+    let registrations = rawRegistrations.map((r) => {
+      let marketingPrefs = { email: true, whatsapp: true, sms: false, partner_updates: true };
+      try {
+        if (r.marketing_preferences_json) {
+          marketingPrefs = { ...marketingPrefs, ...JSON.parse(r.marketing_preferences_json) };
+        }
+      } catch {
+        // default
+      }
+      const selectedSessions = prefByReg.get(r.id) || [];
+      const attendance = attByReg.get(r.id) || [];
+      return {
+        ...r,
+        marketing_preferences: marketingPrefs,
+        selected_sessions: selectedSessions,
+        attendance,
+      };
+    });
+
+    if (sessionId) {
+      registrations = registrations.filter((r) =>
+        r.selected_sessions.some((s: any) => s.session_id === sessionId)
+      );
+    }
+
     const transactions = db.prepare('SELECT * FROM PaymentTransactions ORDER BY created_at DESC').all();
-    const emails = db.prepare('SELECT id, registration_id, recipient_email, template_type, subject, delivery_status, sent_at FROM EmailNotifications ORDER BY sent_at DESC LIMIT 100').all();
+    const emails = db
+      .prepare(
+        'SELECT id, registration_id, recipient_email, template_type, subject, delivery_status, sent_at FROM EmailNotifications ORDER BY sent_at DESC LIMIT 100'
+      )
+      .all();
 
     res.json({ registrations, transactions, emails });
   }
@@ -2791,7 +4138,9 @@ app.put(
           registration_closed_message = @registration_closed_message,
           max_capacity = @max_capacity,
           map_city_min_threshold = @map_city_min_threshold,
-          wall_settings_json = @wall_settings_json
+          wall_settings_json = @wall_settings_json,
+          calendar_title = @calendar_title,
+          calendar_subtitle = @calendar_subtitle
       WHERE id = 1
     `).run({
       event_title: b.event_title ?? current.event_title,
@@ -2825,14 +4174,132 @@ app.put(
       max_capacity: Number(b.max_capacity ?? current.max_capacity),
       map_city_min_threshold: Number(b.map_city_min_threshold ?? current.map_city_min_threshold),
       wall_settings_json: JSON.stringify(b.wall_settings ?? current.wall_settings),
+      calendar_title: b.calendar_title ?? current.calendar_title,
+      calendar_subtitle: b.calendar_subtitle ?? current.calendar_subtitle,
     });
 
     recordAuditLog(session, 'UPDATE_EVENT_SETTINGS', 'EventSettings/1', {
       registration_open: b.registration_open ?? current.registration_open,
       event_title: b.event_title ?? current.event_title,
+      calendar_title: b.calendar_title ?? current.calendar_title,
     });
 
     res.json({ ok: true, settings: getParsedEventSettings() });
+  }
+);
+
+// Admin Dynamic Calendar & Workshop Curation Endpoints
+app.post(
+  '/api/admin/sessions',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const adminSession = (req as any).adminSession as AdminSession;
+    const {
+      id,
+      day_date,
+      slot_id,
+      time_label,
+      session_type,
+      track_name,
+      title,
+      speaker,
+      venue_room,
+      description,
+      capacity,
+      sort_order,
+    } = req.body || {};
+
+    if (!title || !day_date || !slot_id || !time_label) {
+      res.status(400).json({ error: 'Session title, date, time slot, and time label are required.' });
+      return;
+    }
+
+    const sessionId = id || `ses_${crypto.randomUUID().slice(0, 8)}`;
+    const existing = db.prepare('SELECT id FROM ProgramSessions WHERE id = ?').get(sessionId);
+
+    if (existing) {
+      db.prepare(`
+        UPDATE ProgramSessions
+        SET day_date = @day_date,
+            slot_id = @slot_id,
+            time_label = @time_label,
+            session_type = @session_type,
+            track_name = @track_name,
+            title = @title,
+            speaker = @speaker,
+            venue_room = @venue_room,
+            description = @description,
+            capacity = @capacity,
+            sort_order = @sort_order
+        WHERE id = @id
+      `).run({
+        id: sessionId,
+        day_date: String(day_date).trim(),
+        slot_id: String(slot_id).trim(),
+        time_label: String(time_label).trim(),
+        session_type: String(session_type || 'WORKSHOP').trim(),
+        track_name: String(track_name || 'Workshop').trim(),
+        title: String(title).trim(),
+        speaker: String(speaker || '').trim(),
+        venue_room: String(venue_room || '').trim(),
+        description: String(description || '').trim(),
+        capacity: Number(capacity || 150),
+        sort_order: Number(sort_order || 1),
+      });
+    } else {
+      db.prepare(`
+        INSERT INTO ProgramSessions (
+          id, day_date, slot_id, time_label, session_type, track_name, title,
+          speaker, venue_room, description, capacity, sort_order
+        ) VALUES (
+          @id, @day_date, @slot_id, @time_label, @session_type, @track_name, @title,
+          @speaker, @venue_room, @description, @capacity, @sort_order
+        )
+      `).run({
+        id: sessionId,
+        day_date: String(day_date).trim(),
+        slot_id: String(slot_id).trim(),
+        time_label: String(time_label).trim(),
+        session_type: String(session_type || 'WORKSHOP').trim(),
+        track_name: String(track_name || 'Workshop').trim(),
+        title: String(title).trim(),
+        speaker: String(speaker || '').trim(),
+        venue_room: String(venue_room || '').trim(),
+        description: String(description || '').trim(),
+        capacity: Number(capacity || 150),
+        sort_order: Number(sort_order || 20),
+      });
+    }
+
+    recordAuditLog(adminSession, 'SAVE_PROGRAM_SESSION', `ProgramSessions/${sessionId}`, {
+      title,
+      track_name,
+      slot_id,
+    });
+
+    res.json({
+      ok: true,
+      id: sessionId,
+      sessions: getProgramSessionsWithStats(),
+    });
+  }
+);
+
+app.delete(
+  '/api/admin/sessions/:id',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const adminSession = (req as any).adminSession as AdminSession;
+    const sessionId = String(req.params.id || '').trim();
+    db.transaction(() => {
+      db.prepare('DELETE FROM SessionPreferences WHERE session_id = ?').run(sessionId);
+      db.prepare('DELETE FROM ProgramSessions WHERE id = ?').run(sessionId);
+    })();
+    recordAuditLog(adminSession, 'DELETE_PROGRAM_SESSION', `ProgramSessions/${sessionId}`, {});
+    res.json({
+      ok: true,
+      sessions: getProgramSessionsWithStats(),
+    });
   }
 );
 
@@ -2967,23 +4434,26 @@ app.get(
       .all() as Record<string, any>[];
 
     const byDay: Record<string, number> = {
-      '2027-01-06': 0,
-      '2027-01-07': 0,
       '2027-01-08': 0,
+      '2027-01-09': 0,
     };
     const byCategory: Record<string, number> = {};
+    const bySession: Record<string, number> = {};
 
     for (const a of attendanceRecords) {
       byDay[a.event_date] = (byDay[a.event_date] || 0) + 1;
       const cat = a.category_name_snapshot || 'Delegate';
       byCategory[cat] = (byCategory[cat] || 0) + 1;
+      const sKey = a.session_id || 'OVERALL';
+      bySession[sKey] = (bySession[sKey] || 0) + 1;
     }
 
     res.json({
       totalConfirmed,
       byDay,
       byCategory,
-      recentCheckIns: attendanceRecords.slice(0, 60),
+      bySession,
+      recentCheckIns: attendanceRecords.slice(0, 80),
     });
   }
 );
@@ -3019,7 +4489,7 @@ app.post(
 
     const enriched = matches.map((m) => {
       const attendance = db
-        .prepare('SELECT * FROM AttendanceRecords WHERE registration_id = ? ORDER BY event_date ASC')
+        .prepare('SELECT * FROM AttendanceRecords WHERE registration_id = ? ORDER BY check_in_time DESC')
         .all(m.id);
       return { ...m, attendance };
     });
@@ -3033,11 +4503,33 @@ app.post(
   requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN', 'EVENT_STAFF']),
   (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
-    const { registrationId, opaqueQrToken, eventDate, forceOverride, overrideNotes } = req.body || {};
+    const {
+      registrationId,
+      opaqueQrToken,
+      eventDate,
+      sessionId,
+      sessionTitle,
+      forceOverride,
+      overrideNotes,
+    } = req.body || {};
 
-    const validDates = ['2027-01-06', '2027-01-07', '2027-01-08'];
-    if (!validDates.includes(eventDate)) {
-      res.status(400).json({ error: 'Select a valid event day: 6, 7, or 8 January 2027.' });
+    const resolvedSessionId = String(sessionId || 'OVERALL').trim() || 'OVERALL';
+    let resolvedEventDate = String(eventDate || '2027-01-08').trim();
+    let resolvedSessionTitle = String(sessionTitle || 'Overall Event Entry').trim();
+
+    if (resolvedSessionId !== 'OVERALL') {
+      const progSession = db
+        .prepare('SELECT id, title, track_name, day_date, time_label FROM ProgramSessions WHERE id = ?')
+        .get(resolvedSessionId) as Record<string, any> | undefined;
+      if (progSession) {
+        resolvedEventDate = progSession.day_date;
+        resolvedSessionTitle = `${progSession.track_name}: ${progSession.title} (${progSession.time_label})`;
+      }
+    }
+
+    const validDates = ['2027-01-06', '2027-01-07', '2027-01-08', '2027-01-09'];
+    if (!validDates.includes(resolvedEventDate)) {
+      res.status(400).json({ error: 'Select a valid event day: 8 or 9 January 2027.' });
       return;
     }
 
@@ -3071,13 +4563,17 @@ app.post(
     }
 
     const existingAttendance = db
-      .prepare('SELECT * FROM AttendanceRecords WHERE registration_id = ? AND event_date = ?')
-      .get(reg.id, eventDate) as Record<string, any> | undefined;
+      .prepare(
+        'SELECT * FROM AttendanceRecords WHERE registration_id = ? AND event_date = ? AND session_id = ?'
+      )
+      .get(reg.id, resolvedEventDate, resolvedSessionId) as Record<string, any> | undefined;
 
     if (existingAttendance && !forceOverride) {
       res.status(409).json({
         status: 'DUPLICATE_CHECKIN',
-        error: `Already Checked In for ${eventDate} at ${new Date(existingAttendance.check_in_time).toLocaleTimeString()} by ${existingAttendance.staff_name}.`,
+        error: `Already Checked In for ${resolvedSessionTitle} (${resolvedEventDate}) at ${new Date(
+          existingAttendance.check_in_time
+        ).toLocaleTimeString()} by ${existingAttendance.staff_name}.`,
         existingAttendance,
         delegate: {
           id: reg.id,
@@ -3119,14 +4615,15 @@ app.post(
 
       recordAuditLog(session, 'OVERRIDE_CHECKIN', `AttendanceRecords/${existingAttendance.id}`, {
         registration_number: reg.registration_number,
-        eventDate,
+        eventDate: resolvedEventDate,
+        sessionId: resolvedSessionId,
         overrideNotes,
       });
 
       res.json({
         ok: true,
         status: 'OVERRIDDEN',
-        message: `Check-in override recorded for ${reg.full_name} (${reg.registration_number}) on ${eventDate}.`,
+        message: `Check-in override recorded for ${reg.full_name} (${reg.registration_number}) — ${resolvedSessionTitle}.`,
         delegate: reg,
       });
       return;
@@ -3135,12 +4632,17 @@ app.post(
     const now = new Date().toISOString();
     const attId = `att_${crypto.randomUUID()}`;
     db.prepare(`
-      INSERT INTO AttendanceRecords (id, registration_id, event_date, check_in_time, staff_user_id, staff_name, status, notes)
-      VALUES (@id, @registration_id, @event_date, @check_in_time, @staff_user_id, @staff_name, 'CHECKED_IN', '')
+      INSERT INTO AttendanceRecords (
+        id, registration_id, event_date, session_id, session_title, check_in_time, staff_user_id, staff_name, status, notes
+      ) VALUES (
+        @id, @registration_id, @event_date, @session_id, @session_title, @check_in_time, @staff_user_id, @staff_name, 'CHECKED_IN', ''
+      )
     `).run({
       id: attId,
       registration_id: reg.id,
-      event_date: eventDate,
+      event_date: resolvedEventDate,
+      session_id: resolvedSessionId,
+      session_title: resolvedSessionTitle,
       check_in_time: now,
       staff_user_id: session.userId,
       staff_name: session.name,
@@ -3149,15 +4651,18 @@ app.post(
     recordAuditLog(session, 'DELEGATE_CHECKIN', `AttendanceRecords/${attId}`, {
       registration_number: reg.registration_number,
       full_name: reg.full_name,
-      eventDate,
+      eventDate: resolvedEventDate,
+      sessionId: resolvedSessionId,
+      sessionTitle: resolvedSessionTitle,
     });
 
     res.json({
       ok: true,
       status: 'CHECKED_IN',
-      message: `Checked in ${reg.full_name} (${reg.registration_number}) for ${eventDate}.`,
+      message: `Checked in ${reg.full_name} (${reg.registration_number}) for ${resolvedSessionTitle}.`,
       checkInTime: now,
       staffName: session.name,
+      sessionTitle: resolvedSessionTitle,
       delegate: {
         id: reg.id,
         registration_number: reg.registration_number,

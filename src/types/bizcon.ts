@@ -46,6 +46,41 @@ export interface WallSettings {
   maxCards: number;
 }
 
+export type SessionType =
+  | 'KEYNOTE'
+  | 'MASTERCLASS'
+  | 'WORKSHOP'
+  | 'EXPO'
+  | 'PITCH'
+  | 'NETWORKING'
+  | 'AWARDS'
+  | 'SPORTS';
+
+export interface ProgramSession {
+  id: string;
+  day_date: string; // '2027-01-08' | '2027-01-09'
+  slot_id: string; // Groups concurrent sessions running at the same time
+  time_label: string;
+  session_type: SessionType;
+  track_name: string;
+  title: string;
+  speaker: string;
+  venue_room: string;
+  description: string;
+  capacity: number;
+  sort_order: number;
+  preference_count?: number;
+  preference_percent?: number;
+  slot_total_preferences?: number;
+}
+
+export interface MarketingPreferences {
+  email: boolean;
+  whatsapp: boolean;
+  sms: boolean;
+  partner_updates: boolean;
+}
+
 export interface EventSettings {
   id: number;
   event_title: string;
@@ -65,6 +100,8 @@ export interface EventSettings {
   about_title: string;
   about_content: string;
   about_ecosystem: string;
+  calendar_title?: string;
+  calendar_subtitle?: string;
   why_attend: WhyAttendItem[];
   highlights: HighlightItem[];
   target_audience: TargetAudienceItem[];
@@ -190,11 +227,19 @@ export interface BadgeTemplate {
   updated_at: string;
 }
 
+export type StayOptionType = 'NONE' | 'FLAME_UNIVERSITY' | 'OXFORD_GOLF_CLUB';
+export type PickupDropOptionType = 'NONE' | 'PUNE_AIRPORT' | 'PUNE_STATION' | 'REQUEST_LATER';
+
 export interface AttendeeTicketPayload {
   id: string;
   registration_number: string | null;
   opaque_qr_token: string;
+  first_name?: string;
+  middle_name?: string;
+  last_name?: string;
   full_name: string;
+  email?: string;
+  phone?: string;
   company: string;
   designation: string;
   industry: string;
@@ -202,10 +247,18 @@ export interface AttendeeTicketPayload {
   state: string;
   category_id: string;
   category_name: string;
+  base_fee_inr?: number;
+  stay_option?: StayOptionType;
+  stay_fee_inr?: number;
+  pickup_drop_option?: PickupDropOptionType;
+  subtotal_fee_inr?: number;
+  gst_amount_inr?: number;
   locked_fee_inr: number;
   profile_image_data: string;
   consent_public_profile: boolean;
   consent_public_photo: boolean;
+  marketing_preferences?: MarketingPreferences;
+  selected_sessions?: string[];
   registration_status: RegistrationStatus;
   payment_status: PaymentStatus;
   is_test_payment: boolean;
@@ -223,6 +276,8 @@ export interface AttendeeTicketPayload {
   } | null;
   attendance: {
     event_date: string;
+    session_id?: string | null;
+    session_title?: string | null;
     check_in_time: string;
     status: string;
   }[];

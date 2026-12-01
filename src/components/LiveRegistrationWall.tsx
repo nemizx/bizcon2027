@@ -5,6 +5,7 @@ import {
   WallSettings,
 } from '../types/bizcon';
 import { INDIAN_STATES_LIST, INDUSTRIES_LIST } from '../data/indiaGeoData';
+import { PixelDisplayText } from './BrandGraphics';
 import { Search, Users, RotateCcw, Shield } from 'lucide-react';
 
 interface LiveRegistrationWallProps {
@@ -63,35 +64,32 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
   return (
     <section
       id="registrations"
-      className="py-20 border-t border-[#00AEEF]/20 bizcon-scanlines"
+      className="py-20 bg-white border-t border-slate-200/90 bizcon-light-grid"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-6">
           <div>
-            <div className="text-xs font-mono uppercase tracking-[0.2em] text-[#00AEEF] mb-2">
-              COMMUNITY SHOWCASE · REAL-TIME CONFIRMED DELEGATES
+            <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#0088CC] mb-1">
+              CONFIRMED DELEGATES
             </div>
-            <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase tracking-tight text-white">
-              LIVE DELEGATE{' '}
-              <span className="text-[#00AEEF]">REGISTRATION WALL &gt;&gt;</span>
+            <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase tracking-tight text-[#14073A]">
+              <PixelDisplayText
+                text="LIVE REGISTRATION WALL >>"
+                seed="live-reg-wall-2027"
+                pixelDensity={0.9}
+              />
             </h2>
-            <p className="text-sm sm:text-base text-slate-300 max-w-2xl mt-2">
-              Meet the industrialists, founders, women entrepreneurs, and next-gen leaders who have
-              confirmed their participation and opted in to the public community directory.
-            </p>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-slate-300 bg-[#15083B] border border-[#00AEEF]/30 px-4 py-2.5 rounded">
-            <Shield className="w-4 h-4 text-[#00AEEF] shrink-0" />
-            <span>
-              Shows only verified paid delegates who granted public profile consent
-            </span>
+          <div className="flex items-center gap-2 text-xs font-medium text-[#14073A] bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-lg">
+            <Shield className="w-3.5 h-3.5 text-[#0088CC] shrink-0" />
+            <span>Opt-in verified delegates</span>
           </div>
         </div>
 
         {/* Search & Filter Bar */}
-        <div className="bizcon-card-surface rounded p-4 mb-8">
+        <div className="bg-slate-50 border border-slate-200/90 rounded-xl p-4 mb-8 shadow-xs">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
             {/* Search Input */}
             <div className="lg:col-span-2 relative">
@@ -101,7 +99,7 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search delegate name, company, or city..."
-                className="w-full bg-[#120636] border border-white/15 rounded pl-9 pr-3 py-2 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#00AEEF]"
+                className="w-full bg-white border border-slate-300 rounded-lg pl-9 pr-3 py-2 text-xs text-[#14073A] placeholder:text-slate-400 focus:outline-none focus:border-[#00AEEF]"
               />
             </div>
 
@@ -110,7 +108,7 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
               aria-label="Filter registration wall by State"
               value={selectedState}
               onChange={(e) => setSelectedState(e.target.value)}
-              className="bg-[#120636] border border-white/15 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00AEEF]"
+              className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#14073A] focus:outline-none focus:border-[#00AEEF]"
             >
               <option value="">All States</option>
               {INDIAN_STATES_LIST.map((st) => (
@@ -126,7 +124,7 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
               value={selectedCity}
               onChange={(e) => setSelectedCity(e.target.value)}
               placeholder="Filter by city..."
-              className="bg-[#120636] border border-white/15 rounded px-3 py-2 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#00AEEF]"
+              className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#14073A] placeholder:text-slate-400 focus:outline-none focus:border-[#00AEEF]"
             />
 
             {/* Industry Filter */}
@@ -134,7 +132,7 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
               aria-label="Filter registration wall by Industry"
               value={selectedIndustry}
               onChange={(e) => setSelectedIndustry(e.target.value)}
-              className="bg-[#120636] border border-white/15 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00AEEF]"
+              className="bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#14073A] focus:outline-none focus:border-[#00AEEF]"
             >
               <option value="">All Industries</option>
               {INDUSTRIES_LIST.map((ind) => (
@@ -150,7 +148,7 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
                 aria-label="Filter registration wall by Category"
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value)}
-                className="w-full bg-[#120636] border border-white/15 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-[#00AEEF]"
+                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#14073A] focus:outline-none focus:border-[#00AEEF]"
               >
                 <option value="">All Categories</option>
                 {categories.map((c) => (
@@ -159,7 +157,11 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
                   </option>
                 ))}
               </select>
-              {(search || selectedState || selectedCity || selectedIndustry || selectedCategory) && (
+              {(search ||
+                selectedState ||
+                selectedCity ||
+                selectedIndustry ||
+                selectedCategory) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -170,7 +172,7 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
                     setSelectedCategory('');
                   }}
                   title="Clear filters"
-                  className="px-2.5 py-2 bg-[#1E0C54] hover:bg-[#2A1372] text-[#00AEEF] rounded border border-[#00AEEF]/30"
+                  className="px-2.5 py-2 bg-[#14073A] hover:bg-[#230E63] text-white rounded-lg"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </button>
@@ -185,32 +187,34 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
             {[1, 2, 3].map((n) => (
               <div
                 key={n}
-                className="h-32 rounded bg-[#180A45] border border-white/10 animate-pulse p-5"
+                className="h-32 rounded-xl bg-slate-100 border border-slate-200 animate-pulse p-5"
               />
             ))}
           </div>
         ) : !enabled ? (
-          <div className="bizcon-card-surface rounded p-8 text-center">
-            <p className="text-sm text-slate-300">
-              The public registration wall is currently hidden by the event administrator.
+          <div className="bizcon-white-card rounded-xl p-8 text-center">
+            <p className="text-sm text-slate-600">
+              The public registration wall is currently hidden by the event
+              administrator.
             </p>
           </div>
         ) : delegates.length === 0 ? (
-          <div className="bizcon-card-surface rounded p-10 text-center max-w-2xl mx-auto">
-            <Users className="w-10 h-10 text-[#00AEEF] mx-auto mb-3 opacity-80" />
-            <h3 className="font-display text-2xl font-bold uppercase text-white">
+          <div className="bizcon-white-card rounded-xl p-10 text-center max-w-2xl mx-auto">
+            <Users className="w-10 h-10 text-[#0088CC] mx-auto mb-3 opacity-80" />
+            <h3 className="font-display text-2xl font-bold uppercase text-[#14073A]">
               NO PUBLIC DELEGATE PROFILES MATCH THIS VIEW YET
             </h3>
-            <p className="text-sm text-slate-300 mt-2">
-              The Live Registration Wall displays real, paid delegates who opt in to public profile
-              visibility during registration. Complete your registration to feature your profile and
-              download your personalised <strong className="text-[#00AEEF]">#IRegistered</strong>{' '}
-              badge!
+            <p className="text-sm text-slate-600 mt-2">
+              The Live Registration Wall displays real, paid delegates who opt
+              in to public profile visibility during registration. Complete your
+              registration to feature your profile and download your
+              personalised{' '}
+              <strong className="text-[#0088CC]">#IRegistered</strong> badge!
             </p>
             <button
               type="button"
               onClick={onRegisterClick}
-              className="mt-6 px-6 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded transition-colors"
+              className="mt-6 px-6 py-2.5 bg-[#14073A] hover:bg-[#230E63] text-white font-display font-extrabold text-base uppercase tracking-wider rounded-sm transition-colors"
             >
               REGISTER FOR MIG BIZCON 2027 &gt;&gt;
             </button>
@@ -220,17 +224,17 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
             {delegates.map((del) => (
               <article
                 key={del.id}
-                className="bizcon-card-surface rounded p-5 flex items-start gap-4 transition-transform duration-150 hover:-translate-y-0.5"
+                className="bizcon-white-card rounded-xl p-5 flex items-start gap-4 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#00AEEF]"
               >
                 {del.profile_image ? (
                   <img
                     src={del.profile_image}
                     alt={del.full_name}
                     referrerPolicy="no-referrer"
-                    className="w-16 h-16 rounded object-cover border-2 border-[#00AEEF] shrink-0"
+                    className="w-16 h-16 rounded-lg object-cover border-2 border-[#00AEEF] shrink-0"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded bg-[#231060] border-2 border-[#00AEEF]/50 flex items-center justify-center font-display font-extrabold text-2xl text-[#00AEEF] shrink-0">
+                  <div className="w-16 h-16 rounded-lg bg-[#14073A] border-2 border-[#00AEEF] flex items-center justify-center font-display font-extrabold text-2xl text-white shrink-0">
                     {del.full_name
                       .split(' ')
                       .map((p) => p[0])
@@ -242,26 +246,30 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
 
                 <div className="min-w-0 flex-1">
                   {/* Unboxed Typography Metadata with subtle separators (Zero-Pill Rule) */}
-                  <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase text-[#00AEEF] truncate">
+                  <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase text-[#0088CC] truncate">
                     <span>{del.category_name || 'DELEGATE'}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="text-slate-400 tabular-nums">{del.registration_number}</span>
+                    <span className="text-slate-400 tabular-nums">
+                      {del.registration_number}
+                    </span>
                   </div>
 
-                  <h3 className="font-display text-2xl font-extrabold uppercase text-white tracking-tight truncate mt-0.5">
+                  <h3 className="font-display text-2xl font-extrabold uppercase text-[#14073A] tracking-tight truncate mt-0.5">
                     {del.full_name}
                   </h3>
 
                   {(del.designation || del.company) && (
-                    <div className="text-xs font-medium text-slate-200 truncate mt-0.5">
+                    <div className="text-xs font-medium text-slate-600 truncate mt-0.5">
                       {del.designation}
                       {del.designation && del.company ? ' · ' : ''}
-                      <span className="font-bold text-white">{del.company}</span>
+                      <span className="font-bold text-[#14073A]">
+                        {del.company}
+                      </span>
                     </div>
                   )}
 
-                  <div className="flex items-center gap-1.5 text-xs text-slate-400 truncate mt-1.5">
-                    <span className="text-[#CCFF00] font-semibold">
+                  <div className="flex items-center gap-1.5 text-xs text-slate-500 truncate mt-1.5">
+                    <span className="text-[#14073A] font-semibold">
                       {del.city}, {del.state}
                     </span>
                     <span aria-hidden="true">·</span>

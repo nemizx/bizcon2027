@@ -2,7 +2,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Barlow Condensed", sans-serif;
+  --font-display: "Big Shoulders Display", sans-serif;
   --font-sans: "Plus Jakarta Sans", sans-serif;
   --font-mono: "JetBrains Mono", monospace;
 }
@@ -10,8 +10,8 @@
 @layer base {
   body {
     font-family: var(--font-sans);
-    background-color: #120736;
-    color: #ffffff;
+    background-color: #F8FAFC;
+    color: #14073A;
   }
 }
 
@@ -20,17 +20,29 @@
   background-image:
     repeating-linear-gradient(
       0deg,
-      rgba(123, 97, 255, 0.09) 0px,
-      rgba(123, 97, 255, 0.09) 1px,
+      rgba(123, 97, 255, 0.07) 0px,
+      rgba(123, 97, 255, 0.07) 1px,
       transparent 1px,
-      transparent 5px
+      transparent 6px
     ),
-    radial-gradient(circle at 18% 22%, rgba(56, 22, 138, 0.75) 0%, rgba(16, 6, 48, 0.96) 72%);
+    radial-gradient(circle at 18% 22%, rgba(56, 22, 138, 0.82) 0%, rgba(18, 7, 54, 0.98) 76%);
+}
+
+.bizcon-light-grid {
+  background-color: #FFFFFF;
+  background-image: radial-gradient(rgba(24, 9, 69, 0.06) 1px, transparent 1px);
+  background-size: 24px 24px;
 }
 
 .bizcon-card-surface {
-  background: linear-gradient(145deg, rgba(35, 15, 92, 0.88) 0%, rgba(18, 7, 54, 0.95) 100%);
-  border: 1px solid rgba(0, 174, 239, 0.22);
+  background: linear-gradient(145deg, rgba(35, 15, 92, 0.94) 0%, rgba(20, 8, 58, 0.98) 100%);
+  border: 1px solid rgba(0, 174, 239, 0.28);
+}
+
+.bizcon-white-card {
+  background: #FFFFFF;
+  border: 1px solid rgba(24, 9, 69, 0.12);
+  box-shadow: 0 10px 30px -10px rgba(24, 9, 69, 0.07);
 }
 
 .tabular-nums {
