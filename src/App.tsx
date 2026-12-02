@@ -45,51 +45,59 @@ import {
 const DEFAULT_SPEAKERS_FALLBACK: SpeakerItem[] = [
   {
     id: 'spk_1',
-    name: 'Dr. Dishan Kamdar',
-    time_label: 'DAY 1 · 09:30 – 10:15',
-    topic: 'Future Forward: AI, Manufacturing & Next-Decade Industrial Scale',
-    image_url:
-      'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=600&q=80',
+    name: 'Shrigopal Kabra',
+    time_label: 'Managing Director',
+    topic: 'RR Kabel / RR Global',
+    image_url: '/assets/speakers/shrigopal-kabra.jpg',
   },
   {
     id: 'spk_2',
-    name: 'Shreevar Kheruka',
-    time_label: 'DAY 1 · 10:15 – 11:00',
-    topic: 'AI Agents & Factory Floor Intelligence: Cutting Operational Friction',
-    image_url:
-      'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=600&q=80',
+    name: 'Ashish Malpani',
+    time_label: 'Director',
+    topic: 'Malpani Group',
+    image_url: '/assets/speakers/ashish-malpani.png',
   },
   {
     id: 'spk_3',
-    name: 'Radhika Maheshwari',
-    time_label: 'DAY 1 · 10:15 – 11:00',
-    topic: 'Family Constitution & Multi-Generational Wealth Offices',
-    image_url:
-      'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=600&q=80',
+    name: 'Manish Maheshwari',
+    time_label: 'Partner / Designated Partner',
+    topic: 'Majestique Landmarks',
+    image_url: '/assets/speakers/manish-maheshwari.jpg',
   },
   {
     id: 'spk_4',
-    name: 'Vikramaditya Somani',
-    time_label: 'DAY 1 · 11:30 – 12:15',
-    topic: 'Cross-Border Supply Chains: Europe, Middle East & ASEAN Corridors',
-    image_url:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=600&q=80',
+    name: 'Nitin Nyati',
+    time_label: 'Chairman & Managing Director',
+    topic: 'Nyati Group',
+    image_url: '/assets/speakers/nitin-nyati.jpg',
   },
   {
     id: 'spk_5',
-    name: 'Ananya Birla-Taparia',
-    time_label: 'DAY 1 · 14:30 – 15:15',
-    topic: 'Women in Industry: Scaling Capital-Intensive Enterprises',
-    image_url:
-      'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=600&q=80',
+    name: 'Anurag Sinha',
+    time_label: 'Co-founder & CEO',
+    topic: 'FPL Technologies / OneCard',
+    image_url: '/assets/speakers/anurag-sinha.jpg',
   },
   {
     id: 'spk_6',
-    name: 'Rameshchand Rathi',
-    time_label: 'DAY 2 · 09:30 – 10:15',
-    topic: 'From SME to Listed Enterprise: IPO Readiness & Governance',
-    image_url:
-      'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=600&q=80',
+    name: 'Bhavesh Thakkar',
+    time_label: 'Partner, Tax & Regulatory Services',
+    topic: 'EY India',
+    image_url: '/assets/speakers/bhavesh-thakkar.jpg',
+  },
+  {
+    id: 'spk_7',
+    name: 'Kanak Jain',
+    time_label: 'Business Coach',
+    topic: 'The Quantum Shift',
+    image_url: '/assets/speakers/kanak-jain.jpg',
+  },
+  {
+    id: 'spk_8',
+    name: 'Kartikeya Baldawa',
+    time_label: 'Founder & CEO',
+    topic: 'KSM-66 Ashwagandha',
+    image_url: '/assets/speakers/kartikeya-baldawa.jpg',
   },
 ];
 
@@ -743,7 +751,7 @@ export default function App() {
                       src={spk.image_url}
                       alt={spk.name}
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover object-top"
                     />
                   </div>
                   <div className="p-4 space-y-1.5 flex-1 flex flex-col justify-between">

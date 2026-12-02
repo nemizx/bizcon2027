@@ -424,45 +424,59 @@ const officialContact = {
 const officialSpeakers = [
   {
     id: 'spk_1',
-    name: 'Shri Gopal Kabra',
-    image_url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=600&q=80',
-    time_label: '08 Jan 2027 • 10:20 – 10:55',
-    topic: 'Scaling Indian Manufacturing to Global Markets',
+    name: 'Shrigopal Kabra',
+    image_url: '/assets/speakers/shrigopal-kabra.jpg',
+    time_label: 'Managing Director',
+    topic: 'RR Kabel / RR Global',
   },
   {
     id: 'spk_2',
-    name: 'Dr. Dishan Kamdar',
-    image_url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=600&q=80',
-    time_label: '08 Jan 2027 • 09:45 – 10:15',
-    topic: 'Future Forward Vision & Enterprise Leadership',
+    name: 'Ashish Malpani',
+    image_url: '/assets/speakers/ashish-malpani.png',
+    time_label: 'Director',
+    topic: 'Malpani Group',
   },
   {
     id: 'spk_3',
-    name: 'Radhika Maheshwari',
-    image_url: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=600&q=80',
-    time_label: '08 Jan 2027 • 11:50 – 12:25',
-    topic: 'Women Founders Scaling From Regional to National',
+    name: 'Manish Maheshwari',
+    image_url: '/assets/speakers/manish-maheshwari.jpg',
+    time_label: 'Partner / Designated Partner',
+    topic: 'Majestique Landmarks',
   },
   {
     id: 'spk_4',
-    name: 'Siddharth Somani',
-    image_url: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=600&q=80',
-    time_label: '08 Jan 2027 • 11:05 – 11:40',
-    topic: 'AI Automation for Mid-Market Operations',
+    name: 'Nitin Nyati',
+    image_url: '/assets/speakers/nitin-nyati.jpg',
+    time_label: 'Chairman & Managing Director',
+    topic: 'Nyati Group',
   },
   {
     id: 'spk_5',
-    name: 'CA Vallabh Rathi',
-    image_url: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=600&q=80',
-    time_label: '08 Jan 2027 • 13:55 – 14:35',
-    topic: 'IPO Readiness, SME Listing & Growth Capital',
+    name: 'Anurag Sinha',
+    image_url: '/assets/speakers/anurag-sinha.jpg',
+    time_label: 'Co-founder & CEO',
+    topic: 'FPL Technologies / OneCard',
   },
   {
     id: 'spk_6',
-    name: 'Ananya Birla-Taparia',
-    image_url: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=600&q=80',
-    time_label: '09 Jan 2027 • 10:20 – 11:00',
-    topic: 'Ventures & Mentors Live Pitch Finale',
+    name: 'Bhavesh Thakkar',
+    image_url: '/assets/speakers/bhavesh-thakkar.jpg',
+    time_label: 'Partner, Tax & Regulatory Services',
+    topic: 'EY India',
+  },
+  {
+    id: 'spk_7',
+    name: 'Kanak Jain',
+    image_url: '/assets/speakers/kanak-jain.jpg',
+    time_label: 'Business Coach',
+    topic: 'The Quantum Shift',
+  },
+  {
+    id: 'spk_8',
+    name: 'Kartikeya Baldawa',
+    image_url: '/assets/speakers/kartikeya-baldawa.jpg',
+    time_label: 'Founder & CEO',
+    topic: 'KSM-66 Ashwagandha',
   },
 ];
 
@@ -557,9 +571,15 @@ if (!existingSettings) {
     sponsors_json: JSON.stringify(officialSponsors),
   });
 } else {
-  const currentSpeakers = existingSettings.speakers_json && existingSettings.speakers_json !== '[]'
-    ? existingSettings.speakers_json
-    : JSON.stringify(officialSpeakers);
+  const hasPlaceholderSpeakers =
+    !existingSettings.speakers_json ||
+    existingSettings.speakers_json === '[]' ||
+    ['Dr. Dishan Kamdar', 'Radhika Maheshwari', 'Siddharth Somani', 'CA Vallabh Rathi', 'Ananya Birla-Taparia'].some(
+      (placeholder) => String(existingSettings.speakers_json).includes(placeholder)
+    );
+  const currentSpeakers = hasPlaceholderSpeakers
+    ? JSON.stringify(officialSpeakers)
+    : existingSettings.speakers_json;
   const currentSponsors = existingSettings.sponsors_json && existingSettings.sponsors_json !== '[]'
     ? existingSettings.sponsors_json
     : JSON.stringify(officialSponsors);
