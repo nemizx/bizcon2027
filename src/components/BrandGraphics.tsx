@@ -59,41 +59,21 @@ interface MigCrestProps {
 export const MigOfficialCrest: React.FC<MigCrestProps> = ({
   migLogoUrl,
   size = 'md',
-  withWhiteTab = false,
   className = '',
 }) => {
-  const dim = size === 'sm' ? 44 : size === 'lg' ? 88 : 62;
+  const dim = size === 'sm' ? 44 : size === 'lg' ? 110 : 68;
   const resolvedLogoSrc =
     migLogoUrl && migLogoUrl.trim().length > 0
       ? migLogoUrl.trim()
       : OFFICIAL_MIG_LOGO_ASSET;
 
-  if (withWhiteTab) {
-    return (
-      <div
-        className={`inline-flex items-center justify-center rounded-full bg-white p-1.5 shadow-xl border-2 border-[#D4AF37] shrink-0 ${className}`}
-      >
-        <img
-          src={resolvedLogoSrc}
-          alt="Mahesh Industrial Group (MIG) — Since 1977"
-          style={{ width: dim, height: dim }}
-          className="object-contain"
-        />
-      </div>
-    );
-  }
-
   return (
-    <div
-      className={`inline-flex items-center justify-center rounded-full bg-white p-1 shadow-md border border-[#D4AF37]/80 shrink-0 ${className}`}
-    >
-      <img
-        src={resolvedLogoSrc}
-        alt="Mahesh Industrial Group (MIG) — Since 1977"
-        style={{ width: dim, height: dim }}
-        className="object-contain"
-      />
-    </div>
+    <img
+      src={resolvedLogoSrc}
+      alt="Mahesh Industrial Group (MIG) — Since 1977"
+      style={{ width: dim, height: dim }}
+      className={`object-contain select-none shrink-0 ${className}`}
+    />
   );
 };
 

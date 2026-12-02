@@ -652,16 +652,11 @@ export default function App() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
             {/* Left Column (7 Cols): Prominent Front BIZCON 2027 Logo + FUTURE FORWARD Headline */}
             <div className="lg:col-span-7 space-y-6">
-              {/* Large & In-Front Official MIG BIZCON 2027 Logo + Official MIG Crest */}
+              {/* Large & In-Front Official MIG BIZCON 2027 Logo */}
               <div className="flex flex-wrap items-center justify-between gap-6 pb-2 border-b border-white/15">
                 <BizconLogoLockup
                   size="xl"
                   bizconLogoUrl={settings.bizcon_logo_url}
-                />
-                <MigOfficialCrest
-                  size="lg"
-                  migLogoUrl={settings.mig_logo_url}
-                  withWhiteTab
                 />
               </div>
 
@@ -717,8 +712,14 @@ export default function App() {
               </div>
             </div>
 
-            {/* Right Column (5 Cols): Signature 01A Pixel-Matrix Triple Chevron (>>>) & Content */}
+            {/* Right Column (5 Cols): Official MIG Logo + Signature 01A Pixel-Matrix Triple Chevron (>>>) & Content */}
             <div className="lg:col-span-5 space-y-6">
+              <div className="flex justify-end">
+                <MigOfficialCrest
+                  size="lg"
+                  migLogoUrl={settings.mig_logo_url}
+                />
+              </div>
               <PixelChevronMatrix className="w-full" />
 
               <div className="pt-4 border-t border-white/15 grid grid-cols-2 gap-3 font-display text-xl font-extrabold uppercase tracking-wider">
