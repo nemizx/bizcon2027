@@ -648,7 +648,15 @@ export default function App() {
         id="home"
         className="relative overflow-hidden bizcon-scanlines py-14 lg:py-16 border-b border-[#00AEEF]/25 text-white"
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
+        {/* Background Layer (z-0): Large, Dimmed Pixel Chevron Matrix */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute right-[-6%] top-1/2 -translate-y-1/2 w-[560px] sm:w-[760px] lg:w-[980px] opacity-25 z-0"
+        >
+          <PixelChevronMatrix className="w-full" />
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
           {/* Top Logo Row: BizCon Logo Left + Double-Size MIG Logo Far Right at Same Top */}
           <div className="flex flex-wrap items-start justify-between gap-6 pb-6 mb-6 border-b border-white/15">
             <BizconLogoLockup
@@ -717,10 +725,8 @@ export default function App() {
               </div>
             </div>
 
-            {/* Right Column (5 Cols): Signature 01A Pixel-Matrix Triple Chevron (>>>) & Content */}
+            {/* Right Column (5 Cols): Content Highlights (Above Background Chevrons) */}
             <div className="lg:col-span-5 space-y-6">
-              <PixelChevronMatrix className="w-full" />
-
               <div className="pt-4 border-t border-white/15 grid grid-cols-2 gap-3 font-display text-xl font-extrabold uppercase tracking-wider">
                 {[
                   'IMMERSIVE LEARNING',

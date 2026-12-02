@@ -266,12 +266,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       const data = await res.json();
       setRegistrationsList(data.registrations || []);
       setEmailsList(data.emails || []);
-      if (selectedAttendee) {
-        const refreshed = (data.registrations || []).find(
-          (r: any) => r.id === selectedAttendee.id
-        );
-        if (refreshed) setSelectedAttendee(refreshed);
-      }
+      setSelectedAttendee((prev: any) =>
+        prev
+          ? (data.registrations || []).find((r: any) => r.id === prev.id) ?? null
+          : null
+      );
     }
   }, [
     authToken,
@@ -282,7 +281,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     regStateFilter,
     regTimeBookedFilter,
     regSessionFilter,
-    selectedAttendee,
   ]);
 
   const loadPaymentGateway = useCallback(async () => {
@@ -2783,7 +2781,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* INDIVIDUAL ATTENDEE INFORMATION DOSSIER MODAL                         */}
       {/* ===================================================================== */}
       {selectedAttendee && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 overflow-y-auto"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedAttendee(null);
+          }}
+        >
           <div className="relative w-full max-w-3xl bg-[#14073A] border-2 border-[#00AEEF] rounded-lg shadow-2xl overflow-hidden my-auto">
             <div className="bg-[#1C0B50] px-6 py-4 border-b border-[#00AEEF]/30 flex items-center justify-between">
               <div>
@@ -2800,7 +2803,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedAttendee(null)}
-                className="p-1.5 text-slate-300 hover:text-white bg-white/5 rounded"
+                className="p-1.5 text-slate-300 hover:text-white bg-white/5 rounded cursor-pointer"
+                aria-label="Close attendee details"
               >
                 <X className="w-5 h-5" />
               </button>

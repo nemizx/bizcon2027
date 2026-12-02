@@ -62,7 +62,7 @@ export const MigOfficialCrest: React.FC<MigCrestProps> = ({
   className = '',
 }) => {
   const dim =
-    size === 'sm' ? 44 : size === 'lg' ? 110 : size === 'xl' ? 220 : 68;
+    size === 'sm' ? 44 : size === 'lg' ? 110 : size === 'xl' ? 155 : 68;
   const resolvedLogoSrc =
     migLogoUrl && migLogoUrl.trim().length > 0
       ? migLogoUrl.trim()

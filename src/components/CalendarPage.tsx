@@ -40,12 +40,15 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
       2: [],
     };
     ([1, 2] as const).forEach((day) => {
-      const daySessions = sessions.filter((s) => s.day_number === day);
+      const targetDate = day === 1 ? '2027-01-08' : '2027-01-09';
+      const daySessions = sessions
+        .filter((s) => s.day_date === targetDate)
+        .sort((a, b) => a.sort_order - b.sort_order);
       const map = new Map<string, ProgramSession[]>();
       daySessions.forEach((s) => {
-        const list = map.get(s.slot_group) || [];
+        const list = map.get(s.slot_id) || [];
         list.push(s);
-        map.set(s.slot_group, list);
+        map.set(s.slot_id, list);
       });
       result[day] = Array.from(map.entries()).map(([slotGroup, items]) => ({
         slotGroup,
