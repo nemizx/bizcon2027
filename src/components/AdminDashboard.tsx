@@ -104,8 +104,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [regTimeBookedFilter, setRegTimeBookedFilter] = useState<string>('');
   const [regSessionFilter, setRegSessionFilter] = useState<string>('');
 
-  // Individual Attendee Dossier Modal + Quick Check-In Target
+  // Individual Attendee Dossier Modal + Edit/Delete + Quick Check-In Target
   const [selectedAttendee, setSelectedAttendee] = useState<any | null>(null);
+  const [editingParticipant, setEditingParticipant] = useState<any | null>(null);
+  const [savingParticipant, setSavingParticipant] = useState<boolean>(false);
   const [quickScanSessionId, setQuickScanSessionId] = useState<string>('OVERALL');
   const [quickScanDay, setQuickScanDay] = useState<string>('2027-01-08');
 
@@ -421,6 +423,131 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       rows
     );
     showToast(`Exported ${registrationsList.length} attendee record(s) to .xlsx.`);
+  };
+
+  const exportGstReportXlsx = () => {
+    const gstCandidates = registrationsList.filter(
+      (r) => r.wants_gst_invoice || (r.gstin && String(r.gstin).trim().length > 0)
+    );
+    const listToExport = gstCandidates.length > 0 ? gstCandidates : registrationsList;
+
+    const headers = [
+      'Registration ID',
+      'Payment Status',
+      'GST Invoice Requested',
+      'GST No (GSTIN)',
+      'Name of Firm / Company',
+      'Name of Person',
+      'Email ID',
+      'Mobile',
+      'Billing Address',
+      'City',
+      'State',
+      'Pass Category',
+      'Taxable Value (INR)',
+      'GST 18% (INR)',
+      'Total Amount (INR)',
+    ];
+
+    const rows = listToExport.map((r) => {
+      const total = Number(r.locked_fee_inr ?? 0);
+      const gstAmt = Number(r.gst_amount_inr ?? Math.round(total - total / 1.18));
+      const taxable = total - gstAmt;
+      const address =
+        (r.billing_address && String(r.billing_address).trim()) ||
+        [r.city, r.state].filter(Boolean).join(', ');
+      return [
+        r.registration_number || 'PENDING',
+        r.payment_status || '',
+        r.wants_gst_invoice || r.gstin ? 'YES' : 'NO',
+        r.gstin || '',
+        r.company || '',
+        r.full_name || '',
+        r.email || '',
+        r.phone || '',
+        address,
+        r.city || '',
+        r.state || '',
+        r.category_name_snapshot || '',
+        taxable,
+        gstAmt,
+        total,
+      ];
+    });
+
+    downloadExcelXlsx(
+      `MIG_BIZCON_2027_GST_Report_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      'GST Invoice Report',
+      headers,
+      rows
+    );
+    showToast(`Exported ${listToExport.length} GST record(s) to .xlsx.`);
+  };
+
+  const handleSaveParticipantEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingParticipant || !authToken) return;
+    setSavingParticipant(true);
+    try {
+      const res = await fetch(`/api/admin/registrations/${editingParticipant.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          full_name: editingParticipant.full_name,
+          email: editingParticipant.email,
+          phone: editingParticipant.phone,
+          company: editingParticipant.company,
+          designation: editingParticipant.designation,
+          industry: editingParticipant.industry,
+          city: editingParticipant.city,
+          state: editingParticipant.state,
+          wants_gst_invoice: Boolean(editingParticipant.wants_gst_invoice),
+          gstin: editingParticipant.gstin,
+          billing_address: editingParticipant.billing_address,
+          mig_member_number: editingParticipant.mig_member_number,
+          registration_status: editingParticipant.registration_status,
+          payment_status: editingParticipant.payment_status,
+        }),
+      });
+      if (res.ok) {
+        showToast(`Updated participant ${editingParticipant.full_name}.`);
+        setEditingParticipant(null);
+        await loadRegistrations();
+        onPublicDataChanged();
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.error || 'Failed to update participant.');
+      }
+    } finally {
+      setSavingParticipant(false);
+    }
+  };
+
+  const handleDeleteParticipant = async (reg: any) => {
+    if (!authToken) return;
+    if (
+      !window.confirm(
+        `Permanently delete participant "${reg.full_name}" (${reg.email})? This cannot be undone and will be recorded in Audit Logs.`
+      )
+    ) {
+      return;
+    }
+    const res = await fetch(`/api/admin/registrations/${reg.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (res.ok) {
+      showToast(`Deleted participant ${reg.full_name}.`);
+      if (selectedAttendee?.id === reg.id) setSelectedAttendee(null);
+      await loadRegistrations();
+      onPublicDataChanged();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      showToast(err.error || 'Failed to delete participant.');
+    }
   };
 
   // Inline Quick Scan / Check-In from Attendees Table or Attendee Info Modal
@@ -779,6 +906,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                   <button
                     type="button"
+                    onClick={exportGstReportXlsx}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-extrabold text-xs uppercase rounded cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" /> GST Excel (.XLSX)
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={exportRegistrationsXlsx}
                     className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-extrabold text-xs uppercase rounded cursor-pointer"
                   >
@@ -962,9 +1097,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <button
                               type="button"
                               onClick={() => setSelectedAttendee(r)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#231060] hover:bg-[#311682] text-[#00AEEF] rounded border border-[#00AEEF]/40 font-bold"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#231060] hover:bg-[#311682] text-[#00AEEF] rounded border border-[#00AEEF]/40 font-bold cursor-pointer"
                             >
-                              <Eye className="w-3.5 h-3.5" /> View Info
+                              <Eye className="w-3.5 h-3.5" /> View
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setEditingParticipant({ ...r })}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#1D0C50] hover:bg-[#2B1275] text-white rounded border border-white/20 font-bold cursor-pointer"
+                              title="Edit Participant"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" /> Edit
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteParticipant(r)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#3B0A26] hover:bg-[#520E35] text-[#FDA4AF] rounded border border-[#E11D74]/40 font-bold cursor-pointer"
+                              title="Delete Participant"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
 
                             {r.registration_status === 'CONFIRMED' &&
@@ -972,7 +1125,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleQuickScanAttendee(r)}
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded font-bold ${
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded font-bold cursor-pointer ${
                                     isCheckedIntoTarget
                                       ? 'bg-[#092E20] text-[#22C55E] border border-[#22C55E]/40'
                                       : 'bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426]'
@@ -1487,6 +1640,77 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             {analytics && (
               <>
+                {/* Website Traffic & Pageview Analytics */}
+                {analytics.trafficOverview && (
+                  <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[11px] font-mono uppercase text-[#00AEEF]">
+                          LIVE WEBSITE TRAFFIC
+                        </div>
+                        <h3 className="font-display text-2xl font-extrabold uppercase text-white">
+                          PAGE VIEWS &amp; VISITOR TRACKING
+                        </h3>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                        <div className="bg-[#120636] border border-white/10 rounded px-3 py-2">
+                          <div className="text-slate-400">Total Views</div>
+                          <div className="font-mono text-lg font-extrabold text-white tabular-nums">
+                            {analytics.trafficOverview.totalViews}
+                          </div>
+                        </div>
+                        <div className="bg-[#120636] border border-white/10 rounded px-3 py-2">
+                          <div className="text-slate-400">Unique Visitors</div>
+                          <div className="font-mono text-lg font-extrabold text-[#00AEEF] tabular-nums">
+                            {analytics.trafficOverview.uniqueVisitors}
+                          </div>
+                        </div>
+                        <div className="bg-[#120636] border border-white/10 rounded px-3 py-2">
+                          <div className="text-slate-400">Last 24h</div>
+                          <div className="font-mono text-lg font-extrabold text-[#CCFF00] tabular-nums">
+                            {analytics.trafficOverview.viewsLast24h}
+                          </div>
+                        </div>
+                        <div className="bg-[#120636] border border-white/10 rounded px-3 py-2">
+                          <div className="text-slate-400">Last 7d</div>
+                          <div className="font-mono text-lg font-extrabold text-white tabular-nums">
+                            {analytics.trafficOverview.viewsLast7d}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                      <div className="bg-[#120636] border border-white/10 rounded p-3.5 space-y-2">
+                        <div className="font-mono font-bold uppercase text-slate-300">
+                          Views by Page Route
+                        </div>
+                        {(analytics.trafficOverview.byPath || []).map((p: any) => (
+                          <div key={p.path} className="flex items-center justify-between border-b border-white/5 pb-1">
+                            <span className="font-mono text-[#00AEEF]">{p.path}</span>
+                            <span className="font-mono font-bold text-white tabular-nums">{p.count}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="bg-[#120636] border border-white/10 rounded p-3.5 space-y-2">
+                        <div className="font-mono font-bold uppercase text-slate-300">
+                          Daily Page Views (Last 14 Days)
+                        </div>
+                        {(analytics.trafficOverview.dailyViews || []).length === 0 ? (
+                          <div className="text-slate-400">No traffic recorded yet.</div>
+                        ) : (
+                          (analytics.trafficOverview.dailyViews || []).map((d: any) => (
+                            <div key={d.date} className="flex items-center justify-between border-b border-white/5 pb-1">
+                              <span className="font-mono text-slate-300">{d.date}</span>
+                              <span className="font-mono font-bold text-[#CCFF00] tabular-nums">{d.count}</span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
                   <div className="bg-[#160840] border border-white/15 rounded-lg p-4">
                     <div className="text-[11px] font-mono uppercase text-slate-400">
@@ -2770,6 +2994,166 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT PARTICIPANT MODAL */}
+      {editingParticipant && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-[#14073A] border border-[#00AEEF]/60 rounded-xl max-w-2xl w-full shadow-2xl overflow-hidden my-6">
+            <div className="px-6 py-4 bg-[#1C0B50] border-b border-white/10 flex items-center justify-between">
+              <div>
+                <div className="text-[11px] font-mono uppercase text-[#00AEEF]">
+                  EDIT PARTICIPANT RECORD
+                </div>
+                <h3 className="font-display text-2xl font-extrabold uppercase text-white">
+                  {editingParticipant.full_name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingParticipant(null)}
+                className="p-1.5 text-slate-300 hover:text-white bg-white/5 rounded"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveParticipantEdit} className="p-6 space-y-4 text-xs max-h-[80vh] overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold uppercase text-slate-300 mb-1">Full Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingParticipant.full_name || ''}
+                    onChange={(e) => setEditingParticipant({ ...editingParticipant, full_name: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-slate-300 mb-1">Email</label>
+                  <input
+                    type="email"
+                    required
+                    value={editingParticipant.email || ''}
+                    onChange={(e) => setEditingParticipant({ ...editingParticipant, email: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-slate-300 mb-1">Phone</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingParticipant.phone || ''}
+                    onChange={(e) => setEditingParticipant({ ...editingParticipant, phone: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-slate-300 mb-1">Company / Firm</label>
+                  <input
+                    type="text"
+                    value={editingParticipant.company || ''}
+                    onChange={(e) => setEditingParticipant({ ...editingParticipant, company: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-slate-300 mb-1">Designation</label>
+                  <input
+                    type="text"
+                    value={editingParticipant.designation || ''}
+                    onChange={(e) => setEditingParticipant({ ...editingParticipant, designation: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-slate-300 mb-1">City</label>
+                  <input
+                    type="text"
+                    value={editingParticipant.city || ''}
+                    onChange={(e) => setEditingParticipant({ ...editingParticipant, city: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-slate-300 mb-1">State</label>
+                  <input
+                    type="text"
+                    value={editingParticipant.state || ''}
+                    onChange={(e) => setEditingParticipant({ ...editingParticipant, state: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-slate-300 mb-1">GSTIN</label>
+                  <input
+                    type="text"
+                    maxLength={15}
+                    value={editingParticipant.gstin || ''}
+                    onChange={(e) => setEditingParticipant({ ...editingParticipant, gstin: e.target.value.toUpperCase() })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-slate-300 mb-1">Registration Status</label>
+                  <select
+                    value={editingParticipant.registration_status || 'PENDING_PAYMENT'}
+                    onChange={(e) => setEditingParticipant({ ...editingParticipant, registration_status: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  >
+                    <option value="CONFIRMED">CONFIRMED</option>
+                    <option value="PENDING_PAYMENT">PENDING_PAYMENT</option>
+                    <option value="CANCELLED">CANCELLED</option>
+                    <option value="REFUNDED">REFUNDED</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold uppercase text-slate-300 mb-1">Payment Status</label>
+                  <select
+                    value={editingParticipant.payment_status || 'PENDING'}
+                    onChange={(e) => setEditingParticipant({ ...editingParticipant, payment_status: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  >
+                    <option value="PAID">PAID</option>
+                    <option value="PENDING">PENDING</option>
+                    <option value="FAILED">FAILED</option>
+                    <option value="CANCELLED">CANCELLED</option>
+                    <option value="REFUNDED">REFUNDED</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold uppercase text-slate-300 mb-1">Billing Address</label>
+                <textarea
+                  rows={2}
+                  value={editingParticipant.billing_address || ''}
+                  onChange={(e) => setEditingParticipant({ ...editingParticipant, billing_address: e.target.value })}
+                  className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setEditingParticipant(null)}
+                  className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded font-bold uppercase cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingParticipant}
+                  className="px-5 py-2 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] rounded font-extrabold uppercase cursor-pointer"
+                >
+                  {savingParticipant ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

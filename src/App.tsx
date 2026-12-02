@@ -26,6 +26,7 @@ import {
   NOMINATION_GOOGLE_FORM_URL,
   AWARDS_WHATSAPP_SHARE_URL,
 } from './components/AwardsPage';
+import { CalendarPage } from './components/CalendarPage';
 import {
   MapPin,
   ExternalLink,
@@ -146,14 +147,13 @@ export default function App() {
     INITIAL_BADGE_TEMPLATE
   );
 
-  // Navigation & Modal States (supports /awards URL route)
-  const [viewMode, setViewMode] = useState<'PUBLIC' | 'AWARDS' | 'ADMIN'>(() => {
-    if (
-      typeof window !== 'undefined' &&
-      (window.location.pathname.toLowerCase().startsWith('/awards') ||
-        new URLSearchParams(window.location.search).get('page') === 'awards')
-    ) {
-      return 'AWARDS';
+  // Navigation & Modal States (supports /awards and /calendar URL routes)
+  const [viewMode, setViewMode] = useState<'PUBLIC' | 'AWARDS' | 'CALENDAR' | 'ADMIN'>(() => {
+    if (typeof window !== 'undefined') {
+      const path = window.location.pathname.toLowerCase();
+      const pageParam = new URLSearchParams(window.location.search).get('page');
+      if (path.startsWith('/awards') || pageParam === 'awards') return 'AWARDS';
+      if (path.startsWith('/calendar') || pageParam === 'calendar') return 'CALENDAR';
     }
     return 'PUBLIC';
   });
@@ -234,6 +234,17 @@ export default function App() {
     }
   }, []);
 
+  const navigateToCalendar = useCallback(() => {
+    if (typeof window !== 'undefined' && !window.location.pathname.toLowerCase().startsWith('/calendar')) {
+      window.history.pushState({}, '', '/calendar');
+    }
+    setViewMode('CALENDAR');
+    setMobileMenuOpen(false);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
   const navigateToHome = useCallback((hash?: string) => {
     if (typeof window !== 'undefined') {
       const nextUrl = hash ? `/${hash}` : '/';
@@ -268,11 +279,19 @@ export default function App() {
       params.get('page') === 'awards'
     ) {
       setViewMode('AWARDS');
+    } else if (
+      window.location.pathname.toLowerCase().startsWith('/calendar') ||
+      params.get('page') === 'calendar'
+    ) {
+      setViewMode('CALENDAR');
     }
 
     const handlePopState = () => {
-      if (window.location.pathname.toLowerCase().startsWith('/awards')) {
+      const path = window.location.pathname.toLowerCase();
+      if (path.startsWith('/awards')) {
         setViewMode('AWARDS');
+      } else if (path.startsWith('/calendar')) {
+        setViewMode('CALENDAR');
       } else {
         setViewMode('PUBLIC');
       }
@@ -295,6 +314,36 @@ export default function App() {
     const timer = window.setInterval(updateClock, 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // Track public page views for Admin Traffic Analytics
+  useEffect(() => {
+    if (viewMode === 'ADMIN') return;
+    try {
+      const sidKey = 'bizcon_visitor_sid';
+      let sid = sessionStorage.getItem(sidKey);
+      if (!sid) {
+        sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        sessionStorage.setItem(sidKey, sid);
+      }
+      const path =
+        viewMode === 'AWARDS'
+          ? '/awards'
+          : viewMode === 'CALENDAR'
+          ? '/calendar'
+          : '/';
+      fetch('/api/public/track', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path,
+          sessionId: sid,
+          referrer: document.referrer || '',
+        }),
+      }).catch(() => {});
+    } catch {
+      // ignore tracking errors
+    }
+  }, [viewMode]);
 
   const openRegistrationWithCategory = (catId?: string) => {
     setPreselectedCategoryId(catId);
@@ -431,6 +480,20 @@ export default function App() {
               Passes
             </a>
             <a
+              href="/calendar"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToCalendar();
+              }}
+              className={`inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                viewMode === 'CALENDAR'
+                  ? 'text-[#00AEEF]'
+                  : 'hover:text-[#00AEEF]'
+              }`}
+            >
+              Calendar
+            </a>
+            <a
               href="/awards"
               onClick={(e) => {
                 e.preventDefault();
@@ -522,6 +585,20 @@ export default function App() {
               Passes
             </a>
             <a
+              href="/calendar"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToCalendar();
+              }}
+              className={`inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                viewMode === 'CALENDAR'
+                  ? 'text-[#00AEEF]'
+                  : 'hover:text-[#00AEEF]'
+              }`}
+            >
+              Calendar
+            </a>
+            <a
               href="/awards"
               onClick={(e) => {
                 e.preventDefault();
@@ -552,6 +629,15 @@ export default function App() {
           onBackToConclave={() => navigateToHome()}
           onOpenRegistration={() => openRegistrationWithCategory()}
         />
+      ) : viewMode === 'CALENDAR' ? (
+        <CalendarPage
+          settings={settings}
+          sessions={sessions}
+          onBackToConclave={() => navigateToHome()}
+          onNavigateToPasses={() => navigateToHome('#delegate-passes')}
+          onNavigateToAwards={navigateToAwards}
+          onOpenRegistration={() => openRegistrationWithCategory()}
+        />
       ) : (
         <>
 
@@ -569,7 +655,7 @@ export default function App() {
               {/* Large & In-Front Official MIG BIZCON 2027 Logo + Official MIG Crest */}
               <div className="flex flex-wrap items-center justify-between gap-6 pb-2 border-b border-white/15">
                 <BizconLogoLockup
-                  size="lg"
+                  size="xl"
                   bizconLogoUrl={settings.bizcon_logo_url}
                 />
                 <MigOfficialCrest
@@ -631,56 +717,37 @@ export default function App() {
               </div>
             </div>
 
-            {/* Right Column (5 Cols): Signature 01A Pixel-Matrix Triple Chevron (>>>) */}
-            <div className="lg:col-span-5">
-              <div className="relative p-6 rounded-2xl bg-[#15083E]/85 border border-white/15 shadow-2xl">
-                <div className="flex items-center justify-between gap-4 pb-4 mb-4 border-b border-white/10">
-                  <BizconLogoLockup
-                    size="md"
-                    bizconLogoUrl={settings.bizcon_logo_url}
-                  />
-                  <MigOfficialCrest
-                    size="md"
-                    migLogoUrl={settings.mig_logo_url}
-                    withWhiteTab
-                  />
-                </div>
+            {/* Right Column (5 Cols): Signature 01A Pixel-Matrix Triple Chevron (>>>) & Content */}
+            <div className="lg:col-span-5 space-y-6">
+              <PixelChevronMatrix className="w-full" />
 
-                <PixelChevronMatrix className="w-full" />
-
-                <div className="mt-5 pt-4 border-t border-white/15 grid grid-cols-2 gap-2 font-display text-xl font-extrabold uppercase tracking-wider">
-                  {[
-                    'IMMERSIVE LEARNING',
-                    'BUSINESS SHOWCASE EXPO',
-                    'BUSINESS NETWORKING',
-                    'VENTURES & MENTORS',
-                    'MIG AWARDS 2027',
-                    'BEYOND CLASSROOMS',
-                  ].map((title, idx) => (
-                    <div
-                      key={title}
-                      className="flex items-center gap-2 text-white"
+              <div className="pt-4 border-t border-white/15 grid grid-cols-2 gap-3 font-display text-xl font-extrabold uppercase tracking-wider">
+                {[
+                  'IMMERSIVE LEARNING',
+                  'BUSINESS SHOWCASE EXPO',
+                  'BUSINESS NETWORKING',
+                  'VENTURES & MENTORS',
+                  'MIG AWARDS 2027',
+                  'BEYOND CLASSROOMS',
+                ].map((title, idx) => (
+                  <div
+                    key={title}
+                    className="flex items-center gap-2 text-white"
+                  >
+                    <span
+                      className={
+                        idx % 3 === 0
+                          ? 'text-[#00AEEF]'
+                          : idx % 3 === 1
+                          ? 'text-[#E11D74]'
+                          : 'text-[#CCFF00]'
+                      }
                     >
-                      <span
-                        className={
-                          idx % 3 === 0
-                            ? 'text-[#00AEEF]'
-                            : idx % 3 === 1
-                            ? 'text-[#E11D74]'
-                            : 'text-[#CCFF00]'
-                        }
-                      >
-                        &rsaquo;
-                      </span>
-                      <span>{title}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between text-xs font-mono text-slate-300">
-                  <span>MEET • LEARN • SHARE • GROW</span>
-                  <span className="text-[#00AEEF] font-bold">08–09 JAN 2027</span>
-                </div>
+                      &rsaquo;
+                    </span>
+                    <span>{title}</span>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -691,40 +758,52 @@ export default function App() {
       {/* LIVE REGISTRATION STATISTICS STRIP (ROYAL INDIGO EXECUTIVE BAR)     */}
       {/* =================================================================== */}
       <section className="bg-[#160840] border-b border-[#00AEEF]/25 py-6 text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-2 md:grid-cols-4 gap-6 items-center">
-          <div>
-            <div className="text-[11px] font-mono font-bold uppercase text-[#00AEEF]">
-              LIVE PARTICIPATION
+        {(() => {
+          const hideParticipantCount =
+            Date.now() < new Date('2026-12-17T00:00:00+05:30').getTime();
+          return (
+            <div
+              className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-2 ${
+                hideParticipantCount ? 'md:grid-cols-3' : 'md:grid-cols-4'
+              } gap-6 items-center`}
+            >
+              <div>
+                <div className="text-[11px] font-mono font-bold uppercase text-[#00AEEF]">
+                  LIVE PARTICIPATION
+                </div>
+                <div className="font-display text-2xl sm:text-3xl font-extrabold uppercase text-white">
+                  NATIONWIDE MOMENTUM
+                </div>
+              </div>
+              {!hideParticipantCount && (
+                <div className="border-l border-white/15 pl-5">
+                  <div className="font-mono text-3xl font-extrabold text-white tabular-nums">
+                    {liveStats.totalConfirmed}
+                  </div>
+                  <div className="text-xs text-slate-300 uppercase font-mono">
+                    Confirmed Delegates
+                  </div>
+                </div>
+              )}
+              <div className="border-l border-white/15 pl-5">
+                <div className="font-mono text-3xl font-extrabold text-[#00AEEF] tabular-nums">
+                  {liveStats.statesRepresented}
+                </div>
+                <div className="text-xs text-slate-300 uppercase font-mono">
+                  States Represented
+                </div>
+              </div>
+              <div className="border-l border-white/15 pl-5">
+                <div className="font-mono text-3xl font-extrabold text-[#CCFF00] tabular-nums">
+                  {liveStats.citiesRepresented}
+                </div>
+                <div className="text-xs text-slate-300 uppercase font-mono">
+                  Business Cities
+                </div>
+              </div>
             </div>
-            <div className="font-display text-2xl sm:text-3xl font-extrabold uppercase text-white">
-              NATIONWIDE MOMENTUM
-            </div>
-          </div>
-          <div className="border-l border-white/15 pl-5">
-            <div className="font-mono text-3xl font-extrabold text-white tabular-nums">
-              {liveStats.totalConfirmed}
-            </div>
-            <div className="text-xs text-slate-300 uppercase font-mono">
-              Confirmed Delegates
-            </div>
-          </div>
-          <div className="border-l border-white/15 pl-5">
-            <div className="font-mono text-3xl font-extrabold text-[#00AEEF] tabular-nums">
-              {liveStats.statesRepresented}
-            </div>
-            <div className="text-xs text-slate-300 uppercase font-mono">
-              States Represented
-            </div>
-          </div>
-          <div className="border-l border-white/15 pl-5">
-            <div className="font-mono text-3xl font-extrabold text-[#CCFF00] tabular-nums">
-              {liveStats.citiesRepresented}
-            </div>
-            <div className="text-xs text-slate-300 uppercase font-mono">
-              Business Cities
-            </div>
-          </div>
-        </div>
+          );
+        })()}
       </section>
 
       {/* =================================================================== */}
@@ -744,9 +823,9 @@ export default function App() {
               {marqueeSpeakers.map((spk, idx) => (
                 <div
                   key={`${spk.id}-${idx}`}
-                  className="w-72 shrink-0 bg-[#1B0B4E]/90 border border-[#00AEEF]/35 rounded-xl overflow-hidden shadow-lg flex flex-col"
+                  className="w-64 shrink-0 bg-[#1B0B4E]/90 border border-[#00AEEF]/35 rounded-xl overflow-hidden shadow-lg flex flex-col"
                 >
-                  <div className="h-48 w-full overflow-hidden bg-[#120636]">
+                  <div className="w-full aspect-square overflow-hidden bg-[#120636]">
                     <img
                       src={spk.image_url}
                       alt={spk.name}
@@ -754,15 +833,15 @@ export default function App() {
                       className="w-full h-full object-cover object-top"
                     />
                   </div>
-                  <div className="p-4 space-y-1.5 flex-1 flex flex-col justify-between">
-                    <div className="font-display text-2xl font-extrabold uppercase text-white leading-tight">
+                  <div className="p-4 space-y-2 flex-1 flex flex-col justify-between min-h-[112px]">
+                    <div className="font-display text-2xl font-extrabold uppercase text-white leading-tight line-clamp-1">
                       {spk.name}
                     </div>
-                    <div className="space-y-1 pt-1 border-t border-white/10">
-                      <div className="font-mono text-[11px] font-bold uppercase text-[#00AEEF]">
+                    <div className="space-y-0.5 pt-1.5 border-t border-white/10">
+                      <div className="font-mono text-xs font-bold uppercase text-[#00AEEF] leading-snug line-clamp-1">
                         {spk.time_label}
                       </div>
-                      <div className="text-xs text-slate-200 leading-snug line-clamp-2">
+                      <div className="text-sm font-semibold text-slate-200 leading-snug line-clamp-1">
                         {spk.topic}
                       </div>
                     </div>
@@ -1052,124 +1131,49 @@ export default function App() {
       </section>
 
       {/* =================================================================== */}
-      {/* DYNAMIC CALENDAR: 48-HOUR HIGH-IMPACT PROGRAM (ROYAL INDIGO THEME)  */}
+      {/* REACTIVE D3 INTERACTIVE MAP OF INDIA (UNDERNEATH JOURNEY SO FAR)    */}
+      {/* =================================================================== */}
+      <IndiaMap3D
+        categories={categories}
+        onRegisterClick={() => openRegistrationWithCategory()}
+      />
+
+      {/* =================================================================== */}
+      {/* DYNAMIC CALENDAR SUMMARY & LINK TO /calendar                        */}
       {/* =================================================================== */}
       <section
         id="agenda"
         className="py-16 bizcon-indigo-section border-b border-[#00AEEF]/25 text-white"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-            <div>
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 bg-[#180946]/90 border border-[#00AEEF]/35 rounded-2xl p-6 sm:p-8 shadow-xl">
+            <div className="space-y-2 max-w-2xl">
               <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#00AEEF]">
-                PROGRAM SCHEDULE · KEYNOTES, MASTERCLASSES &amp; WORKSHOPS
+                PROGRAM SCHEDULE · 08–09 JANUARY 2027 · FLAME UNIVERSITY, PUNE
               </div>
-              <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase text-white mt-1">
+              <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase text-white">
                 {settings.calendar_title || '48-HOUR HIGH-IMPACT PROGRAM'} &gt;&gt;
               </h2>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                Explore the full two-day agenda including Keynotes, 4 Parallel
+                Knowledge Tracks, Ventures &amp; Mentors Pitch Finale, and the
+                MIG Awards 2027 Ceremony.
+              </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Day Switcher (Sign In via OTP & Curate Calendar buttons removed) */}
-              <button
-                type="button"
-                onClick={() => setActiveCalendarDay(1)}
-                className={`px-5 py-2.5 rounded-lg font-display text-xl font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
-                  activeCalendarDay === 1
-                    ? 'bg-[#00AEEF] text-[#0B0426] shadow-md'
-                    : 'bg-[#1D0B54] text-slate-200 border border-white/15 hover:border-[#00AEEF]'
-                }`}
+            <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <a
+                href="/calendar"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigateToCalendar();
+                }}
+                className="px-6 py-3.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-black text-xl uppercase tracking-wider rounded-sm shadow-lg inline-flex items-center gap-2 transition-colors"
               >
-                DAY 1 · FRI 08 JAN
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveCalendarDay(2)}
-                className={`px-5 py-2.5 rounded-lg font-display text-xl font-extrabold uppercase tracking-wider transition-colors cursor-pointer ${
-                  activeCalendarDay === 2
-                    ? 'bg-[#00AEEF] text-[#0B0426] shadow-md'
-                    : 'bg-[#1D0B54] text-slate-200 border border-white/15 hover:border-[#00AEEF]'
-                }`}
-              >
-                DAY 2 · SAT 09 JAN
-              </button>
+                <span>OPEN FULL CALENDAR</span>
+                <ArrowRight className="w-5 h-5" />
+              </a>
             </div>
-          </div>
-
-          {/* Marketing-Clean Program Schedule Cards (No Dashboard Split/Selection UI) */}
-          <div className="space-y-4">
-            {groupedSlotsByDay[activeCalendarDay].map((slot) => {
-              const isConcurrent = slot.items.length > 1;
-              const firstItem = slot.items[0];
-
-              return (
-                <div
-                  key={slot.slotGroup}
-                  className="rounded-2xl border border-[#00AEEF]/30 bg-[#1B0A4C]/85 p-4 sm:p-5 shadow-lg"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-white/10">
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-sm sm:text-base font-extrabold text-[#0B0426] bg-[#00AEEF] px-2.5 py-0.5 rounded tabular-nums">
-                        {firstItem.time_label}
-                      </span>
-                      <span className="text-xs font-mono font-bold uppercase text-[#CCFF00]">
-                        {isConcurrent
-                          ? `${slot.items.length} PARALLEL TRACKS`
-                          : firstItem.session_type}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div
-                    className={`grid grid-cols-1 ${
-                      isConcurrent
-                        ? slot.items.length >= 4
-                          ? 'md:grid-cols-2 lg:grid-cols-4'
-                          : 'md:grid-cols-3'
-                        : ''
-                    } gap-3.5`}
-                  >
-                    {slot.items.map((sess) => (
-                      <div
-                        key={sess.id}
-                        className={`rounded-xl p-4 flex flex-col justify-between ${
-                          isConcurrent
-                            ? 'bg-[#130638]/90 border border-white/15'
-                            : 'bg-transparent p-1'
-                        }`}
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2 text-[11px] font-mono uppercase">
-                            <span className="font-bold truncate text-[#00AEEF]">
-                              {sess.track_name}
-                            </span>
-                            <span className="shrink-0 text-slate-300">
-                              {sess.venue_room}
-                            </span>
-                          </div>
-
-                          <h3 className="font-display text-xl sm:text-2xl font-extrabold uppercase leading-tight text-white">
-                            {sess.title}
-                          </h3>
-
-                          {sess.speaker && (
-                            <div className="text-xs font-bold text-[#CCFF00]">
-                              {sess.speaker}
-                            </div>
-                          )}
-
-                          {sess.description && (
-                            <p className="text-xs leading-relaxed text-slate-300">
-                              {sess.description}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
           </div>
 
           {/* MIG Awards 2027 Strip */}
@@ -1387,14 +1391,6 @@ export default function App() {
       </section>
 
       {/* =================================================================== */}
-      {/* REACTIVE D3 INTERACTIVE MAP OF INDIA (ROYAL INDIGO SECTION)         */}
-      {/* =================================================================== */}
-      <IndiaMap3D
-        categories={categories}
-        onRegisterClick={() => openRegistrationWithCategory()}
-      />
-
-      {/* =================================================================== */}
       {/* LIVE DELEGATE REGISTRATION WALL                                     */}
       {/* =================================================================== */}
       <LiveRegistrationWall
@@ -1537,6 +1533,16 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-5">
+            <a
+              href="/calendar"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToCalendar();
+              }}
+              className="text-[#00AEEF] hover:text-white cursor-pointer"
+            >
+              Program Calendar
+            </a>
             <a
               href="/awards"
               onClick={(e) => {

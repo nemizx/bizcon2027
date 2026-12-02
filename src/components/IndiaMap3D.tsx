@@ -250,26 +250,38 @@ export const IndiaMap3D: React.FC<IndiaMap3DProps> = ({ categories, onRegisterCl
             </h2>
           </div>
 
-          <div className="grid grid-cols-3 gap-5 bg-[#1B0B4D]/90 border border-[#00AEEF]/35 shadow-md px-5 py-2.5 rounded-xl">
-            <div>
-              <div className="text-[10px] font-mono uppercase text-slate-300">Delegates</div>
-              <div className="font-mono text-2xl font-bold text-white tabular-nums">
-                {mapData?.totalConfirmed ?? 0}
+          {(() => {
+            const hideParticipantCount =
+              Date.now() < new Date('2026-12-17T00:00:00+05:30').getTime();
+            return (
+              <div
+                className={`grid ${
+                  hideParticipantCount ? 'grid-cols-2' : 'grid-cols-3'
+                } gap-5 bg-[#1B0B4D]/90 border border-[#00AEEF]/35 shadow-md px-5 py-2.5 rounded-xl`}
+              >
+                {!hideParticipantCount && (
+                  <div className="pr-4 border-r border-white/15">
+                    <div className="text-[10px] font-mono uppercase text-slate-300">Delegates</div>
+                    <div className="font-mono text-2xl font-bold text-white tabular-nums">
+                      {mapData?.totalConfirmed ?? 0}
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <div className="text-[10px] font-mono uppercase text-slate-300">States</div>
+                  <div className="font-mono text-2xl font-bold text-[#00AEEF] tabular-nums">
+                    {mapData?.statesRepresented ?? 0}
+                  </div>
+                </div>
+                <div className="border-l border-white/15 pl-4">
+                  <div className="text-[10px] font-mono uppercase text-slate-300">Cities</div>
+                  <div className="font-mono text-2xl font-bold text-[#CCFF00] tabular-nums">
+                    {mapData?.citiesRepresented ?? 0}
+                  </div>
+                </div>
               </div>
-            </div>
-            <div className="border-l border-white/15 pl-4">
-              <div className="text-[10px] font-mono uppercase text-slate-300">States</div>
-              <div className="font-mono text-2xl font-bold text-[#00AEEF] tabular-nums">
-                {mapData?.statesRepresented ?? 0}
-              </div>
-            </div>
-            <div className="border-l border-white/15 pl-4">
-              <div className="text-[10px] font-mono uppercase text-slate-300">Cities</div>
-              <div className="font-mono text-2xl font-bold text-[#CCFF00] tabular-nums">
-                {mapData?.citiesRepresented ?? 0}
-              </div>
-            </div>
-          </div>
+            );
+          })()}
         </div>
 
         {/* Filter Bar */}
@@ -682,12 +694,14 @@ export const IndiaMap3D: React.FC<IndiaMap3DProps> = ({ categories, onRegisterCl
 
                 {activeCityDetail ? (
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between bg-[#1C0B4E] px-4 py-3 rounded border border-white/10">
-                      <span className="text-xs text-slate-300">Confirmed Delegates</span>
-                      <span className="font-mono text-2xl font-bold text-[#CCFF00] tabular-nums">
-                        {activeCityDetail.count}
-                      </span>
-                    </div>
+                    {Date.now() >= new Date('2026-12-17T00:00:00+05:30').getTime() && (
+                      <div className="flex items-center justify-between bg-[#1C0B4E] px-4 py-3 rounded border border-white/10">
+                        <span className="text-xs text-slate-300">Confirmed Delegates</span>
+                        <span className="font-mono text-2xl font-bold text-[#CCFF00] tabular-nums">
+                          {activeCityDetail.count}
+                        </span>
+                      </div>
+                    )}
 
                     <div>
                       <div className="text-[11px] font-mono uppercase text-slate-400 mb-2">
@@ -737,14 +751,16 @@ export const IndiaMap3D: React.FC<IndiaMap3DProps> = ({ categories, onRegisterCl
                   activeStateDetail && (
                     <div className="space-y-4">
                       <div className="grid grid-cols-2 gap-2.5">
-                        <div className="bg-[#1C0B4E] p-3 rounded border border-white/10">
-                          <div className="text-[10px] font-mono uppercase text-slate-400">
-                            Delegates
+                        {Date.now() >= new Date('2026-12-17T00:00:00+05:30').getTime() && (
+                          <div className="bg-[#1C0B4E] p-3 rounded border border-white/10">
+                            <div className="text-[10px] font-mono uppercase text-slate-400">
+                              Delegates
+                            </div>
+                            <div className="font-mono text-2xl font-bold text-[#00AEEF] tabular-nums">
+                              {activeStateDetail.totalCount}
+                            </div>
                           </div>
-                          <div className="font-mono text-2xl font-bold text-[#00AEEF] tabular-nums">
-                            {activeStateDetail.totalCount}
-                          </div>
-                        </div>
+                        )}
                         <div className="bg-[#1C0B4E] p-3 rounded border border-white/10">
                           <div className="text-[10px] font-mono uppercase text-slate-400">
                             Cities

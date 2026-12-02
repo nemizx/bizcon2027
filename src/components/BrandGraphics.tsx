@@ -33,7 +33,7 @@ export const BizconLogoLockup: React.FC<BizconLockupProps> = ({
     sm: 'h-11 sm:h-12',
     md: 'h-16',
     lg: 'h-24 sm:h-28',
-    xl: 'h-32 sm:h-36',
+    xl: 'h-36 sm:h-44',
   };
 
   return (

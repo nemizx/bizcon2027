@@ -311,6 +311,8 @@ const alterColumns: [string, string][] = [
   ['last_name', "TEXT NOT NULL DEFAULT ''"],
   ['mig_member_number', "TEXT NOT NULL DEFAULT ''"],
   ['gstin', "TEXT NOT NULL DEFAULT ''"],
+  ['wants_gst_invoice', 'INTEGER NOT NULL DEFAULT 0'],
+  ['billing_address', "TEXT NOT NULL DEFAULT ''"],
   ['base_fee_inr', 'INTEGER NOT NULL DEFAULT 0'],
   ['stay_option', "TEXT NOT NULL DEFAULT 'NONE'"],
   ['stay_fee_inr', 'INTEGER NOT NULL DEFAULT 0'],
@@ -324,6 +326,18 @@ for (const [colName, colDef] of alterColumns) {
     db.exec(`ALTER TABLE Registrations ADD COLUMN ${colName} ${colDef}`);
   }
 }
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS PageViews (
+    id TEXT PRIMARY KEY,
+    path TEXT NOT NULL,
+    session_id TEXT NOT NULL DEFAULT '',
+    referrer TEXT NOT NULL DEFAULT '',
+    user_agent TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_pageviews_created ON PageViews(created_at);
+`);
 
 // Ensure CCAvenue and MSG91 OTP columns exist on existing GatewayConfig table
 const gwColumns = (db.prepare('PRAGMA table_info(GatewayConfig)').all() as { name: string }[]).map((c) => c.name);
@@ -1575,7 +1589,7 @@ function buildCcavenueMerchantParamString(
   params.set('cancel_url', cancelUrl);
   params.set('language', 'EN');
   params.set('billing_name', String(regRow.full_name || ''));
-  params.set('billing_address', String(regRow.company || ''));
+  params.set('billing_address', String(regRow.billing_address || regRow.company || ''));
   params.set('billing_city', String(regRow.city || 'Pune'));
   params.set('billing_state', String(regRow.state || 'Maharashtra'));
   params.set('billing_zip', '411001');
@@ -2073,6 +2087,30 @@ app.post('/api/webhooks/razorpay', handleCcavenueCallback);
 // ----------------------------------------------------------------------------
 // A. PUBLIC SAFE ENDPOINTS (STRICT PRIVACY SEPARATION)
 // ----------------------------------------------------------------------------
+app.post('/api/public/track', (req: Request, res: Response) => {
+  try {
+    const { path: pagePath, sessionId, referrer } = req.body || {};
+    const cleanPath = String(pagePath || '/').slice(0, 120);
+    const cleanSid = String(sessionId || '').slice(0, 64);
+    const cleanRef = String(referrer || '').slice(0, 300);
+    const ua = String(req.headers['user-agent'] || '').slice(0, 200);
+    db.prepare(`
+      INSERT INTO PageViews (id, path, session_id, referrer, user_agent, created_at)
+      VALUES (@id, @path, @session_id, @referrer, @user_agent, @created_at)
+    `).run({
+      id: `pv_${crypto.randomUUID()}`,
+      path: cleanPath,
+      session_id: cleanSid,
+      referrer: cleanRef,
+      user_agent: ua,
+      created_at: new Date().toISOString(),
+    });
+  } catch {
+    // non-fatal
+  }
+  res.json({ ok: true });
+});
+
 app.get('/api/public/bootstrap', (_req: Request, res: Response) => {
   const settings = getParsedEventSettings();
   const rawCategories = db
@@ -2802,6 +2840,8 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       phone,
       company,
       gstin,
+      wants_gst_invoice,
+      billing_address,
       mig_member_number,
       designation,
       industry,
@@ -2822,6 +2862,8 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
     const cleanMiddle = String(middle_name || '').trim();
     const cleanLast = String(last_name || '').trim();
     const cleanGstin = String(gstin || '').trim().toUpperCase();
+    const wantsGstInvoice = Boolean(wants_gst_invoice);
+    const cleanBillingAddress = String(billing_address || '').trim();
     const cleanMigMemberNumber = String(mig_member_number || '').trim();
     const resolvedFullName =
       [cleanFirst, cleanMiddle, cleanLast].filter(Boolean).join(' ') ||
@@ -2848,6 +2890,16 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
     if (!company || !designation || !industry) {
       res.status(400).json({ error: 'Please complete your company, designation, and industry details.' });
       return;
+    }
+    if (wantsGstInvoice) {
+      if (cleanGstin.length !== 15) {
+        res.status(400).json({ error: 'Please enter a valid 15-character GSTIN for your GST invoice.' });
+        return;
+      }
+      if (!cleanBillingAddress) {
+        res.status(400).json({ error: 'Please enter your billing address for the GST invoice.' });
+        return;
+      }
     }
     if (!city || !state) {
       res.status(400).json({ error: 'Please select both your city and state.' });
@@ -2944,6 +2996,8 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
             phone = @phone,
             company = @company,
             gstin = @gstin,
+            wants_gst_invoice = @wants_gst_invoice,
+            billing_address = @billing_address,
             mig_member_number = @mig_member_number,
             designation = @designation,
             industry = @industry,
@@ -2973,6 +3027,8 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         phone: cleanPhone,
         company: String(company).trim(),
         gstin: cleanGstin,
+        wants_gst_invoice: wantsGstInvoice ? 1 : 0,
+        billing_address: cleanBillingAddress,
         mig_member_number: cleanMigMemberNumber,
         designation: String(designation).trim(),
         industry: String(industry).trim(),
@@ -3000,7 +3056,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         INSERT INTO Registrations (
           id, registration_number, opaque_qr_token,
           first_name, middle_name, last_name, full_name, email, phone,
-          company, gstin, mig_member_number, designation, industry, city, state,
+          company, gstin, wants_gst_invoice, billing_address, mig_member_number, designation, industry, city, state,
           category_id, category_name_snapshot,
           base_fee_inr, stay_option, stay_fee_inr, pickup_drop_option, subtotal_fee_inr, gst_amount_inr, locked_fee_inr,
           profile_image_data,
@@ -3009,7 +3065,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         ) VALUES (
           @id, NULL, @opaque_qr_token,
           @first_name, @middle_name, @last_name, @full_name, @email, @phone,
-          @company, @gstin, @mig_member_number, @designation, @industry, @city, @state,
+          @company, @gstin, @wants_gst_invoice, @billing_address, @mig_member_number, @designation, @industry, @city, @state,
           @category_id, @category_name_snapshot,
           @base_fee_inr, @stay_option, @stay_fee_inr, @pickup_drop_option, @subtotal_fee_inr, @gst_amount_inr, @locked_fee_inr,
           @profile_image_data,
@@ -3027,6 +3083,8 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         phone: cleanPhone,
         company: String(company).trim(),
         gstin: cleanGstin,
+        wants_gst_invoice: wantsGstInvoice ? 1 : 0,
+        billing_address: cleanBillingAddress,
         mig_member_number: cleanMigMemberNumber,
         designation: String(designation).trim(),
         industry: String(industry).trim(),
@@ -3198,6 +3256,8 @@ app.get('/api/tickets/:token', async (req: Request, res: Response) => {
     phone: reg.phone,
     company: reg.company,
     gstin: reg.gstin || '',
+    wants_gst_invoice: Boolean(reg.wants_gst_invoice),
+    billing_address: reg.billing_address || '',
     mig_member_number: reg.mig_member_number || '',
     designation: reg.designation,
     industry: reg.industry,
@@ -3531,8 +3591,12 @@ const DEFAULT_AVATAR_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
 )}`;
 
 app.post('/api/user-auth/request-otp', (req: Request, res: Response) => {
-  const rawEmail = String(req.body?.email || DEFAULT_USER_OTP_EMAIL).trim().toLowerCase();
-  const cleanEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : DEFAULT_USER_OTP_EMAIL;
+  const rawEmail = String(req.body?.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+    res.status(400).json({ error: 'Please enter a valid email address.' });
+    return;
+  }
+  const cleanEmail = rawEmail;
 
   const existingOtp = activeUserOtps.get(cleanEmail);
   const otp =
@@ -3995,6 +4059,54 @@ app.get(
         dailyAttendance,
         attendanceByCategory,
       },
+      trafficOverview: (() => {
+        const allViews = db
+          .prepare('SELECT path, session_id, referrer, created_at FROM PageViews ORDER BY created_at DESC LIMIT 10000')
+          .all() as { path: string; session_id: string; referrer: string; created_at: string }[];
+        const nowMs = Date.now();
+        const uniqueSessions = new Set<string>();
+        let viewsLast24h = 0;
+        let viewsLast7d = 0;
+        const byPathMap: Record<string, number> = {};
+        const dailyViewsMap: Record<string, number> = {};
+        const refMap: Record<string, number> = {};
+
+        for (const v of allViews) {
+          if (v.session_id) uniqueSessions.add(v.session_id);
+          const t = new Date(v.created_at).getTime();
+          if (nowMs - t <= 24 * 60 * 60 * 1000) viewsLast24h++;
+          if (nowMs - t <= 7 * 24 * 60 * 60 * 1000) viewsLast7d++;
+          byPathMap[v.path || '/'] = (byPathMap[v.path || '/'] || 0) + 1;
+          const dayKey = String(v.created_at || '').slice(0, 10);
+          if (dayKey) dailyViewsMap[dayKey] = (dailyViewsMap[dayKey] || 0) + 1;
+          if (v.referrer) {
+            try {
+              const host = new URL(v.referrer).hostname || v.referrer;
+              refMap[host] = (refMap[host] || 0) + 1;
+            } catch {
+              refMap[v.referrer] = (refMap[v.referrer] || 0) + 1;
+            }
+          }
+        }
+
+        return {
+          totalViews: allViews.length,
+          uniqueVisitors: uniqueSessions.size,
+          viewsLast24h,
+          viewsLast7d,
+          byPath: Object.entries(byPathMap)
+            .map(([path, count]) => ({ path, count }))
+            .sort((a, b) => b.count - a.count),
+          dailyViews: Object.entries(dailyViewsMap)
+            .map(([date, count]) => ({ date, count }))
+            .sort((a, b) => a.date.localeCompare(b.date))
+            .slice(-14),
+          topReferrers: Object.entries(refMap)
+            .map(([referrer, count]) => ({ referrer, count }))
+            .sort((a, b) => b.count - a.count)
+            .slice(0, 8),
+        };
+      })(),
     });
   }
 );
@@ -4128,11 +4240,19 @@ app.patch(
 
     const {
       full_name,
+      email,
+      phone,
       company,
+      gstin,
+      wants_gst_invoice,
+      billing_address,
+      mig_member_number,
       designation,
       industry,
       city,
       state,
+      stay_option,
+      pickup_drop_option,
       consent_public_profile,
       consent_public_photo,
       registration_status,
@@ -4142,11 +4262,19 @@ app.patch(
     db.prepare(`
       UPDATE Registrations
       SET full_name = COALESCE(@full_name, full_name),
+          email = COALESCE(@email, email),
+          phone = COALESCE(@phone, phone),
           company = COALESCE(@company, company),
+          gstin = COALESCE(@gstin, gstin),
+          wants_gst_invoice = COALESCE(@wants_gst_invoice, wants_gst_invoice),
+          billing_address = COALESCE(@billing_address, billing_address),
+          mig_member_number = COALESCE(@mig_member_number, mig_member_number),
           designation = COALESCE(@designation, designation),
           industry = COALESCE(@industry, industry),
           city = COALESCE(@city, city),
           state = COALESCE(@state, state),
+          stay_option = COALESCE(@stay_option, stay_option),
+          pickup_drop_option = COALESCE(@pickup_drop_option, pickup_drop_option),
           consent_public_profile = COALESCE(@consent_public_profile, consent_public_profile),
           consent_public_photo = COALESCE(@consent_public_photo, consent_public_photo),
           registration_status = COALESCE(@registration_status, registration_status),
@@ -4155,11 +4283,20 @@ app.patch(
     `).run({
       id: regId,
       full_name: full_name !== undefined ? String(full_name).trim() : null,
+      email: email !== undefined ? String(email).trim().toLowerCase() : null,
+      phone: phone !== undefined ? String(phone).trim() : null,
       company: company !== undefined ? String(company).trim() : null,
+      gstin: gstin !== undefined ? String(gstin).trim().toUpperCase() : null,
+      wants_gst_invoice:
+        wants_gst_invoice !== undefined ? (wants_gst_invoice ? 1 : 0) : null,
+      billing_address: billing_address !== undefined ? String(billing_address).trim() : null,
+      mig_member_number: mig_member_number !== undefined ? String(mig_member_number).trim() : null,
       designation: designation !== undefined ? String(designation).trim() : null,
       industry: industry !== undefined ? String(industry).trim() : null,
       city: city !== undefined ? String(city).trim() : null,
       state: state !== undefined ? String(state).trim() : null,
+      stay_option: stay_option !== undefined ? String(stay_option).trim() : null,
+      pickup_drop_option: pickup_drop_option !== undefined ? String(pickup_drop_option).trim() : null,
       consent_public_profile:
         consent_public_profile !== undefined ? (consent_public_profile ? 1 : 0) : null,
       consent_public_photo:
@@ -4169,6 +4306,38 @@ app.patch(
     });
 
     recordAuditLog(session, 'UPDATE_REGISTRATION', `Registrations/${regId}`, req.body || {});
+    res.json({ ok: true });
+  }
+);
+
+app.delete(
+  '/api/admin/registrations/:id',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const regId = String(req.params.id);
+    const existing = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(regId) as Record<string, any> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Registration not found.' });
+      return;
+    }
+
+    const deleteTx = db.transaction(() => {
+      db.prepare('DELETE FROM SessionPreferences WHERE registration_id = ?').run(regId);
+      db.prepare('DELETE FROM AttendanceRecords WHERE registration_id = ?').run(regId);
+      db.prepare('DELETE FROM GeneratedBadges WHERE registration_id = ?').run(regId);
+      db.prepare('DELETE FROM EmailNotifications WHERE registration_id = ?').run(regId);
+      db.prepare('DELETE FROM PaymentTransactions WHERE registration_id = ?').run(regId);
+      db.prepare('DELETE FROM Registrations WHERE id = ?').run(regId);
+    });
+    deleteTx();
+
+    recordAuditLog(session, 'DELETE_REGISTRATION', `Registrations/${regId}`, {
+      full_name: existing.full_name,
+      email: existing.email,
+      registration_number: existing.registration_number,
+    });
+
     res.json({ ok: true });
   }
 );
@@ -4198,7 +4367,7 @@ app.post(
         bodyLines: [
           `Dear ${reg.full_name},`,
           `Here is your confirmed registration pass for <strong>MIG BIZCON 2027</strong> (${reg.registration_number}).`,
-          `Category: ${reg.category_name_snapshot} · Dates: 6–8 January 2027 · FLAME University, Pune.`,
+          `Category: ${reg.category_name_snapshot} · Dates: 08–09 January 2027 · FLAME University, Pune.`,
         ],
         ctaLabel: 'ACCESS QR TICKET & #IREGISTERED BADGES',
         ctaUrl: ticketUrl,

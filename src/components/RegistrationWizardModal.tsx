@@ -126,7 +126,9 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
   const [phone, setPhone] = useState<string>('');
   const [profileImageData, setProfileImageData] = useState<string>('');
   const [company, setCompany] = useState<string>('');
+  const [wantsGstInvoice, setWantsGstInvoice] = useState<boolean>(false);
   const [gstin, setGstin] = useState<string>('');
+  const [billingAddress, setBillingAddress] = useState<string>('');
   const [migMemberNumber, setMigMemberNumber] = useState<string>('');
   const [designation, setDesignation] = useState<string>('');
   const [industry, setIndustry] = useState<string>(INDUSTRIES_LIST[0]);
@@ -398,6 +400,16 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       );
       return false;
     }
+    if (wantsGstInvoice) {
+      if (gstin.trim().length !== 15) {
+        setError('Please enter a valid 15-character GSTIN number for your GST invoice.');
+        return false;
+      }
+      if (!billingAddress.trim()) {
+        setError('Please enter your firm billing address for your GST invoice.');
+        return false;
+      }
+    }
     if (!state.trim() || !city.trim()) {
       setError('Please select both your Indian State and City.');
       return false;
@@ -436,7 +448,9 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
           email: email.trim(),
           phone: phone.trim(),
           company: company.trim(),
-          gstin: gstin.trim().toUpperCase(),
+          wants_gst_invoice: wantsGstInvoice,
+          gstin: wantsGstInvoice ? gstin.trim().toUpperCase() : '',
+          billing_address: wantsGstInvoice ? billingAddress.trim() : '',
           mig_member_number: isMigMemberCategory ? migMemberNumber.trim() : '',
           designation: designation.trim(),
           industry,
@@ -752,18 +766,68 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
-                      GSTIN Number (Optional — For Company Tax Invoice)
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={15}
-                      value={gstin}
-                      onChange={(e) => setGstin(e.target.value.toUpperCase())}
-                      placeholder="e.g. 27AAAAA0000A1Z5 (Optional)"
-                      className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm font-mono uppercase text-white focus:outline-none focus:border-[#00AEEF]"
-                    />
+                  <div className="bg-[#15083B] border border-white/15 rounded-lg p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <label className="text-xs font-bold uppercase text-slate-200">
+                        Are you looking for a GST invoice?
+                      </label>
+                      <div className="inline-flex bg-[#0E052A] p-0.5 rounded border border-white/15 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setWantsGstInvoice(false)}
+                          className={`px-3 py-1 rounded text-xs font-bold uppercase transition-colors cursor-pointer ${
+                            !wantsGstInvoice
+                              ? 'bg-[#00AEEF] text-[#0B0426]'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          No
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setWantsGstInvoice(true)}
+                          className={`px-3 py-1 rounded text-xs font-bold uppercase transition-colors cursor-pointer ${
+                            wantsGstInvoice
+                              ? 'bg-[#CCFF00] text-[#0B0426]'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          Yes
+                        </button>
+                      </div>
+                    </div>
+
+                    {wantsGstInvoice && (
+                      <div className="space-y-3 pt-2 border-t border-white/10">
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                            GSTIN Number *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            maxLength={15}
+                            value={gstin}
+                            onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                            placeholder="e.g. 27AAAAA0000A1Z5"
+                            className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2 text-sm font-mono uppercase text-white focus:outline-none focus:border-[#00AEEF]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                            Firm Billing Address *
+                          </label>
+                          <textarea
+                            required
+                            rows={2}
+                            value={billingAddress}
+                            onChange={(e) => setBillingAddress(e.target.value)}
+                            placeholder="Complete registered office / billing address"
+                            className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div>
