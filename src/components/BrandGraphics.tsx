@@ -48,7 +48,7 @@ export const BizconLogoLockup: React.FC<BizconLockupProps> = ({
 
 interface MigCrestProps {
   migLogoUrl?: string;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
   withWhiteTab?: boolean;
   className?: string;
 }
@@ -61,7 +61,8 @@ export const MigOfficialCrest: React.FC<MigCrestProps> = ({
   size = 'md',
   className = '',
 }) => {
-  const dim = size === 'sm' ? 44 : size === 'lg' ? 110 : 68;
+  const dim =
+    size === 'sm' ? 44 : size === 'lg' ? 110 : size === 'xl' ? 220 : 68;
   const resolvedLogoSrc =
     migLogoUrl && migLogoUrl.trim().length > 0
       ? migLogoUrl.trim()
