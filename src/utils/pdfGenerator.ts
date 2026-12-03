@@ -298,7 +298,7 @@ export async function downloadCompanyGstInvoicePdf(
   ctx.fillText('MIG BIZCON 2027 Secretariat', 90, boxY + 112);
   ctx.fillText('Pune, Maharashtra, India', 90, boxY + 140);
   ctx.fillText(`Phone: ${settings?.contact?.phone || '+91 849 898 0000'}`, 90, boxY + 174);
-  ctx.fillText(`Email: ${settings?.contact?.email || 'secretary@migindia.org'}`, 90, boxY + 202);
+  ctx.fillText(`Email: ${settings?.contact?.email || 'register@migindia.org'}`, 90, boxY + 202);
   ctx.fillStyle = '#475569';
   ctx.font = '700 15px "JetBrains Mono", monospace';
   ctx.fillText('SAC Code: 998596 (Convention & Event Services)', 90, boxY + 234);
@@ -492,7 +492,7 @@ export async function downloadCompanyGstInvoicePdf(
   ctx.fillStyle = '#130738';
   ctx.font = '800 16px "JetBrains Mono", monospace';
   ctx.fillText(
-    'MAHESH INDUSTRIAL GROUP (MIG) • +91 849 898 0000 • secretary@migindia.org',
+    'MAHESH INDUSTRIAL GROUP (MIG) • +91 849 898 0000 • register@migindia.org',
     64,
     height - 95
   );

@@ -635,35 +635,23 @@ export async function renderOfficialPassBadge(
   }
   ctx.restore();
 
-  // 2. Top Header: RR KĀBEL Presents MIG BiZCON 2027 | MIG Crest
+  // 2. Top Header: Official Horizontal RR KĀBEL Presents MIG BiZCON 2027 | MIG Crest
   ctx.save();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = 'left';
-
-  // RR KĀBEL
-  ctx.font = '900 58px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('RR', 48, 125);
-  ctx.font = '800 18px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('KĀBEL', 135, 125);
-
-  // Presents
-  ctx.fillStyle = '#CBD5E1';
-  ctx.font = '600 20px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('Presents', 248, 125);
-
-  // MIG BiZCON 2027
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '900 44px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('MIG', 385, 92);
-  ctx.font = '900 66px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('BiZCON', 385, 152);
-
-  // 20 / 27 stacked
-  ctx.fillRect(652, 102, 2.5, 50);
-  ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('20', 664, 124);
-  ctx.fillText('27', 664, 150);
+  const horizImg = await loadImage('/assets/aistudio/RR_Kabel_Bizcon_Horizontal.png');
+  if (horizImg) {
+    const maxW = 660;
+    const maxH = 148;
+    const ratio = Math.min(maxW / horizImg.width, maxH / horizImg.height);
+    const dw = horizImg.width * ratio;
+    const dh = horizImg.height * ratio;
+    ctx.drawImage(horizImg, 48, 44 + (maxH - dh) / 2, dw, dh);
+  } else {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left';
+    ctx.font = '900 44px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('MIG BiZCON 2027', 48, 130);
+  }
 
   // Divider before MIG Crest
   ctx.fillStyle = '#00AEEF';

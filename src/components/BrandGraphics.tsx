@@ -6,6 +6,9 @@ export const OFFICIAL_MIG_LOGO_ASSET =
 export const OFFICIAL_BIZCON_LOGO_ASSET =
   '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png';
 
+export const OFFICIAL_BIZCON_HORIZONTAL_ASSET =
+  '/assets/aistudio/RR_Kabel_Bizcon_Horizontal.png';
+
 export const OFFICIAL_FLAME_LOGO_ASSET =
   '/assets/aistudio/flame_885b0a8f.png';
 
@@ -94,7 +97,6 @@ export const HorizontalBrandLockup: React.FC<HorizontalBrandLockupProps> = ({
   migLogoUrl,
   showMigCrest = true,
   size = 'md',
-  compactMobile = false,
   className = '',
 }) => {
   const isSm = size === 'sm';
@@ -104,41 +106,17 @@ export const HorizontalBrandLockup: React.FC<HorizontalBrandLockupProps> = ({
         isSm ? 'gap-2.5 sm:gap-3.5' : 'gap-4 sm:gap-5'
       } select-none shrink-0 ${className}`}
     >
-      <div className="inline-flex items-baseline gap-2 sm:gap-2.5 whitespace-nowrap">
-        <span
-          className={`items-baseline gap-1.5 ${
-            compactMobile ? 'hidden sm:inline-flex' : 'inline-flex'
-          }`}
-        >
-          <span
-            className={`font-display font-black uppercase tracking-tight text-white ${
-              isSm ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
-            }`}
-          >
-            RR <span className="font-sans text-[0.55em] font-bold tracking-wider">KĀBEL</span>
-          </span>
-          <span
-            className={`font-sans font-semibold text-slate-300 ${
-              isSm ? 'text-[10px]' : 'text-xs'
-            }`}
-          >
-            Presents
-          </span>
-        </span>
-
-        <span
-          className={`font-display font-black uppercase tracking-tight text-white inline-flex items-center gap-1 ${
-            isSm ? 'text-xl sm:text-2xl' : 'text-3xl sm:text-4xl'
-          }`}
-        >
-          <span>MIG BiZCON</span>
-          <span className="text-[#00AEEF]">2027</span>
-        </span>
-      </div>
+      <img
+        src={OFFICIAL_BIZCON_HORIZONTAL_ASSET}
+        alt="RR KĀBEL Presents MIG BiZCON 2027"
+        className={`${
+          isSm ? 'h-8 sm:h-10' : 'h-12 sm:h-14'
+        } w-auto object-contain shrink-0`}
+      />
 
       {showMigCrest && (
         <>
-          <div className={`${isSm ? 'h-7' : 'h-10'} w-px bg-white/25 shrink-0`} />
+          <div className={`${isSm ? 'h-7' : 'h-11'} w-px bg-white/25 shrink-0`} />
           <MigOfficialCrest
             size={isSm ? 'sm' : 'md'}
             migLogoUrl={migLogoUrl}

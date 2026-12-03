@@ -413,13 +413,6 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
                   <Mail className="w-5 h-5 text-[#00AEEF]" />
                   register@migindia.org
                 </a>
-                <a
-                  href="mailto:secretary@migindia.org"
-                  className="inline-flex items-center gap-2 text-sm font-mono font-bold text-slate-300 hover:text-white hover:underline"
-                >
-                  <Mail className="w-4 h-4 text-[#00AEEF]" />
-                  secretary@migindia.org
-                </a>
               </div>
             </div>
 

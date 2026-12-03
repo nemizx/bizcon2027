@@ -1486,10 +1486,10 @@ export default function App() {
               <div className="flex items-center gap-2.5 text-slate-800 font-semibold">
                 <Mail className="w-4 h-4 text-[#0088CC] shrink-0" />
                 <a
-                  href="mailto:secretary@migindia.org"
+                  href="mailto:register@migindia.org"
                   className="hover:text-[#0088CC]"
                 >
-                  secretary@migindia.org
+                  register@migindia.org
                 </a>
               </div>
               <div className="flex items-center gap-2.5 text-slate-700">

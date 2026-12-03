@@ -167,10 +167,10 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
                   <div>
                     <div className="font-bold text-white">Organiser Queries</div>
                     <a
-                      href={`mailto:${settings.contact?.email || 'secretary@migindia.org'}`}
+                      href={`mailto:${settings.contact?.email || 'register@migindia.org'}`}
                       className="text-xs font-mono text-[#CCFF00] hover:underline"
                     >
-                      {settings.contact?.email || 'secretary@migindia.org'}
+                      {settings.contact?.email || 'register@migindia.org'}
                     </a>
                   </div>
                 </div>

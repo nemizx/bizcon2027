@@ -428,7 +428,7 @@ const officialFaqs = [
 ];
 
 const officialContact = {
-  email: 'secretary@migindia.org',
+  email: 'register@migindia.org',
   phone: '+91 849 898 0000',
   officeAddress: 'Mahesh Industrial Group (MIG) Secretariat, Pune, Maharashtra, India',
   website: 'https://migindia.org',
@@ -579,7 +579,7 @@ if (!existingSettings) {
     privacy_content: '1. Your mobile number, email address, and payment transaction references are strictly confidential and are never exposed on public map views, registration walls, or public API endpoints.\n2. Only delegates who explicitly opt in to Public Profile Visibility appear by name and company on the Live Registration Wall and City Map listings.\n3. Your uploaded photograph or selfie is displayed on the public wall only if you grant separate photograph display consent.\n4. Delegates who opt out of public visibility still contribute anonymously to city, state, and national participation counts, and may update their privacy preferences at any time.',
     mig_logo_url: OFFICIAL_MIG_LOGO_URL,
     bizcon_logo_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
-    registration_closed_message: 'Online registrations for MIG BIZCON 2027 are currently paused by the organizing committee. Please contact secretary@migindia.org for assistance.',
+    registration_closed_message: 'Online registrations for MIG BIZCON 2027 are currently paused by the organizing committee. Please contact register@migindia.org for assistance.',
     wall_settings_json: JSON.stringify(officialWallSettings),
     speakers_json: JSON.stringify(officialSpeakers),
     sponsors_json: JSON.stringify(officialSponsors),
