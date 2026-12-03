@@ -1,9 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { EventSettings, ProgramSession } from '../types/bizcon';
 import {
-  BizconLogoLockup,
   FlameUniversityLogo,
-  MigOfficialCrest,
+  HorizontalBrandLockup,
 } from './BrandGraphics';
 import {
   ArrowLeft,
@@ -106,14 +105,9 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-8 space-y-4">
               <div className="flex flex-wrap items-center gap-5">
-                <BizconLogoLockup
-                  size="md"
-                  bizconLogoUrl={settings.bizcon_logo_url}
-                />
-                <MigOfficialCrest
+                <HorizontalBrandLockup
                   size="md"
                   migLogoUrl={settings.mig_logo_url}
-                  withWhiteTab
                 />
               </div>
 
@@ -317,19 +311,23 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
       <footer className="bg-[#0B0426] border-t border-white/10 py-8 text-xs text-slate-400">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="flex flex-wrap items-center gap-4">
-            <BizconLogoLockup
+            <HorizontalBrandLockup
               size="sm"
-              bizconLogoUrl={settings.bizcon_logo_url}
+              migLogoUrl={settings.mig_logo_url}
             />
-            <MigOfficialCrest size="sm" migLogoUrl={settings.mig_logo_url} />
             <FlameUniversityLogo size="sm" />
             <div className="border-l border-white/15 pl-4">
               <div className="text-white font-bold">
                 {settings.organiser_name}
               </div>
               <div>
-                © {new Date().getFullYear()} MIG BIZCON 2027 · 08–09 Jan 2027 ·
-                FLAME University, Pune
+                © {new Date().getFullYear()} MIG BIZCON 2027 · +91 849 898 0000 ·{' '}
+                <a
+                  href="mailto:register@migindia.org"
+                  className="text-[#00AEEF] hover:underline"
+                >
+                  register@migindia.org
+                </a>
               </div>
             </div>
           </div>

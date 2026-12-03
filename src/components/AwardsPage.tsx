@@ -4,6 +4,7 @@ import { EventSettings } from '../types/bizcon';
 import {
   BizconLogoLockup,
   FlameUniversityLogo,
+  HorizontalBrandLockup,
   MigOfficialCrest,
 } from './BrandGraphics';
 import {
@@ -461,11 +462,10 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
       <footer className="bg-[#0B0426] border-t border-white/10 py-8 text-xs text-slate-400">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="flex flex-wrap items-center gap-4">
-            <BizconLogoLockup
+            <HorizontalBrandLockup
               size="sm"
-              bizconLogoUrl={settings.bizcon_logo_url}
+              migLogoUrl={settings.mig_logo_url}
             />
-            <MigOfficialCrest size="sm" migLogoUrl={settings.mig_logo_url} />
             <FlameUniversityLogo size="sm" />
             <div className="border-l border-white/15 pl-4">
               <div className="text-white font-bold">

@@ -12,6 +12,7 @@ import {
   BizconLogoLockup,
   FlameUniversityLogo,
   FutureForwardHeroHeadline,
+  HorizontalBrandLockup,
   MigOfficialCrest,
   PartnerSponsorStrip,
   PixelChevronMatrix,
@@ -447,9 +448,10 @@ export default function App() {
             className="whitespace-nowrap shrink-0 focus:outline-none"
             aria-label="MIG BIZCON 2027 Home"
           >
-            <BizconLogoLockup
+            <HorizontalBrandLockup
               size="sm"
-              bizconLogoUrl={settings.bizcon_logo_url}
+              showMigCrest={false}
+              compactMobile
             />
           </a>
 
@@ -521,17 +523,16 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Zone 3: Primary Conversion CTA + Official MIG Crest */}
-          <div className="flex items-center gap-3.5 shrink-0">
+          {/* Zone 3: Official MIG Crest (Locked in on Mobile & Desktop) + Primary Conversion CTA */}
+          <div className="flex items-center gap-2.5 sm:gap-3.5 shrink-0">
             <MigOfficialCrest
               size="sm"
               migLogoUrl={settings.mig_logo_url}
-              className="hidden sm:inline-flex"
             />
             <button
               type="button"
               onClick={() => openRegistrationWithCategory()}
-              className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-xl uppercase tracking-wider rounded-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-4 sm:px-5 py-2 sm:py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg sm:text-xl uppercase tracking-wider rounded-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               REGISTER &gt;
             </button>
@@ -657,15 +658,11 @@ export default function App() {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          {/* Top Logo Row: BizCon Logo Left + Double-Size MIG Logo Far Right at Same Top */}
+          {/* Top Logo Row: BizCon Logo Left (MIG Crest is continuously visible in sticky top bar) */}
           <div className="flex flex-wrap items-start justify-between gap-6 pb-6 mb-6 border-b border-white/15">
             <BizconLogoLockup
               size="xl"
               bizconLogoUrl={settings.bizcon_logo_url}
-            />
-            <MigOfficialCrest
-              size="xl"
-              migLogoUrl={settings.mig_logo_url}
             />
           </div>
 
@@ -1521,19 +1518,23 @@ export default function App() {
       <footer className="bg-[#0B0426] border-t border-white/10 py-8 text-xs text-slate-400">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="flex flex-wrap items-center gap-4">
-            <BizconLogoLockup
+            <HorizontalBrandLockup
               size="sm"
-              bizconLogoUrl={settings.bizcon_logo_url}
+              migLogoUrl={settings.mig_logo_url}
             />
-            <MigOfficialCrest size="sm" migLogoUrl={settings.mig_logo_url} />
             <FlameUniversityLogo size="sm" />
             <div className="border-l border-white/15 pl-4">
               <div className="text-white font-bold">
                 {settings.organiser_name}
               </div>
               <div>
-                © {new Date().getFullYear()} MIG BIZCON 2027 · FLAME University,
-                Pune · +91 849 898 0000 · secretary@migindia.org
+                © {new Date().getFullYear()} MIG BIZCON 2027 · +91 849 898 0000 ·{' '}
+                <a
+                  href="mailto:register@migindia.org"
+                  className="text-[#00AEEF] hover:underline"
+                >
+                  register@migindia.org
+                </a>
               </div>
             </div>
           </div>
