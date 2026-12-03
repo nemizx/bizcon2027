@@ -449,7 +449,7 @@ export default function App() {
             aria-label="MIG BIZCON 2027 Home"
           >
             <HorizontalBrandLockup
-              size="sm"
+              size="lg"
               showMigCrest={false}
               compactMobile
             />

@@ -84,7 +84,7 @@ export const MigOfficialCrest: React.FC<MigCrestProps> = ({
 interface HorizontalBrandLockupProps {
   migLogoUrl?: string;
   showMigCrest?: boolean;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
   compactMobile?: boolean;
   className?: string;
 }
@@ -100,6 +100,12 @@ export const HorizontalBrandLockup: React.FC<HorizontalBrandLockupProps> = ({
   className = '',
 }) => {
   const isSm = size === 'sm';
+  const imgHeightClass =
+    size === 'sm'
+      ? 'h-8 sm:h-10'
+      : size === 'lg'
+      ? 'h-12 sm:h-[60px]'
+      : 'h-12 sm:h-14';
   return (
     <div
       className={`inline-flex items-center ${
@@ -109,9 +115,7 @@ export const HorizontalBrandLockup: React.FC<HorizontalBrandLockupProps> = ({
       <img
         src={OFFICIAL_BIZCON_HORIZONTAL_ASSET}
         alt="RR KĀBEL Presents MIG BiZCON 2027"
-        className={`${
-          isSm ? 'h-8 sm:h-10' : 'h-12 sm:h-14'
-        } w-auto object-contain shrink-0`}
+        className={`${imgHeightClass} w-auto object-contain shrink-0`}
       />
 
       {showMigCrest && (
