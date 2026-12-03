@@ -582,3 +582,304 @@ export async function renderBadgeToCanvas(
 
   return canvas.toDataURL('image/png');
 }
+
+/**
+ * Official Unified MIG BIZCON 2027 Pass & Shareable Badge Renderer (1080x1080)
+ * Matches the official layout:
+ * - Top: RR KĀBEL Presents MIG BiZCON 2027 | MIG Crest
+ * - Left: Category, Name, Designation, Company, City & State, PASS ID pill
+ * - Right: Demarcated rounded photo box
+ * - Bottom: FUTURE FORWARD + >>> Pixel Chevrons + (Optional QR Code) + Powered By FLAME University
+ * - Footer: 8–9 JANUARY 2027 | FLAME UNIVERSITY, PUNE | AN MIG INITIATIVE
+ */
+export async function renderOfficialPassBadge(
+  canvas: HTMLCanvasElement,
+  delegate: DelegateBadgeData,
+  options: {
+    includeQr: boolean;
+    migLogoUrl?: string;
+    flameLogoUrl?: string;
+  }
+): Promise<string> {
+  const W = 1080;
+  const H = 1080;
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  // 1. Deep Royal Indigo background
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, '#1B0A4C');
+  grad.addColorStop(0.55, '#160840');
+  grad.addColorStop(1, '#100430');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle pixel grid mosaic background
+  ctx.save();
+  const tile = 34;
+  for (let gx = 0; gx < W; gx += tile) {
+    for (let gy = 0; gy < H; gy += tile) {
+      const hash = ((gx / tile) * 31 + (gy / tile) * 17) % 23;
+      if (hash < 5) {
+        ctx.fillStyle =
+          hash === 0
+            ? 'rgba(0, 174, 239, 0.07)'
+            : hash === 1
+            ? 'rgba(123, 97, 255, 0.09)'
+            : 'rgba(255, 255, 255, 0.03)';
+        ctx.fillRect(gx + 2, gy + 2, tile - 4, tile - 4);
+      }
+    }
+  }
+  ctx.restore();
+
+  // 2. Top Header: RR KĀBEL Presents MIG BiZCON 2027 | MIG Crest
+  ctx.save();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+
+  // RR KĀBEL
+  ctx.font = '900 58px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('RR', 48, 125);
+  ctx.font = '800 18px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('KĀBEL', 135, 125);
+
+  // Presents
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = '600 20px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('Presents', 248, 125);
+
+  // MIG BiZCON 2027
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 44px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('MIG', 385, 92);
+  ctx.font = '900 66px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('BiZCON', 385, 152);
+
+  // 20 / 27 stacked
+  ctx.fillRect(652, 102, 2.5, 50);
+  ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('20', 664, 124);
+  ctx.fillText('27', 664, 150);
+
+  // Divider before MIG Crest
+  ctx.fillStyle = '#00AEEF';
+  ctx.fillRect(745, 76, 2.5, 86);
+
+  // MIG Crest (no circular frame, clean logo)
+  const migSrc =
+    options.migLogoUrl && options.migLogoUrl.trim().length > 0
+      ? options.migLogoUrl.trim()
+      : DEFAULT_OFFICIAL_MIG_LOGO;
+  const migImg = await loadImage(migSrc);
+  if (migImg) {
+    const dim = 112;
+    const ratio = Math.min(dim / migImg.width, dim / migImg.height);
+    const dw = migImg.width * ratio;
+    const dh = migImg.height * ratio;
+    ctx.drawImage(migImg, 785 + (dim - dw) / 2, 62 + (dim - dh) / 2, dw, dh);
+  } else {
+    drawProceduralMigCrest(ctx, 785, 62, 112, 112);
+  }
+  ctx.restore();
+
+  // 3. Left Info Column
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const leftX = 52;
+  const maxInfoW = 650;
+
+  // Category (what they booked as)
+  ctx.fillStyle = '#00AEEF';
+  ctx.font = '900 50px "Big Shoulders Display", sans-serif';
+  ctx.fillText((delegate.category_name || 'DELEGATE').toUpperCase(), leftX, 255, maxInfoW);
+
+  // Name
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '800 46px "Plus Jakarta Sans", sans-serif';
+  const nameText = (delegate.full_name || 'DELEGATE NAME').toUpperCase();
+  const nameLines = splitTextIntoTwoLines(ctx, nameText, maxInfoW);
+  if (nameLines.length === 1) {
+    ctx.fillText(nameLines[0], leftX, 345, maxInfoW);
+  } else {
+    ctx.font = '800 38px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(nameLines[0], leftX, 328, maxInfoW);
+    ctx.fillText(nameLines[1], leftX, 370, maxInfoW);
+  }
+
+  // Designation
+  ctx.fillStyle = '#00AEEF';
+  ctx.font = '700 30px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(delegate.designation || 'Entrepreneur', leftX, 420, maxInfoW);
+
+  // Company Name
+  ctx.fillStyle = '#00AEEF';
+  ctx.font = '600 28px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(delegate.company || '', leftX, 472, maxInfoW);
+
+  // City and State
+  const cityState = [delegate.city, delegate.state]
+    .filter((v) => v && v.trim().length > 0)
+    .join(', ')
+    .toUpperCase();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '700 36px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(cityState || 'PUNE, MAHARASHTRA', leftX, 532, maxInfoW);
+
+  // PASS ID Pill
+  const passIdText = `PASS ID : ${delegate.registration_number || 'PENDING'}`;
+  ctx.font = '800 22px "JetBrains Mono", monospace';
+  const pillW = Math.max(320, Math.min(540, ctx.measureText(passIdText).width + 44));
+  drawRoundedRectPath(ctx, leftX, 582, pillW, 48, 10);
+  ctx.fillStyle = '#CCFF00';
+  ctx.fill();
+  ctx.fillStyle = '#0B0426';
+  ctx.fillText(passIdText, leftX + 22, 607, pillW - 44);
+  ctx.restore();
+
+  // 4. Right Photo Box (Demarcated Picture Area)
+  const photoX = 745;
+  const photoY = 308;
+  const photoW = 280;
+  const photoH = 280;
+  const photoRadius = 22;
+
+  ctx.save();
+  drawRoundedRectPath(ctx, photoX, photoY, photoW, photoH, photoRadius);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fill();
+  ctx.clip();
+
+  const photoImg = await loadImage(delegate.profile_image_data);
+  if (photoImg) {
+    const imgRatio = photoImg.width / Math.max(1, photoImg.height);
+    const boxRatio = photoW / photoH;
+    let sx = 0;
+    let sy = 0;
+    let sw = photoImg.width;
+    let sh = photoImg.height;
+    if (imgRatio > boxRatio) {
+      sw = photoImg.height * boxRatio;
+      sx = (photoImg.width - sw) / 2;
+    } else {
+      sh = photoImg.width / boxRatio;
+      sy = (photoImg.height - sh) / 2;
+    }
+    ctx.drawImage(photoImg, sx, sy, sw, sh, photoX, photoY, photoW, photoH);
+  } else {
+    ctx.fillStyle = '#1E0E52';
+    ctx.fillRect(photoX, photoY, photoW, photoH);
+    const initials = (delegate.full_name || 'MB')
+      .split(' ')
+      .map((n) => n[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase();
+    ctx.fillStyle = '#00AEEF';
+    ctx.font = '900 96px "Big Shoulders Display", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(initials, photoX + photoW / 2, photoY + photoH / 2);
+  }
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRectPath(ctx, photoX, photoY, photoW, photoH, photoRadius);
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#00AEEF';
+  ctx.stroke();
+  ctx.restore();
+
+  // 5. Bottom Row: FUTURE FORWARD + >>> Pixel Chevrons + QR Code (optional) + Powered By FLAME
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = '900 92px "Big Shoulders Display", sans-serif';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText('FUTURE', 52, 828);
+  ctx.fillStyle = '#00AEEF';
+  ctx.fillText('FORWARD', 52, 912);
+  // Subtle pixel accents on FUTURE FORWARD
+  ctx.fillStyle = '#CCFF00';
+  ctx.fillRect(108, 782, 8, 8);
+  ctx.fillStyle = '#00AEEF';
+  ctx.fillRect(212, 796, 8, 8);
+  ctx.fillStyle = '#E11D74';
+  ctx.fillRect(184, 868, 8, 8);
+  ctx.restore();
+
+  // Triple Pixel Chevron (>>>)
+  drawProceduralPixelChevrons(ctx, 405, 742, 295, 178, 0.92);
+
+  // QR Code Box (included in PDF / pass view, omitted in shareable image)
+  if (options.includeQr && delegate.qr_code_data_url) {
+    const qrImg = await loadImage(delegate.qr_code_data_url);
+    if (qrImg) {
+      const qrX = 730;
+      const qrY = 762;
+      const qrSize = 148;
+      drawRoundedRectPath(ctx, qrX, qrY, qrSize, qrSize, 10);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.drawImage(qrImg, qrX + 10, qrY + 10, qrSize - 20, qrSize - 20);
+    }
+  }
+
+  // Powered By FLAME University
+  const flameX = options.includeQr ? 900 : 815;
+  ctx.save();
+  ctx.fillStyle = '#00AEEF';
+  ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('Powered By', flameX, 808);
+  const flameImg = await loadImage(options.flameLogoUrl || '/assets/flame-university-white.svg');
+  if (flameImg) {
+    const fw = 136;
+    const fh = (flameImg.height / Math.max(1, flameImg.width)) * fw;
+    ctx.drawImage(flameImg, flameX, 820, fw, fh);
+  } else {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = '800 22px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('FLAME', flameX, 846);
+    ctx.font = '600 13px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText('UNIVERSITY', flameX, 864);
+  }
+  ctx.restore();
+
+  // 6. Bottom Footer Bar
+  ctx.save();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.fillRect(52, 962, W - 104, 1.5);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '800 22px "Plus Jakarta Sans", sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText('8–9 JANUARY 2027', 52, 1004);
+
+  ctx.fillStyle = '#00AEEF';
+  ctx.fillRect(326, 990, 2, 28);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText('FLAME UNIVERSITY, PUNE', 350, 1004);
+
+  ctx.fillStyle = '#00AEEF';
+  ctx.fillRect(722, 990, 2, 28);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText('AN MIG INITIATIVE', 746, 1004);
+
+  // Tiny 4-color accent squares at bottom right
+  const sqColors = ['#FFFFFF', '#00AEEF', '#CCFF00', '#E11D74'];
+  sqColors.forEach((c, idx) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(948 + idx * 14, 1040, 8, 8);
+  });
+  ctx.restore();
+
+  return canvas.toDataURL('image/png');
+}

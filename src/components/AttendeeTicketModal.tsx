@@ -5,8 +5,7 @@ import {
   MarketingPreferences,
   ProgramSession,
 } from '../types/bizcon';
-import { renderBadgeToCanvas } from '../utils/badgeCanvasRenderer';
-import { DEFAULT_SQUARE_BADGE_CONFIG } from '../data/defaultBadgeTemplate';
+import { renderOfficialPassBadge } from '../utils/badgeCanvasRenderer';
 import {
   downloadBadgeAsPdf,
   downloadCompanyGstInvoicePdf,
@@ -83,6 +82,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   const badgeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [unifiedBadgeUrl, setUnifiedBadgeUrl] = useState<string>('');
   const [generatingBadges, setGeneratingBadges] = useState<boolean>(false);
+  const [shareableBadgeUrl, setShareableBadgeUrl] = useState<string>('');
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
   const [downloadingInvoice, setDownloadingInvoice] = useState<boolean>(false);
 
@@ -153,20 +153,27 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
           event_title: settings.event_title,
         };
 
-        // Always render the single unified badge layout across the entire site
-        const sqDataUrl = await renderBadgeToCanvas(
+        // Render the single unified pass/badge (with QR for PDF & pass view, and without QR for image download)
+        const withQrDataUrl = await renderOfficialPassBadge(
           canvas,
-          DEFAULT_SQUARE_BADGE_CONFIG,
           delegateData,
           {
-            showDesignation: true,
-            showCity: true,
+            includeQr: true,
             migLogoUrl: settings.mig_logo_url,
-            bizconLogoUrl: settings.bizcon_logo_url,
           }
         );
 
-        setUnifiedBadgeUrl(sqDataUrl);
+        const noQrDataUrl = await renderOfficialPassBadge(
+          canvas,
+          delegateData,
+          {
+            includeQr: false,
+            migLogoUrl: settings.mig_logo_url,
+          }
+        );
+
+        setUnifiedBadgeUrl(withQrDataUrl);
+        setShareableBadgeUrl(noQrDataUrl);
 
         await fetch(
           `/api/tickets/${encodeURIComponent(currentTicket.opaque_qr_token)}/save-badges`,
@@ -174,9 +181,9 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-              square_image_data: sqDataUrl,
-              portrait_image_data: sqDataUrl,
-              template_version: 4,
+              square_image_data: noQrDataUrl,
+              portrait_image_data: withQrDataUrl,
+              template_version: 5,
             }),
           }
         );
@@ -379,13 +386,25 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
     if (!ticket || !unifiedBadgeUrl) return;
     setDownloadingPdf(true);
     try {
-      const filename = `MIG_BIZCON_2027_${ticket.registration_number || 'Pass'}_Badge.pdf`;
+      const filename = `MIG_BIZCON_2027_${ticket.registration_number || 'Pass'}_Pass.pdf`;
       await downloadBadgeAsPdf(unifiedBadgeUrl, filename);
       await dispatchShareWebhook('PDF_DOWNLOAD', window.location.origin);
-      setStatusBanner('Official Badge PDF downloaded.');
+      setStatusBanner('Official Pass PDF (with QR) downloaded.');
     } finally {
       setDownloadingPdf(false);
     }
+  };
+
+  const handleDownloadBadgeImage = async () => {
+    if (!ticket || !shareableBadgeUrl) return;
+    const link = document.createElement('a');
+    link.href = shareableBadgeUrl;
+    link.download = `MIG_BIZCON_2027_${ticket.registration_number || 'Pass'}_Badge.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    await dispatchShareWebhook('IMAGE_DOWNLOAD', window.location.origin);
+    setStatusBanner('Shareable Badge Image (without QR) downloaded.');
   };
 
   const handleDownloadCompanyInvoice = async () => {
@@ -778,53 +797,61 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                       )}
                     </div>
 
-                    {/* 4 Required Badge Options with Proper Webhooks & Hyperlinks */}
+                    {/* Download Options: Image (No QR) & PDF (With QR) + Social Share */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {/* 1. Share on WhatsApp */}
-                      <a
-                        href={whatsappShareHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => dispatchShareWebhook('WHATSAPP', whatsappShareHref)}
-                        className="flex items-center justify-center gap-2.5 px-5 py-3.5 bg-[#25D366] hover:bg-[#20bd5a] text-[#071A0E] font-display font-extrabold text-lg uppercase tracking-wider rounded-lg shadow-md transition-colors"
+                      <button
+                        type="button"
+                        disabled={!shareableBadgeUrl}
+                        onClick={handleDownloadBadgeImage}
+                        className="flex items-center justify-center gap-2.5 px-5 py-3.5 bg-[#CCFF00] hover:bg-[#b8e600] disabled:opacity-50 text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded-lg shadow-md transition-colors cursor-pointer"
                       >
-                        <MessageCircle className="w-5 h-5 stroke-[2.5]" />
-                        Share on WhatsApp
-                      </a>
+                        <Download className="w-5 h-5 stroke-[2.5]" />
+                        Download Image (No QR)
+                      </button>
 
-                      {/* 2. Share on LinkedIn */}
-                      <a
-                        href={linkedinShareHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => dispatchShareWebhook('LINKEDIN', linkedinShareHref)}
-                        className="flex items-center justify-center gap-2.5 px-5 py-3.5 bg-[#0A66C2] hover:bg-[#0958a8] text-white font-display font-extrabold text-lg uppercase tracking-wider rounded-lg shadow-md transition-colors"
-                      >
-                        <Linkedin className="w-5 h-5" />
-                        Share on LinkedIn
-                      </a>
-
-                      {/* 3. Download PDF */}
                       <button
                         type="button"
                         disabled={downloadingPdf || !unifiedBadgeUrl}
                         onClick={handleDownloadBadgePdf}
                         className="flex items-center justify-center gap-2.5 px-5 py-3.5 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-50 text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded-lg shadow-md transition-colors cursor-pointer"
                       >
-                        <Download className="w-5 h-5 stroke-[2.5]" />
-                        {downloadingPdf ? 'Generating PDF...' : 'Download PDF'}
+                        <FileText className="w-5 h-5 stroke-[2.5]" />
+                        {downloadingPdf ? 'Generating PDF...' : 'Download Pass PDF (With QR)'}
                       </button>
+                    </div>
 
-                      {/* 4. Share on Facebook */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <a
+                        href={whatsappShareHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => dispatchShareWebhook('WHATSAPP', whatsappShareHref)}
+                        className="flex items-center justify-center gap-2 px-4 py-3 bg-[#25D366] hover:bg-[#20bd5a] text-[#071A0E] font-display font-extrabold text-base uppercase tracking-wider rounded-lg shadow-md transition-colors"
+                      >
+                        <MessageCircle className="w-4 h-4 stroke-[2.5]" />
+                        WhatsApp
+                      </a>
+
+                      <a
+                        href={linkedinShareHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => dispatchShareWebhook('LINKEDIN', linkedinShareHref)}
+                        className="flex items-center justify-center gap-2 px-4 py-3 bg-[#0A66C2] hover:bg-[#0958a8] text-white font-display font-extrabold text-base uppercase tracking-wider rounded-lg shadow-md transition-colors"
+                      >
+                        <Linkedin className="w-4 h-4" />
+                        LinkedIn
+                      </a>
+
                       <a
                         href={facebookShareHref}
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => dispatchShareWebhook('FACEBOOK', facebookShareHref)}
-                        className="flex items-center justify-center gap-2.5 px-5 py-3.5 bg-[#1877F2] hover:bg-[#1567d3] text-white font-display font-extrabold text-lg uppercase tracking-wider rounded-lg shadow-md transition-colors"
+                        className="flex items-center justify-center gap-2 px-4 py-3 bg-[#1877F2] hover:bg-[#1567d3] text-white font-display font-extrabold text-base uppercase tracking-wider rounded-lg shadow-md transition-colors"
                       >
-                        <Facebook className="w-5 h-5" />
-                        Share on Facebook
+                        <Facebook className="w-4 h-4" />
+                        Facebook
                       </a>
                     </div>
 
