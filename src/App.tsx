@@ -116,8 +116,8 @@ const DEFAULT_SPONSORS_FALLBACK: SponsorItem[] = [
   },
   {
     id: 'spn_3',
-    name: 'RR Kabel · MIG BIZCON 2027',
-    image_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
+    name: 'RR Kābel',
+    image_url: '/assets/aistudio/RR_logo_cropped.jpeg',
   },
   {
     id: 'spn_4',

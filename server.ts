@@ -498,7 +498,7 @@ const officialSponsors = [
   {
     id: 'spn_1',
     name: 'RR Kābel',
-    logo_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
+    logo_url: '/assets/aistudio/RR_logo_cropped.jpeg',
   },
   {
     id: 'spn_2',
