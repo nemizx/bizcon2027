@@ -131,6 +131,61 @@ const DEFAULT_SPONSORS_FALLBACK: SponsorItem[] = [
   },
 ];
 
+/**
+ * Sponsor logo tile. Light/white logos (transparent PNG/SVG) are invisible on a
+ * white tile, so detect average luminance of opaque pixels and switch to a dark tile.
+ */
+function SponsorLogoTile({ src, alt }: { src: string; alt: string }) {
+  const [isLight, setIsLight] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const size = 48;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, size, size);
+        const data = ctx.getImageData(0, 0, size, size).data;
+        let sum = 0;
+        let count = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] < 40) continue;
+          sum += (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255;
+          count++;
+        }
+        if (!cancelled && count > 0) setIsLight(sum / count > 0.85);
+      } catch {
+        /* cross-origin image: keep white tile */
+      }
+    };
+    img.src = src;
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+
+  return (
+    <div
+      className={`w-full h-24 rounded-lg p-3 flex items-center justify-center shadow-inner ${
+        isLight ? 'bg-[#0B0630]' : 'bg-white'
+      }`}
+    >
+      <img
+        src={src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        className="max-h-full max-w-full object-contain"
+      />
+    </div>
+  );
+}
+
 export default function App() {
   const [settings, setSettings] = useState<EventSettings | null>(null);
   const [categories, setCategories] = useState<RegistrationCategory[]>([]);
@@ -870,14 +925,10 @@ export default function App() {
                   key={`${spn.id}-${idx}`}
                   className="w-64 shrink-0 bg-[#1B0B4E]/90 border border-white/15 rounded-xl p-4 shadow-lg flex flex-col items-center text-center gap-3"
                 >
-                  <div className="w-full h-24 rounded-lg bg-white p-3 flex items-center justify-center shadow-inner">
-                    <img
-                      src={spn.logo_url || spn.image_url}
-                      alt={spn.name}
-                      referrerPolicy="no-referrer"
-                      className="max-h-full max-w-full object-contain"
-                    />
-                  </div>
+                  <SponsorLogoTile
+                    src={(spn.logo_url || spn.image_url) as string}
+                    alt={spn.name}
+                  />
                   <div className="font-display text-xl font-extrabold uppercase text-white tracking-wide">
                     {spn.name}
                   </div>
