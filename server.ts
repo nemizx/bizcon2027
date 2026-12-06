@@ -313,6 +313,13 @@ const alterColumns: [string, string][] = [
   ['gstin', "TEXT NOT NULL DEFAULT ''"],
   ['wants_gst_invoice', 'INTEGER NOT NULL DEFAULT 0'],
   ['billing_address', "TEXT NOT NULL DEFAULT ''"],
+  ['company_legal_name', "TEXT NOT NULL DEFAULT ''"],
+  ['gst_prompt_answered', 'INTEGER NOT NULL DEFAULT 0'],
+  ['gst_invoice_downloaded', 'INTEGER NOT NULL DEFAULT 0'],
+  ['is_mig_member', 'INTEGER NOT NULL DEFAULT 0'],
+  ['interested_mig_national_membership', 'INTEGER NOT NULL DEFAULT 0'],
+  ['referral_code', "TEXT NOT NULL DEFAULT ''"],
+  ['referral_member_name', "TEXT NOT NULL DEFAULT ''"],
   ['base_fee_inr', 'INTEGER NOT NULL DEFAULT 0'],
   ['stay_option', "TEXT NOT NULL DEFAULT 'NONE'"],
   ['stay_fee_inr', 'INTEGER NOT NULL DEFAULT 0'],
@@ -337,6 +344,17 @@ db.exec(`
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_pageviews_created ON PageViews(created_at);
+
+  CREATE TABLE IF NOT EXISTS MigMembers (
+    id TEXT PRIMARY KEY,
+    sr_no TEXT NOT NULL DEFAULT '',
+    membership_no TEXT NOT NULL UNIQUE,
+    first_name TEXT NOT NULL DEFAULT '',
+    last_name TEXT NOT NULL DEFAULT '',
+    mobile_number TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_mig_members_no ON MigMembers(membership_no);
 `);
 
 // Ensure CCAvenue and MSG91 OTP columns exist on existing GatewayConfig table
@@ -664,64 +682,32 @@ const upsertCat = db.prepare(`
 const officialCategories = [
   {
     id: 'cat_member',
-    name: 'MIG Member Pune',
+    name: 'MIG Member',
     description:
-      'Registered MIG Pune members and family. Full access to keynotes, concurrent workshops, expo, and networking dinner; excluding stay.',
+      'Verified MIG members. Full access to keynotes, concurrent workshops, expo, and networking dinner; excluding stay.',
     fee_inr: 3000,
-    discount_label: 'MIG Pune Member & Family Pass',
-    capacity: 800,
+    discount_label: 'MIG Member Pass',
+    capacity: 1500,
     active: 1,
     sort_order: 1,
   },
   {
-    id: 'cat_national_member',
-    name: 'National Member',
-    description:
-      'Out-of-Pune members registering for 3 years as a MIG member. Full two-day conclave, masterclasses, and networking dinner; excluding stay.',
-    fee_inr: 5000,
-    discount_label: '3-Year MIG National Membership + Pass',
-    capacity: 900,
-    active: 1,
-    sort_order: 2,
-  },
-  {
     id: 'cat_non_member',
-    name: 'Non-Member',
+    name: 'Delegate',
     description:
       'Business owners, industry leaders, and professionals across India. Full two-day conclave, masterclasses, and networking dinner; excluding stay.',
     fee_inr: 6000,
-    discount_label: 'General Delegate Conclave Pass',
-    capacity: 600,
+    discount_label: 'Delegate Conclave Pass',
+    capacity: 1500,
     active: 1,
-    sort_order: 3,
-  },
-  {
-    id: 'cat_women_entrepreneur',
-    name: 'Women Entrepreneur',
-    description:
-      'Women business owners, founders, and enterprise leaders. Full two-day conclave, masterclasses, expo, and networking dinner; excluding stay.',
-    fee_inr: 5000,
-    discount_label: 'Women in Business Delegate Pass',
-    capacity: 450,
-    active: 1,
-    sort_order: 4,
-  },
-  {
-    id: 'cat_student',
-    name: 'Students (Above 18 Years)',
-    description:
-      'Students and aspiring young entrepreneurs aged 18+. Full two-day conclave, Ventures & Mentors sessions, and networking dinner; excluding stay.',
-    fee_inr: 5000,
-    discount_label: 'Student Pass (Above 18 Years)',
-    capacity: 350,
-    active: 1,
-    sort_order: 5,
+    sort_order: 2,
   },
 ];
 
 for (const cat of officialCategories) {
   upsertCat.run(cat);
 }
+db.prepare("UPDATE RegistrationCategories SET active = 0 WHERE id NOT IN ('cat_member', 'cat_non_member')").run();
 
 // Seed Initial High-Impact Shorter Sessions & Concurrent Workshops/Masterclasses if table is empty
 const sessionCount = (db.prepare('SELECT COUNT(*) as c FROM ProgramSessions').get() as { c: number }).c;
@@ -2087,6 +2073,93 @@ app.post('/api/webhooks/razorpay', handleCcavenueCallback);
 // ----------------------------------------------------------------------------
 // A. PUBLIC SAFE ENDPOINTS (STRICT PRIVACY SEPARATION)
 // ----------------------------------------------------------------------------
+function verifyMigMembershipCode(rawCode: string, mode: 'member' | 'referral') {
+  const code = String(rawCode || '').trim();
+  if (!code) {
+    return { valid: false, reason: 'EMPTY', message: 'Please enter a membership number.' };
+  }
+
+  const member = db
+    .prepare('SELECT * FROM MigMembers WHERE LOWER(TRIM(membership_no)) = LOWER(?)')
+    .get(code) as Record<string, any> | undefined;
+
+  if (!member) {
+    return {
+      valid: false,
+      reason: 'NOT_FOUND',
+      message: 'Membership number not found. Please input a valid MIG Membership Number.',
+    };
+  }
+
+  const usedAsMember = (
+    db
+      .prepare(
+        `SELECT COUNT(*) as c FROM Registrations
+         WHERE is_mig_member = 1
+           AND LOWER(TRIM(mig_member_number)) = LOWER(?)
+           AND registration_status != 'CANCELLED'
+           AND payment_status NOT IN ('FAILED', 'REFUNDED')`
+      )
+      .get(member.membership_no) as { c: number }
+  ).c;
+
+  const usedAsReferral = (
+    db
+      .prepare(
+        `SELECT COUNT(*) as c FROM Registrations
+         WHERE LOWER(TRIM(referral_code)) = LOWER(?)
+           AND registration_status != 'CANCELLED'
+           AND payment_status NOT IN ('FAILED', 'REFUNDED')`
+      )
+      .get(member.membership_no) as { c: number }
+  ).c;
+
+  const totalUses = usedAsMember + usedAsReferral;
+
+  if (mode === 'member') {
+    if (usedAsMember >= 1) {
+      return {
+        valid: false,
+        reason: 'ALREADY_USED_AS_MEMBER',
+        message: 'This MIG Membership Number has already been used for a member registration.',
+      };
+    }
+    if (totalUses >= 4) {
+      return {
+        valid: false,
+        reason: 'MAX_REDEMPTIONS',
+        message: 'This MIG Membership Number has reached the maximum number of redemptions (4).',
+      };
+    }
+  } else {
+    if (totalUses >= 4) {
+      return {
+        valid: false,
+        reason: 'MAX_REDEMPTIONS',
+        message: 'This referral code has reached the maximum number of redemptions (4).',
+      };
+    }
+  }
+
+  const memberName = [member.first_name, member.last_name].filter(Boolean).join(' ').trim();
+  return {
+    valid: true,
+    membershipNo: member.membership_no,
+    memberName,
+    usedAsMember,
+    usedAsReferral,
+    totalUses,
+    remainingUses: Math.max(0, 4 - totalUses),
+  };
+}
+
+app.get('/api/public/verify-mig-member', (req: Request, res: Response) => {
+  const code = String(req.query.code || '').trim();
+  const mode = req.query.mode === 'referral' ? 'referral' : 'member';
+  const result = verifyMigMembershipCode(code, mode);
+  res.json(result);
+});
+
 app.post('/api/public/track', (req: Request, res: Response) => {
   try {
     const { path: pagePath, sessionId, referrer } = req.body || {};
@@ -2842,6 +2915,9 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       gstin,
       wants_gst_invoice,
       billing_address,
+      is_mig_member,
+      interested_mig_national_membership,
+      referral_code,
       mig_member_number,
       designation,
       industry,
@@ -2864,6 +2940,9 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
     const cleanGstin = String(gstin || '').trim().toUpperCase();
     const wantsGstInvoice = Boolean(wants_gst_invoice);
     const cleanBillingAddress = String(billing_address || '').trim();
+    const isMigMemberFlag = Boolean(is_mig_member);
+    const interestedNationalFlag = Boolean(interested_mig_national_membership);
+    const cleanReferralCode = String(referral_code || '').trim();
     const cleanMigMemberNumber = String(mig_member_number || '').trim();
     const resolvedFullName =
       [cleanFirst, cleanMiddle, cleanLast].filter(Boolean).join(' ') ||
@@ -2916,46 +2995,77 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       return;
     }
 
-    const category = db
-      .prepare('SELECT * FROM RegistrationCategories WHERE id = ? AND active = 1')
-      .get(category_id) as Record<string, any> | undefined;
-
-    if (!category) {
-      res.status(400).json({ error: 'Selected registration category is invalid or inactive.' });
-      return;
-    }
-
-    if (category.capacity) {
-      const catConfirmed = (
-        db
-          .prepare(
-            "SELECT COUNT(*) as c FROM Registrations WHERE category_id = ? AND registration_status = 'CONFIRMED'"
-          )
-          .get(category.id) as { c: number }
-      ).c;
-      if (catConfirmed >= category.capacity) {
-        res.status(400).json({ error: `The ${category.name} category has reached its capacity limit.` });
-        return;
-      }
-    }
-
-    // Prevent duplicate registrations from repeated form submissions
-    const existingReg = db
+    // Enforce strict uniqueness for Email & Phone Number
+    const existingByEmail = db
       .prepare(
-        "SELECT * FROM Registrations WHERE LOWER(email) = ? AND registration_status IN ('CONFIRMED', 'PENDING_PAYMENT') ORDER BY created_at DESC LIMIT 1"
+        "SELECT id, opaque_qr_token, registration_status FROM Registrations WHERE LOWER(email) = ? AND registration_status != 'CANCELLED' LIMIT 1"
       )
       .get(cleanEmail) as Record<string, any> | undefined;
 
-    if (existingReg && existingReg.registration_status === 'CONFIRMED') {
+    if (existingByEmail) {
       res.status(409).json({
-        error: 'A confirmed registration already exists for this email address.',
-        existingToken: existingReg.opaque_qr_token,
+        error: 'This email address is already registered. Please sign in via My Pass to view or complete your registration.',
       });
       return;
     }
 
-    // Calculate transparent fee: Base Pass + Stay Add-on + 18% GST
-    const baseFeeInr = computeEffectiveCategoryFee(category as any);
+    const phoneLast10 = cleanPhone.replace(/[^\d]/g, '').slice(-10);
+    const existingByPhone = db
+      .prepare(
+        "SELECT id FROM Registrations WHERE REPLACE(REPLACE(REPLACE(phone, ' ', ''), '+', ''), '-', '') LIKE ? AND registration_status != 'CANCELLED' LIMIT 1"
+      )
+      .get(`%${phoneLast10}`) as Record<string, any> | undefined;
+
+    if (existingByPhone) {
+      res.status(409).json({
+        error: 'This mobile number is already registered. Please sign in via My Pass to view or complete your registration.',
+      });
+      return;
+    }
+
+    // Verify MIG Member or Referral Code server-side
+    let resolvedCategoryId = 'cat_non_member';
+    let resolvedCategoryName = 'Delegate';
+    let baseFeeInr = 6000;
+    let verifiedMigMemberNo = '';
+    let verifiedReferralCode = '';
+    let verifiedReferralMemberName = '';
+
+    if (isMigMemberFlag) {
+      const check = verifyMigMembershipCode(cleanMigMemberNumber, 'member');
+      if (!check.valid) {
+        res.status(check.reason === 'ALREADY_USED_AS_MEMBER' || check.reason === 'MAX_REDEMPTIONS' ? 409 : 400).json({
+          error: check.message || 'Invalid MIG Membership Number.',
+        });
+        return;
+      }
+      resolvedCategoryId = 'cat_member';
+      resolvedCategoryName = 'MIG Member';
+      baseFeeInr = 3000;
+      verifiedMigMemberNo = check.membershipNo!;
+    } else if (cleanReferralCode) {
+      const check = verifyMigMembershipCode(cleanReferralCode, 'referral');
+      if (!check.valid) {
+        res.status(check.reason === 'MAX_REDEMPTIONS' ? 409 : 400).json({
+          error: check.message || 'Invalid Referral MIG Membership Number.',
+        });
+        return;
+      }
+      resolvedCategoryId = 'cat_non_member';
+      resolvedCategoryName = 'Delegate';
+      baseFeeInr = 3000;
+      verifiedReferralCode = check.membershipNo!;
+      verifiedReferralMemberName = check.memberName || '';
+    }
+
+    const category = db
+      .prepare('SELECT * FROM RegistrationCategories WHERE id = ?')
+      .get(resolvedCategoryId) as Record<string, any> | undefined;
+    if (category) {
+      resolvedCategoryName = category.name;
+    }
+
+    const existingReg: Record<string, any> | undefined = undefined;
     const validStayOption =
       stay_option === 'FLAME_UNIVERSITY' || stay_option === 'OXFORD_GOLF_CLUB'
         ? stay_option
@@ -3056,7 +3166,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         INSERT INTO Registrations (
           id, registration_number, opaque_qr_token,
           first_name, middle_name, last_name, full_name, email, phone,
-          company, gstin, wants_gst_invoice, billing_address, mig_member_number, designation, industry, city, state,
+          company, gstin, wants_gst_invoice, billing_address, is_mig_member, mig_member_number, interested_mig_national_membership, referral_code, referral_member_name, designation, industry, city, state,
           category_id, category_name_snapshot,
           base_fee_inr, stay_option, stay_fee_inr, pickup_drop_option, subtotal_fee_inr, gst_amount_inr, locked_fee_inr,
           profile_image_data,
@@ -3065,7 +3175,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         ) VALUES (
           @id, NULL, @opaque_qr_token,
           @first_name, @middle_name, @last_name, @full_name, @email, @phone,
-          @company, @gstin, @wants_gst_invoice, @billing_address, @mig_member_number, @designation, @industry, @city, @state,
+          @company, @gstin, @wants_gst_invoice, @billing_address, @is_mig_member, @mig_member_number, @interested_mig_national_membership, @referral_code, @referral_member_name, @designation, @industry, @city, @state,
           @category_id, @category_name_snapshot,
           @base_fee_inr, @stay_option, @stay_fee_inr, @pickup_drop_option, @subtotal_fee_inr, @gst_amount_inr, @locked_fee_inr,
           @profile_image_data,
@@ -3085,13 +3195,17 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         gstin: cleanGstin,
         wants_gst_invoice: wantsGstInvoice ? 1 : 0,
         billing_address: cleanBillingAddress,
-        mig_member_number: cleanMigMemberNumber,
+        is_mig_member: isMigMemberFlag ? 1 : 0,
+        mig_member_number: verifiedMigMemberNo,
+        interested_mig_national_membership: interestedNationalFlag ? 1 : 0,
+        referral_code: verifiedReferralCode,
+        referral_member_name: verifiedReferralMemberName,
         designation: String(designation).trim(),
         industry: String(industry).trim(),
         city: String(city).trim(),
         state: String(state).trim(),
-        category_id: category.id,
-        category_name_snapshot: category.name,
+        category_id: resolvedCategoryId,
+        category_name_snapshot: resolvedCategoryName,
         base_fee_inr: baseFeeInr,
         stay_option: validStayOption,
         stay_fee_inr: stayFeeInr,
@@ -3258,6 +3372,13 @@ app.get('/api/tickets/:token', async (req: Request, res: Response) => {
     gstin: reg.gstin || '',
     wants_gst_invoice: Boolean(reg.wants_gst_invoice),
     billing_address: reg.billing_address || '',
+    company_legal_name: reg.company_legal_name || reg.company || '',
+    gst_prompt_answered: Boolean(reg.gst_prompt_answered),
+    gst_invoice_downloaded: Boolean(reg.gst_invoice_downloaded),
+    is_mig_member: Boolean(reg.is_mig_member),
+    interested_mig_national_membership: Boolean(reg.interested_mig_national_membership),
+    referral_code: reg.referral_code || '',
+    referral_member_name: reg.referral_member_name || '',
     mig_member_number: reg.mig_member_number || '',
     designation: reg.designation,
     industry: reg.industry,
@@ -3515,6 +3636,116 @@ app.post('/api/tickets/:token/share-webhook', async (req: Request, res: Response
     platform: cleanPlatform,
     timestamp: now,
   });
+});
+
+// Attendee Self-Service "My Details" Update (Name, Email, Photo, and GST Details if not yet downloaded)
+app.patch('/api/tickets/:token/my-details', (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as Record<string, any> | undefined;
+  if (!reg) {
+    res.status(404).json({ error: 'Registration not found.' });
+    return;
+  }
+
+  const {
+    first_name,
+    middle_name,
+    last_name,
+    email,
+    profile_image_data,
+    gst_prompt_answered,
+    wants_gst_invoice,
+    gstin,
+    billing_address,
+    company_legal_name,
+  } = req.body || {};
+
+  // Check if GST fields are locked
+  const isGstLocked = Boolean(reg.gst_invoice_downloaded);
+  if (
+    isGstLocked &&
+    (gstin !== undefined || billing_address !== undefined || company_legal_name !== undefined)
+  ) {
+    const gstChanged =
+      (gstin !== undefined && String(gstin).trim().toUpperCase() !== String(reg.gstin || '')) ||
+      (billing_address !== undefined && String(billing_address).trim() !== String(reg.billing_address || '')) ||
+      (company_legal_name !== undefined && String(company_legal_name).trim() !== String(reg.company_legal_name || reg.company || ''));
+    if (gstChanged) {
+      res.status(403).json({
+        error: 'GST details (GSTIN, Billing Address, Company Legal Name) cannot be edited after the GST receipt has been downloaded.',
+      });
+      return;
+    }
+  }
+
+  let nextEmail = reg.email;
+  if (email !== undefined) {
+    const cleanNextEmail = String(email).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanNextEmail)) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    if (cleanNextEmail !== String(reg.email).toLowerCase()) {
+      const collision = db
+        .prepare("SELECT id FROM Registrations WHERE LOWER(email) = ? AND id != ? AND registration_status != 'CANCELLED'")
+        .get(cleanNextEmail, reg.id);
+      if (collision) {
+        res.status(409).json({ error: 'That email address is already registered to another delegate.' });
+        return;
+      }
+      nextEmail = cleanNextEmail;
+    }
+  }
+
+  const nextFirst = first_name !== undefined ? String(first_name).trim() : reg.first_name;
+  const nextMiddle = middle_name !== undefined ? String(middle_name).trim() : reg.middle_name;
+  const nextLast = last_name !== undefined ? String(last_name).trim() : reg.last_name;
+  const nextFull = [nextFirst, nextMiddle, nextLast].filter(Boolean).join(' ') || reg.full_name;
+
+  db.prepare(`
+    UPDATE Registrations
+    SET first_name = @first_name,
+        middle_name = @middle_name,
+        last_name = @last_name,
+        full_name = @full_name,
+        email = @email,
+        profile_image_data = COALESCE(@profile_image_data, profile_image_data),
+        gst_prompt_answered = COALESCE(@gst_prompt_answered, gst_prompt_answered),
+        wants_gst_invoice = COALESCE(@wants_gst_invoice, wants_gst_invoice),
+        gstin = COALESCE(@gstin, gstin),
+        billing_address = COALESCE(@billing_address, billing_address),
+        company_legal_name = COALESCE(@company_legal_name, company_legal_name)
+    WHERE id = @id
+  `).run({
+    id: reg.id,
+    first_name: nextFirst,
+    middle_name: nextMiddle,
+    last_name: nextLast,
+    full_name: nextFull,
+    email: nextEmail,
+    profile_image_data:
+      profile_image_data && String(profile_image_data).startsWith('data:image/')
+        ? profile_image_data
+        : null,
+    gst_prompt_answered: gst_prompt_answered !== undefined ? (gst_prompt_answered ? 1 : 0) : null,
+    wants_gst_invoice: wants_gst_invoice !== undefined ? (wants_gst_invoice ? 1 : 0) : null,
+    gstin: !isGstLocked && gstin !== undefined ? String(gstin).trim().toUpperCase() : null,
+    billing_address: !isGstLocked && billing_address !== undefined ? String(billing_address).trim() : null,
+    company_legal_name: !isGstLocked && company_legal_name !== undefined ? String(company_legal_name).trim() : null,
+  });
+
+  res.json({ ok: true });
+});
+
+app.post('/api/tickets/:token/mark-gst-downloaded', (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db.prepare('SELECT id FROM Registrations WHERE opaque_qr_token = ?').get(token) as { id: string } | undefined;
+  if (!reg) {
+    res.status(404).json({ error: 'Registration not found.' });
+    return;
+  }
+  db.prepare('UPDATE Registrations SET gst_invoice_downloaded = 1, gst_prompt_answered = 1 WHERE id = ?').run(reg.id);
+  res.json({ ok: true });
 });
 
 // Attendee Self-Service Privacy Preference Update
@@ -4246,6 +4477,9 @@ app.patch(
       gstin,
       wants_gst_invoice,
       billing_address,
+      is_mig_member,
+      interested_mig_national_membership,
+      referral_code,
       mig_member_number,
       designation,
       industry,
@@ -5388,6 +5622,199 @@ app.patch('/api/admin/users/:id', requireRole(['SUPER_ADMIN']), (req: Request, r
   recordAuditLog(session, 'UPDATE_ADMIN_USER', `AdminUsers/${targetId}`, { role, active });
   res.json({ ok: true });
 });
+
+// ----------------------------------------------------------------------------
+// ADMIN: MIG MEMBERS DIRECTORY & REFERRALS TRACKING
+// ----------------------------------------------------------------------------
+app.get(
+  '/api/admin/mig-members',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (_req: Request, res: Response) => {
+    const members = db.prepare('SELECT * FROM MigMembers ORDER BY CAST(sr_no AS INTEGER) ASC, created_at DESC').all() as Record<string, any>[];
+    const memberCounts = db
+      .prepare(
+        `SELECT LOWER(TRIM(mig_member_number)) as code, COUNT(*) as cnt
+         FROM Registrations
+         WHERE is_mig_member = 1 AND registration_status != 'CANCELLED' AND payment_status NOT IN ('FAILED', 'REFUNDED')
+         GROUP BY LOWER(TRIM(mig_member_number))`
+      )
+      .all() as { code: string; cnt: number }[];
+    const refCounts = db
+      .prepare(
+        `SELECT LOWER(TRIM(referral_code)) as code, COUNT(*) as cnt
+         FROM Registrations
+         WHERE referral_code != '' AND registration_status != 'CANCELLED' AND payment_status NOT IN ('FAILED', 'REFUNDED')
+         GROUP BY LOWER(TRIM(referral_code))`
+      )
+      .all() as { code: string; cnt: number }[];
+
+    const memMap = new Map(memberCounts.map((r) => [r.code, r.cnt]));
+    const refMap = new Map(refCounts.map((r) => [r.code, r.cnt]));
+
+    const enriched = members.map((m) => {
+      const key = String(m.membership_no || '').trim().toLowerCase();
+      const used_as_member = memMap.get(key) || 0;
+      const used_as_referral = refMap.get(key) || 0;
+      return {
+        ...m,
+        used_as_member,
+        used_as_referral,
+        total_uses: used_as_member + used_as_referral,
+      };
+    });
+
+    res.json({ members: enriched });
+  }
+);
+
+app.post(
+  '/api/admin/mig-members',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const { sr_no, membership_no, first_name, last_name, mobile_number } = req.body || {};
+    const cleanNo = String(membership_no || '').trim();
+    if (!cleanNo) {
+      res.status(400).json({ error: 'Membership No. is required.' });
+      return;
+    }
+    const existing = db.prepare('SELECT id FROM MigMembers WHERE LOWER(TRIM(membership_no)) = LOWER(?)').get(cleanNo);
+    if (existing) {
+      res.status(409).json({ error: `Membership No. "${cleanNo}" already exists.` });
+      return;
+    }
+    const id = `mig_${crypto.randomUUID()}`;
+    db.prepare(`
+      INSERT INTO MigMembers (id, sr_no, membership_no, first_name, last_name, mobile_number, created_at)
+      VALUES (@id, @sr_no, @membership_no, @first_name, @last_name, @mobile_number, @created_at)
+    `).run({
+      id,
+      sr_no: String(sr_no || '').trim(),
+      membership_no: cleanNo,
+      first_name: String(first_name || '').trim(),
+      last_name: String(last_name || '').trim(),
+      mobile_number: String(mobile_number || '').trim(),
+      created_at: new Date().toISOString(),
+    });
+    recordAuditLog(session, 'CREATE_MIG_MEMBER', `MigMembers/${cleanNo}`, { first_name, last_name });
+    res.status(201).json({ ok: true, id });
+  }
+);
+
+app.post(
+  '/api/admin/mig-members/import',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const { rows } = req.body || {};
+    if (!Array.isArray(rows) || rows.length === 0) {
+      res.status(400).json({ error: 'No member rows provided for import.' });
+      return;
+    }
+    const upsertMember = db.prepare(`
+      INSERT INTO MigMembers (id, sr_no, membership_no, first_name, last_name, mobile_number, created_at)
+      VALUES (@id, @sr_no, @membership_no, @first_name, @last_name, @mobile_number, @created_at)
+      ON CONFLICT(membership_no) DO UPDATE SET
+        sr_no = excluded.sr_no,
+        first_name = excluded.first_name,
+        last_name = excluded.last_name,
+        mobile_number = excluded.mobile_number
+    `);
+    let imported = 0;
+    const now = new Date().toISOString();
+    const tx = db.transaction(() => {
+      for (const row of rows) {
+        const cleanNo = String(row.membership_no || '').trim();
+        if (!cleanNo) continue;
+        upsertMember.run({
+          id: `mig_${crypto.randomUUID()}`,
+          sr_no: String(row.sr_no || '').trim(),
+          membership_no: cleanNo,
+          first_name: String(row.first_name || '').trim(),
+          last_name: String(row.last_name || '').trim(),
+          mobile_number: String(row.mobile_number || '').trim(),
+          created_at: now,
+        });
+        imported++;
+      }
+    });
+    tx();
+    recordAuditLog(session, 'IMPORT_MIG_MEMBERS', 'MigMembers', { imported });
+    res.json({ ok: true, imported });
+  }
+);
+
+app.patch(
+  '/api/admin/mig-members/:id',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const id = String(req.params.id);
+    const { sr_no, membership_no, first_name, last_name, mobile_number } = req.body || {};
+    db.prepare(`
+      UPDATE MigMembers
+      SET sr_no = COALESCE(@sr_no, sr_no),
+          membership_no = COALESCE(@membership_no, membership_no),
+          first_name = COALESCE(@first_name, first_name),
+          last_name = COALESCE(@last_name, last_name),
+          mobile_number = COALESCE(@mobile_number, mobile_number)
+      WHERE id = @id
+    `).run({
+      id,
+      sr_no: sr_no !== undefined ? String(sr_no).trim() : null,
+      membership_no: membership_no !== undefined ? String(membership_no).trim() : null,
+      first_name: first_name !== undefined ? String(first_name).trim() : null,
+      last_name: last_name !== undefined ? String(last_name).trim() : null,
+      mobile_number: mobile_number !== undefined ? String(mobile_number).trim() : null,
+    });
+    recordAuditLog(session, 'UPDATE_MIG_MEMBER', `MigMembers/${id}`, req.body || {});
+    res.json({ ok: true });
+  }
+);
+
+app.delete(
+  '/api/admin/mig-members/:id',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const id = String(req.params.id);
+    db.prepare('DELETE FROM MigMembers WHERE id = ?').run(id);
+    recordAuditLog(session, 'DELETE_MIG_MEMBER', `MigMembers/${id}`, {});
+    res.json({ ok: true });
+  }
+);
+
+app.get(
+  '/api/admin/referrals',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (_req: Request, res: Response) => {
+    const rows = db
+      .prepare(
+        `SELECT id, first_name, middle_name, last_name, full_name, city, state, created_at, referral_code, referral_member_name, registration_status, payment_status
+         FROM Registrations
+         WHERE referral_code != ''
+         ORDER BY created_at DESC`
+      )
+      .all() as Record<string, any>[];
+
+    const counts = db
+      .prepare(
+        `SELECT LOWER(TRIM(referral_code)) as code, COUNT(*) as cnt
+         FROM Registrations
+         WHERE referral_code != '' AND registration_status != 'CANCELLED' AND payment_status NOT IN ('FAILED', 'REFUNDED')
+         GROUP BY LOWER(TRIM(referral_code))`
+      )
+      .all() as { code: string; cnt: number }[];
+    const countMap = new Map(counts.map((c) => [c.code, c.cnt]));
+
+    const referrals = rows.map((r) => ({
+      ...r,
+      no_of_referrals: countMap.get(String(r.referral_code || '').trim().toLowerCase()) || 0,
+    }));
+
+    res.json({ referrals });
+  }
+);
 
 // ============================================================================
 // 6. MOUNT VITE DEV SERVER OR STATIC PRODUCTION ASSETS

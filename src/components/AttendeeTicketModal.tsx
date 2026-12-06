@@ -66,9 +66,21 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   const [error, setError] = useState<string>('');
   const [statusBanner, setStatusBanner] = useState<string>('');
 
-  // Portal section tabs: PASS | CALENDAR | SECURITY
-  const [portalTab, setPortalTab] = useState<'PASS' | 'CALENDAR' | 'SECURITY'>('PASS');
+  // Portal section tabs: PASS | DETAILS | CALENDAR | SECURITY
+  const [portalTab, setPortalTab] = useState<'PASS' | 'DETAILS' | 'CALENDAR' | 'SECURITY'>('PASS');
   const [calendarDay, setCalendarDay] = useState<string>('2027-01-08');
+
+  // Post-payment GST Prompt & My Details State
+  const [gstPromptMode, setGstPromptMode] = useState<'ASK' | 'ENTER_NOW'>('ASK');
+  const [savingDetails, setSavingDetails] = useState<boolean>(false);
+  const [detailFirstName, setDetailFirstName] = useState<string>('');
+  const [detailMiddleName, setDetailMiddleName] = useState<string>('');
+  const [detailLastName, setDetailLastName] = useState<string>('');
+  const [detailEmail, setDetailEmail] = useState<string>('');
+  const [detailPhoto, setDetailPhoto] = useState<string>('');
+  const [detailGstin, setDetailGstin] = useState<string>('');
+  const [detailCompanyLegalName, setDetailCompanyLegalName] = useState<string>('');
+  const [detailBillingAddress, setDetailBillingAddress] = useState<string>('');
 
   // Direct Email Login State (wired to default email nladdad2003@gmail.com)
   const [authMode, setAuthMode] = useState<'DIRECT' | 'LOOKUP'>('DIRECT');
@@ -201,6 +213,16 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
       ticket.payment_status === 'PAID'
     ) {
       generateUnifiedBadge(ticket);
+    }
+    if (ticket) {
+      setDetailFirstName(ticket.first_name || '');
+      setDetailMiddleName(ticket.middle_name || '');
+      setDetailLastName(ticket.last_name || '');
+      setDetailEmail(ticket.email || '');
+      setDetailPhoto(ticket.profile_image_data || '');
+      setDetailGstin(ticket.gstin || '');
+      setDetailCompanyLegalName(ticket.company_legal_name || ticket.company || '');
+      setDetailBillingAddress(ticket.billing_address || '');
     }
   }, [ticket, generateUnifiedBadge]);
 
@@ -412,11 +434,136 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
     setDownloadingInvoice(true);
     try {
       await downloadCompanyGstInvoicePdf(ticket, settings);
+      await fetch(`/api/tickets/${encodeURIComponent(ticket.opaque_qr_token)}/mark-gst-downloaded`, {
+        method: 'POST',
+      });
       await dispatchShareWebhook('GST_INVOICE_PDF', window.location.origin);
-      setStatusBanner('Company GST Tax Invoice PDF downloaded.');
+      await fetchTicket(ticket.opaque_qr_token);
+      setStatusBanner('Company GST Tax Invoice PDF downloaded. GST details are now locked.');
     } finally {
       setDownloadingInvoice(false);
     }
+  };
+
+  const handleSaveMyDetails = async (opts?: { downloadGstNow?: boolean }) => {
+    if (!ticket) return;
+    setError('');
+    setStatusBanner('');
+    setSavingDetails(true);
+    try {
+      const payload: Record<string, any> = {
+        first_name: detailFirstName.trim(),
+        middle_name: detailMiddleName.trim(),
+        last_name: detailLastName.trim(),
+        email: detailEmail.trim(),
+        profile_image_data: detailPhoto,
+      };
+      if (!ticket.gst_invoice_downloaded) {
+        payload.gstin = detailGstin.trim().toUpperCase();
+        payload.company_legal_name = detailCompanyLegalName.trim();
+        payload.billing_address = detailBillingAddress.trim();
+        payload.wants_gst_invoice = Boolean(detailGstin.trim());
+        payload.gst_prompt_answered = true;
+      }
+      const res = await fetch(
+        `/api/tickets/${encodeURIComponent(ticket.opaque_qr_token)}/my-details`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Failed to update details.');
+        return;
+      }
+
+      if (opts?.downloadGstNow) {
+        const updatedTicket: AttendeeTicketPayload = {
+          ...ticket,
+          first_name: detailFirstName.trim(),
+          middle_name: detailMiddleName.trim(),
+          last_name: detailLastName.trim(),
+          full_name: [detailFirstName.trim(), detailMiddleName.trim(), detailLastName.trim()]
+            .filter(Boolean)
+            .join(' ') || ticket.full_name,
+          email: detailEmail.trim(),
+          gstin: detailGstin.trim().toUpperCase(),
+          company_legal_name: detailCompanyLegalName.trim(),
+          billing_address: detailBillingAddress.trim(),
+          gst_invoice_downloaded: true,
+          gst_prompt_answered: true,
+        };
+        await downloadCompanyGstInvoicePdf(updatedTicket, settings);
+        await fetch(
+          `/api/tickets/${encodeURIComponent(ticket.opaque_qr_token)}/mark-gst-downloaded`,
+          { method: 'POST' }
+        );
+        setStatusBanner('GST details saved and GST Receipt PDF downloaded.');
+      } else {
+        setStatusBanner('Your details have been updated.');
+      }
+
+      await fetchTicket(ticket.opaque_qr_token);
+      onDataUpdated();
+    } finally {
+      setSavingDetails(false);
+    }
+  };
+
+  const handleGstPromptChoice = async (choice: 'ENTER_LATER' | 'NO') => {
+    if (!ticket) return;
+    setSavingDetails(true);
+    try {
+      await fetch(`/api/tickets/${encodeURIComponent(ticket.opaque_qr_token)}/my-details`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          gst_prompt_answered: true,
+          wants_gst_invoice: choice === 'ENTER_LATER',
+        }),
+      });
+      await fetchTicket(ticket.opaque_qr_token);
+      if (choice === 'ENTER_LATER') {
+        setPortalTab('DETAILS');
+      }
+    } finally {
+      setSavingDetails(false);
+    }
+  };
+
+  const handleDetailPhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const maxDim = 600;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w > h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, w, h);
+          setDetailPhoto(canvas.toDataURL('image/jpeg', 0.88));
+        }
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
   };
 
   const shareBaseUrl =
@@ -473,13 +620,24 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setPortalTab('PASS')}
-                    className={`px-3 py-1 text-xs font-bold uppercase rounded transition-colors ${
+                    className={`px-3 py-1 text-xs font-bold uppercase rounded transition-colors cursor-pointer ${
                       portalTab === 'PASS'
                         ? 'bg-[#00AEEF] text-[#0B0426]'
                         : 'text-slate-300 hover:text-white'
                     }`}
                   >
                     My Pass
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPortalTab('DETAILS')}
+                    className={`px-3 py-1 text-xs font-bold uppercase rounded transition-colors cursor-pointer ${
+                      portalTab === 'DETAILS'
+                        ? 'bg-[#00AEEF] text-[#0B0426]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    My Details
                   </button>
                   <button
                     type="button"
@@ -769,7 +927,118 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
             ticket.registration_status === 'CONFIRMED' &&
             ticket.payment_status === 'PAID' && (
               <>
-                {/* TAB 1: UNIFIED BADGE + 4 SHARE/PDF OPTIONS + COMPANY GST INVOICE */}
+                {/* POST-PAYMENT GST PROMPT (Enter Now | Enter Later | No) */}
+                {!ticket.gst_prompt_answered && (
+                  <div className="mb-6 bg-[#1B0A4C] border-2 border-[#CCFF00] rounded-xl p-5 space-y-4 shadow-xl">
+                    <div>
+                      <div className="text-[11px] font-mono font-bold uppercase text-[#CCFF00]">
+                        PAYMENT CONFIRMED · GST INVOICE PREFERENCE
+                      </div>
+                      <h4 className="font-display text-2xl font-extrabold uppercase text-white mt-0.5">
+                        Do you wish to input your GST details and get a GST invoice?
+                      </h4>
+                    </div>
+
+                    {gstPromptMode === 'ASK' ? (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setGstPromptMode('ENTER_NOW')}
+                          className="px-5 py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                        >
+                          Enter Now
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingDetails}
+                          onClick={() => handleGstPromptChoice('ENTER_LATER')}
+                          className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                        >
+                          Enter Later
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingDetails}
+                          onClick={() => handleGstPromptChoice('NO')}
+                          className="px-5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-display font-bold text-base uppercase tracking-wider rounded cursor-pointer"
+                        >
+                          No
+                        </button>
+                      </div>
+                    ) : (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (detailGstin.trim().length !== 15 || !detailCompanyLegalName.trim() || !detailBillingAddress.trim()) {
+                            setError('Please enter a valid 15-character GSTIN, Company Legal Name, and Billing Address.');
+                            return;
+                          }
+                          handleSaveMyDetails({ downloadGstNow: true });
+                        }}
+                        className="space-y-3 pt-2 border-t border-white/10 text-xs"
+                      >
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block font-bold uppercase text-slate-300 mb-1">
+                              GSTIN *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              maxLength={15}
+                              value={detailGstin}
+                              onChange={(e) => setDetailGstin(e.target.value.toUpperCase())}
+                              placeholder="e.g. 27AAAAA0000A1Z5"
+                              className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono uppercase"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-bold uppercase text-slate-300 mb-1">
+                              Company Legal Name *
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              value={detailCompanyLegalName}
+                              onChange={(e) => setDetailCompanyLegalName(e.target.value)}
+                              className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block font-bold uppercase text-slate-300 mb-1">
+                            Billing Address *
+                          </label>
+                          <textarea
+                            required
+                            rows={2}
+                            value={detailBillingAddress}
+                            onChange={(e) => setDetailBillingAddress(e.target.value)}
+                            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3">
+                          <button
+                            type="submit"
+                            disabled={savingDetails}
+                            className="px-5 py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                          >
+                            {savingDetails ? 'Generating...' : 'Submit & Download GST Receipt'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setGstPromptMode('ASK')}
+                            className="px-4 py-2 text-slate-300 hover:text-white text-xs font-bold uppercase cursor-pointer"
+                          >
+                            Back
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                )}
+
+                {/* TAB 1: UNIFIED BADGE + DOWNLOAD & SHARE OPTIONS */}
                 {portalTab === 'PASS' && (
                   <div className="max-w-2xl mx-auto space-y-6">
                     <div className="text-center">
@@ -880,6 +1149,193 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                         </button>
                       </div>
                     )}
+                  </div>
+                )}
+
+                {/* TAB: MY DETAILS (GST Details, Download GST Receipt, Change Picture, Name, Email) */}
+                {portalTab === 'DETAILS' && (
+                  <div className="max-w-2xl mx-auto space-y-6 text-xs">
+                    <div>
+                      <div className="text-xs font-mono uppercase text-[#00AEEF]">
+                        PROFILE &amp; GST INVOICE SETTINGS
+                      </div>
+                      <h3 className="font-display text-3xl font-extrabold uppercase text-white">
+                        MY DETAILS &gt;&gt;
+                      </h3>
+                    </div>
+
+                    {/* Profile Picture, Name & Email */}
+                    <div className="bg-[#180A44] border border-white/15 rounded-lg p-5 space-y-4">
+                      <div className="flex flex-wrap items-center gap-4">
+                        {detailPhoto && (
+                          <img
+                            src={detailPhoto}
+                            alt={ticket.full_name}
+                            className="w-20 h-20 rounded-xl object-cover border-2 border-[#00AEEF]"
+                          />
+                        )}
+                        <label className="px-4 py-2 bg-[#1F0D54] hover:bg-[#2B1275] border border-[#00AEEF]/40 text-[#00AEEF] font-bold uppercase rounded cursor-pointer">
+                          Change Picture
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={handleDetailPhotoUpload}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block font-bold uppercase text-slate-300 mb-1">
+                            First Name *
+                          </label>
+                          <input
+                            type="text"
+                            value={detailFirstName}
+                            onChange={(e) => setDetailFirstName(e.target.value)}
+                            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold uppercase text-slate-300 mb-1">
+                            Middle Name
+                          </label>
+                          <input
+                            type="text"
+                            value={detailMiddleName}
+                            onChange={(e) => setDetailMiddleName(e.target.value)}
+                            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold uppercase text-slate-300 mb-1">
+                            Last Name *
+                          </label>
+                          <input
+                            type="text"
+                            value={detailLastName}
+                            onChange={(e) => setDetailLastName(e.target.value)}
+                            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block font-bold uppercase text-slate-300 mb-1">
+                          Email Address *
+                        </label>
+                        <input
+                          type="email"
+                          value={detailEmail}
+                          onChange={(e) => setDetailEmail(e.target.value)}
+                          className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={savingDetails}
+                        onClick={() => handleSaveMyDetails()}
+                        className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                      >
+                        {savingDetails ? 'Saving...' : 'Save Profile Changes'}
+                      </button>
+                    </div>
+
+                    {/* GST Details (Locked once GST Receipt is downloaded) */}
+                    <div className="bg-[#180A44] border border-[#CCFF00]/40 rounded-lg p-5 space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="font-mono font-bold uppercase text-[#CCFF00]">
+                            GST INVOICE DETAILS
+                          </div>
+                          {ticket.gst_invoice_downloaded && (
+                            <div className="text-[11px] text-slate-300 mt-0.5">
+                              Locked — GST Receipt has already been downloaded.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-bold uppercase text-slate-300 mb-1">
+                            GSTIN
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={15}
+                            disabled={Boolean(ticket.gst_invoice_downloaded)}
+                            value={detailGstin}
+                            onChange={(e) => setDetailGstin(e.target.value.toUpperCase())}
+                            placeholder="e.g. 27AAAAA0000A1Z5"
+                            className="w-full bg-[#120636] disabled:opacity-60 border border-white/20 rounded px-3 py-2 text-white font-mono uppercase"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold uppercase text-slate-300 mb-1">
+                            Company Legal Name
+                          </label>
+                          <input
+                            type="text"
+                            disabled={Boolean(ticket.gst_invoice_downloaded)}
+                            value={detailCompanyLegalName}
+                            onChange={(e) => setDetailCompanyLegalName(e.target.value)}
+                            className="w-full bg-[#120636] disabled:opacity-60 border border-white/20 rounded px-3 py-2 text-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block font-bold uppercase text-slate-300 mb-1">
+                          Billing Address
+                        </label>
+                        <textarea
+                          rows={2}
+                          disabled={Boolean(ticket.gst_invoice_downloaded)}
+                          value={detailBillingAddress}
+                          onChange={(e) => setDetailBillingAddress(e.target.value)}
+                          className="w-full bg-[#120636] disabled:opacity-60 border border-white/20 rounded px-3 py-2 text-white"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        {!ticket.gst_invoice_downloaded ? (
+                          <button
+                            type="button"
+                            disabled={savingDetails}
+                            onClick={() => {
+                              if (
+                                detailGstin.trim().length !== 15 ||
+                                !detailCompanyLegalName.trim() ||
+                                !detailBillingAddress.trim()
+                              ) {
+                                setError(
+                                  'Please enter a valid 15-character GSTIN, Company Legal Name, and Billing Address before downloading.'
+                                );
+                                return;
+                              }
+                              handleSaveMyDetails({ downloadGstNow: true });
+                            }}
+                            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                          >
+                            <FileText className="w-4 h-4" />
+                            Save &amp; Download GST Receipt (PDF)
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={downloadingInvoice}
+                            onClick={handleDownloadCompanyInvoice}
+                            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                          >
+                            <FileText className="w-4 h-4" />
+                            {downloadingInvoice ? 'Generating...' : 'Download GST Receipt (PDF)'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 )}
 

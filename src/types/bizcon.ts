@@ -259,7 +259,16 @@ export interface AttendeeTicketPayload {
   phone?: string;
   company: string;
   gstin?: string;
+  wants_gst_invoice?: boolean;
+  billing_address?: string;
+  company_legal_name?: string;
+  gst_prompt_answered?: boolean;
+  gst_invoice_downloaded?: boolean;
+  is_mig_member?: boolean;
   mig_member_number?: string;
+  interested_mig_national_membership?: boolean;
+  referral_code?: string;
+  referral_member_name?: string;
   designation: string;
   industry: string;
   city: string;
@@ -308,4 +317,17 @@ export interface AttendeeTicketPayload {
     check_in_time: string;
     status: string;
   }[];
+}
+
+export interface MigMemberRecord {
+  id: string;
+  sr_no: string;
+  membership_no: string;
+  first_name: string;
+  last_name: string;
+  mobile_number: string;
+  used_as_member?: number;
+  used_as_referral?: number;
+  total_uses?: number;
+  created_at: string;
 }

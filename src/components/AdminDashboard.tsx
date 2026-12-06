@@ -3,12 +3,13 @@ import {
   AdminRole,
   BadgeTemplate,
   EventSettings,
+  MigMemberRecord,
   ProgramSession,
   RegistrationCategory,
   SessionType,
 } from '../types/bizcon';
 import { INDIAN_STATES_LIST } from '../data/indiaGeoData';
-import { downloadExcelXlsx } from '../utils/xlsxExporter';
+import { downloadExcelXlsx, parseSpreadsheetFile } from '../utils/xlsxExporter';
 import { BizconLogoLockup, MigOfficialCrest } from './BrandGraphics';
 import { BadgeStudioEditor } from './BadgeStudioEditor';
 import { StaffCheckInScanner } from './StaffCheckInScanner';
@@ -53,6 +54,8 @@ interface AdminDashboardProps {
 type AdminTab =
   | 'ANALYTICS'
   | 'REGISTRATIONS'
+  | 'MIG_MEMBERS'
+  | 'REFERRALS'
   | 'CALENDAR_WORKSHOPS'
   | 'CATEGORIES'
   | 'CHECKIN_SCANNER'
@@ -146,6 +149,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Admin Users & Audit Logs State
   const [adminUsers, setAdminUsers] = useState<any[]>([]);
+
+  // MIG Members Directory & Referrals State
+  const [migMembersList, setMigMembersList] = useState<MigMemberRecord[]>([]);
+  const [migMemberSearch, setMigMemberSearch] = useState<string>('');
+  const [editingMigMember, setEditingMigMember] = useState<Partial<MigMemberRecord> | null>(null);
+  const [newMigMember, setNewMigMember] = useState({
+    sr_no: '',
+    membership_no: '',
+    first_name: '',
+    last_name: '',
+    mobile_number: '',
+  });
+  const [importingMigMembers, setImportingMigMembers] = useState<boolean>(false);
+
+  const [referralsList, setReferralsList] = useState<any[]>([]);
+  const [referralSearch, setReferralSearch] = useState<string>('');
+  const [referralCityFilter, setReferralCityFilter] = useState<string>('');
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [newUserName, setNewUserName] = useState<string>('');
   const [newUserEmail, setNewUserEmail] = useState<string>('');
@@ -314,10 +334,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, [authToken, currentUser?.role]);
 
+  const loadMigMembers = useCallback(async () => {
+    if (!authToken || currentUser?.role === 'EVENT_STAFF') return;
+    const res = await fetch('/api/admin/mig-members', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setMigMembersList(data.members || []);
+    }
+  }, [authToken, currentUser?.role]);
+
+  const loadReferrals = useCallback(async () => {
+    if (!authToken || currentUser?.role === 'EVENT_STAFF') return;
+    const res = await fetch('/api/admin/referrals', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setReferralsList(data.referrals || []);
+    }
+  }, [authToken, currentUser?.role]);
+
   useEffect(() => {
     if (!authToken) return;
     if (activeTab === 'ANALYTICS') loadAnalytics();
     if (activeTab === 'REGISTRATIONS') loadRegistrations();
+    if (activeTab === 'MIG_MEMBERS') loadMigMembers();
+    if (activeTab === 'REFERRALS') loadReferrals();
     if (activeTab === 'PAYMENT_GATEWAY') loadPaymentGateway();
     if (activeTab === 'USERS_AUDIT') loadUsersAndAudit();
   }, [
@@ -325,6 +369,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     activeTab,
     loadAnalytics,
     loadRegistrations,
+    loadMigMembers,
+    loadReferrals,
     loadPaymentGateway,
     loadUsersAndAudit,
   ]);
@@ -353,6 +399,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       'GST 18% (INR)',
       'Total Paid/Locked (INR)',
       'MIG Member Number',
+      'Interested in MIG National Membership',
+      'Referral Code',
+      'Referral Member Name',
       'Company GSTIN',
       'Registration Status',
       'Payment Status',
@@ -402,6 +451,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         Number(r.gst_amount_inr ?? 0),
         Number(r.locked_fee_inr ?? 0),
         r.mig_member_number || '',
+        r.interested_mig_national_membership ? 'YES' : 'NO',
+        r.referral_code || '',
+        r.referral_member_name || '',
         r.gstin || '',
         r.registration_status || '',
         r.payment_status || '',
@@ -522,6 +574,145 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setSavingParticipant(false);
     }
+  };
+
+  const handleDownloadMigMembersTemplate = () => {
+    downloadExcelXlsx(
+      'MIG_Members_Upload_Format.xlsx',
+      'MIG Members',
+      ['Sr. No.', 'Membership No.', 'First Name', 'Last Name', 'Mobile Number'],
+      [['1', 'MIG-1001', 'Nikhil', 'Laddad', '9822012345']]
+    );
+    showToast('Downloaded MIG Members format (.xlsx).');
+  };
+
+  const handleUploadMigMembersFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !authToken) return;
+    setImportingMigMembers(true);
+    try {
+      const rawRows = await parseSpreadsheetFile(file);
+      if (rawRows.length === 0) {
+        showToast('No rows found in uploaded file.');
+        return;
+      }
+      const firstRowLower = rawRows[0].map((c) => c.toLowerCase());
+      const hasHeader = firstRowLower.some(
+        (c) => c.includes('membership') || c.includes('first') || c.includes('sr')
+      );
+      const dataRows = hasHeader ? rawRows.slice(1) : rawRows;
+      const mapped = dataRows
+        .map((r) => ({
+          sr_no: r[0] || '',
+          membership_no: r[1] || '',
+          first_name: r[2] || '',
+          last_name: r[3] || '',
+          mobile_number: r[4] || '',
+        }))
+        .filter((r) => r.membership_no.trim().length > 0);
+
+      if (mapped.length === 0) {
+        showToast('No valid Membership No. rows found.');
+        return;
+      }
+
+      const res = await fetch('/api/admin/mig-members/import', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ rows: mapped }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast(`Imported ${data.imported} MIG member(s) successfully.`);
+        await loadMigMembers();
+      } else {
+        showToast(data.error || 'Import failed.');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to parse spreadsheet.');
+    } finally {
+      setImportingMigMembers(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleAddMigMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authToken || !newMigMember.membership_no.trim()) return;
+    const res = await fetch('/api/admin/mig-members', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify(newMigMember),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      showToast(`Added MIG Member ${newMigMember.membership_no}.`);
+      setNewMigMember({ sr_no: '', membership_no: '', first_name: '', last_name: '', mobile_number: '' });
+      await loadMigMembers();
+    } else {
+      showToast(data.error || 'Failed to add member.');
+    }
+  };
+
+  const handleSaveMigMemberEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authToken || !editingMigMember?.id) return;
+    const res = await fetch(`/api/admin/mig-members/${editingMigMember.id}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify(editingMigMember),
+    });
+    if (res.ok) {
+      showToast('MIG Member record updated.');
+      setEditingMigMember(null);
+      await loadMigMembers();
+    }
+  };
+
+  const handleDeleteMigMember = async (m: MigMemberRecord) => {
+    if (!authToken) return;
+    if (!window.confirm(`Delete MIG Member "${m.membership_no}" (${m.first_name} ${m.last_name})?`)) return;
+    const res = await fetch(`/api/admin/mig-members/${m.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (res.ok) {
+      showToast(`Deleted MIG Member ${m.membership_no}.`);
+      await loadMigMembers();
+    }
+  };
+
+  const exportReferralsXlsx = (rowsToExport: any[]) => {
+    downloadExcelXlsx(
+      `MIG_BIZCON_2027_Referrals_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      'Referrals Report',
+      [
+        'Name (F+M+L)',
+        'City',
+        'Date of Booking',
+        'Referral Code',
+        'MIG Member (Code Owner)',
+        'No. of Referrals',
+      ],
+      rowsToExport.map((r) => [
+        [r.first_name, r.middle_name, r.last_name].filter(Boolean).join(' ') || r.full_name,
+        r.city || '',
+        r.created_at ? new Date(r.created_at).toLocaleString() : '',
+        r.referral_code || '',
+        r.referral_member_name || '',
+        Number(r.no_of_referrals || 0),
+      ])
+    );
+    showToast(`Exported ${rowsToExport.length} referral record(s) to .xlsx.`);
   };
 
   const handleDeleteParticipant = async (reg: any) => {
@@ -734,6 +925,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       id: 'REGISTRATIONS',
       label: 'Attendees & .XLSX',
       icon: <Users className="w-4 h-4" />,
+      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+    },
+    {
+      id: 'MIG_MEMBERS',
+      label: 'MIG Members',
+      icon: <ShieldCheck className="w-4 h-4" />,
+      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+    },
+    {
+      id: 'REFERRALS',
+      label: 'Referrals',
+      icon: <Tags className="w-4 h-4" />,
       roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
     },
     {
@@ -1060,6 +1263,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <div className="font-mono text-sm font-bold text-[#CCFF00] tabular-nums">
                               ₹{Number(r.locked_fee_inr).toLocaleString('en-IN')}
                             </div>
+                            {Boolean(r.interested_mig_national_membership) && (
+                              <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-[#00AEEF]/20 text-[#00AEEF] font-mono text-[10px] font-bold uppercase">
+                                MIG Nat. Interest: YES
+                              </span>
+                            )}
+                            {r.referral_code && (
+                              <div className="text-[10px] font-mono text-slate-300 mt-0.5">
+                                Ref: {r.referral_code}
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-4 font-mono text-[11px] text-slate-300 tabular-nums">
                             {new Date(r.created_at).toLocaleDateString('en-IN', {
@@ -1143,6 +1356,338 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         )}
+
+        {/* ================================================================= */}
+        {/* TAB 1B: MIG MEMBERS DIRECTORY (UPLOAD .XLSX/.CSV & CRUD)          */}
+        {/* ================================================================= */}
+        {activeTab === 'MIG_MEMBERS' && (
+          <div className="space-y-5">
+            <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-display text-3xl font-extrabold uppercase text-white">
+                    MIG MEMBERS DIRECTORY ({migMembersList.length})
+                  </h2>
+                  <p className="text-xs text-slate-300">
+                    Columns: Sr. No. | Membership No. | First Name | Last Name | Mobile Number
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleDownloadMigMembersTemplate}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#1F0D54] hover:bg-[#2B1275] border border-[#00AEEF]/40 text-[#00AEEF] font-bold text-xs uppercase rounded cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download Format (.XLSX)
+                  </button>
+
+                  <label className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-extrabold text-xs uppercase rounded cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    {importingMigMembers ? 'Importing...' : 'Upload .XLSX / .CSV'}
+                    <input
+                      type="file"
+                      accept=".xlsx,.csv"
+                      onChange={handleUploadMigMembersFile}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Add Single Member On The Fly */}
+              <form
+                onSubmit={handleAddMigMember}
+                className="grid grid-cols-1 sm:grid-cols-6 gap-2.5 pt-3 border-t border-white/10 text-xs"
+              >
+                <input
+                  type="text"
+                  placeholder="Sr. No."
+                  value={newMigMember.sr_no}
+                  onChange={(e) => setNewMigMember({ ...newMigMember, sr_no: e.target.value })}
+                  className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                />
+                <input
+                  type="text"
+                  required
+                  placeholder="Membership No. *"
+                  value={newMigMember.membership_no}
+                  onChange={(e) => setNewMigMember({ ...newMigMember, membership_no: e.target.value })}
+                  className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono"
+                />
+                <input
+                  type="text"
+                  required
+                  placeholder="First Name *"
+                  value={newMigMember.first_name}
+                  onChange={(e) => setNewMigMember({ ...newMigMember, first_name: e.target.value })}
+                  className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                />
+                <input
+                  type="text"
+                  required
+                  placeholder="Last Name *"
+                  value={newMigMember.last_name}
+                  onChange={(e) => setNewMigMember({ ...newMigMember, last_name: e.target.value })}
+                  className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                />
+                <input
+                  type="text"
+                  placeholder="Mobile Number"
+                  value={newMigMember.mobile_number}
+                  onChange={(e) => setNewMigMember({ ...newMigMember, mobile_number: e.target.value })}
+                  className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-extrabold uppercase rounded cursor-pointer inline-flex items-center justify-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add
+                </button>
+              </form>
+
+              <input
+                type="text"
+                value={migMemberSearch}
+                onChange={(e) => setMigMemberSearch(e.target.value)}
+                placeholder="Search by membership no., name, or mobile..."
+                className="w-full sm:max-w-md bg-[#120636] border border-white/20 rounded px-3 py-2 text-xs text-white"
+              />
+            </div>
+
+            <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#1C0B50] text-slate-300 font-mono uppercase">
+                  <tr>
+                    <th className="py-3 px-4">Sr. No.</th>
+                    <th className="py-3 px-4">Membership No.</th>
+                    <th className="py-3 px-4">First Name</th>
+                    <th className="py-3 px-4">Last Name</th>
+                    <th className="py-3 px-4">Mobile Number</th>
+                    <th className="py-3 px-4">Redemptions (Max 4)</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">
+                  {migMembersList
+                    .filter((m) => {
+                      const q = migMemberSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        m.membership_no.toLowerCase().includes(q) ||
+                        m.first_name.toLowerCase().includes(q) ||
+                        m.last_name.toLowerCase().includes(q) ||
+                        m.mobile_number.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((m) => (
+                      <tr key={m.id} className="hover:bg-[#1D0D52]/60">
+                        <td className="py-2.5 px-4 font-mono text-slate-300">{m.sr_no || '—'}</td>
+                        <td className="py-2.5 px-4 font-mono font-bold text-[#00AEEF]">{m.membership_no}</td>
+                        <td className="py-2.5 px-4 text-white font-semibold">{m.first_name}</td>
+                        <td className="py-2.5 px-4 text-white font-semibold">{m.last_name}</td>
+                        <td className="py-2.5 px-4 font-mono text-slate-300">{m.mobile_number || '—'}</td>
+                        <td className="py-2.5 px-4 font-mono">
+                          <span className="text-[#CCFF00] font-bold">{m.total_uses ?? 0} / 4</span>
+                          <span className="text-slate-400 ml-2">
+                            (Member: {m.used_as_member ?? 0} · Ref: {m.used_as_referral ?? 0})
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingMigMember({ ...m })}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#1D0C50] text-white rounded border border-white/20 font-bold cursor-pointer"
+                          >
+                            <Edit3 className="w-3 h-3" /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteMigMember(m)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#3B0A26] text-[#FDA4AF] rounded border border-[#E11D74]/40 font-bold cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+
+            {editingMigMember && (
+              <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+                <form
+                  onSubmit={handleSaveMigMemberEdit}
+                  className="bg-[#14073A] border border-[#00AEEF] rounded-xl max-w-md w-full p-6 space-y-3 text-xs"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-display text-2xl font-extrabold uppercase text-white">
+                      Edit MIG Member
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setEditingMigMember(null)}
+                      className="text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Sr. No."
+                    value={editingMigMember.sr_no || ''}
+                    onChange={(e) => setEditingMigMember({ ...editingMigMember, sr_no: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="Membership No."
+                    value={editingMigMember.membership_no || ''}
+                    onChange={(e) => setEditingMigMember({ ...editingMigMember, membership_no: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono"
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="First Name"
+                    value={editingMigMember.first_name || ''}
+                    onChange={(e) => setEditingMigMember({ ...editingMigMember, first_name: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                  <input
+                    type="text"
+                    required
+                    placeholder="Last Name"
+                    value={editingMigMember.last_name || ''}
+                    onChange={(e) => setEditingMigMember({ ...editingMigMember, last_name: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Mobile Number"
+                    value={editingMigMember.mobile_number || ''}
+                    onChange={(e) => setEditingMigMember({ ...editingMigMember, mobile_number: e.target.value })}
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingMigMember(null)}
+                      className="px-4 py-2 bg-white/10 text-white rounded font-bold uppercase cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 bg-[#00AEEF] text-[#0B0426] rounded font-extrabold uppercase cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* TAB 1C: REFERRALS TRACKING & USAGE TABLE                          */}
+        {/* ================================================================= */}
+        {activeTab === 'REFERRALS' && (() => {
+          const filteredReferrals = referralsList.filter((r) => {
+            const q = referralSearch.trim().toLowerCase();
+            const cityQ = referralCityFilter.trim().toLowerCase();
+            const full = [r.first_name, r.middle_name, r.last_name].filter(Boolean).join(' ').toLowerCase();
+            if (cityQ && !String(r.city || '').toLowerCase().includes(cityQ)) return false;
+            if (!q) return true;
+            return (
+              full.includes(q) ||
+              String(r.referral_code || '').toLowerCase().includes(q) ||
+              String(r.referral_member_name || '').toLowerCase().includes(q) ||
+              String(r.city || '').toLowerCase().includes(q)
+            );
+          });
+          return (
+            <div className="space-y-5">
+              <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <h2 className="font-display text-3xl font-extrabold uppercase text-white">
+                    REFERRAL CODE USAGE ({filteredReferrals.length})
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => exportReferralsXlsx(filteredReferrals)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-extrabold text-xs uppercase rounded cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Export Referrals .XLSX
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <input
+                    type="text"
+                    value={referralSearch}
+                    onChange={(e) => setReferralSearch(e.target.value)}
+                    placeholder="Search name, referral code, or MIG member..."
+                    className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                  <input
+                    type="text"
+                    value={referralCityFilter}
+                    onChange={(e) => setReferralCityFilter(e.target.value)}
+                    placeholder="Filter by city..."
+                    className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#1C0B50] text-slate-300 font-mono uppercase">
+                    <tr>
+                      <th className="py-3 px-4">Name (F+M+L)</th>
+                      <th className="py-3 px-4">City</th>
+                      <th className="py-3 px-4">Date of Booking</th>
+                      <th className="py-3 px-4">Referral Code</th>
+                      <th className="py-3 px-4">MIG Member</th>
+                      <th className="py-3 px-4">No. of Referrals</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/10">
+                    {filteredReferrals.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-slate-400">
+                          No referrals recorded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredReferrals.map((r) => (
+                        <tr key={r.id} className="hover:bg-[#1D0D52]/60">
+                          <td className="py-3 px-4 font-bold text-white">
+                            {[r.first_name, r.middle_name, r.last_name].filter(Boolean).join(' ') || r.full_name}
+                          </td>
+                          <td className="py-3 px-4 text-slate-200">{r.city}</td>
+                          <td className="py-3 px-4 font-mono text-slate-300">
+                            {new Date(r.created_at).toLocaleString()}
+                          </td>
+                          <td className="py-3 px-4 font-mono font-bold text-[#00AEEF]">
+                            {r.referral_code}
+                          </td>
+                          <td className="py-3 px-4 text-white">{r.referral_member_name || '—'}</td>
+                          <td className="py-3 px-4 font-mono font-bold text-[#CCFF00]">
+                            {r.no_of_referrals} / 4
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* ================================================================= */}
         {/* TAB 2: DYNAMIC CALENDAR & CONCURRENT WORKSHOPS CURATION           */}

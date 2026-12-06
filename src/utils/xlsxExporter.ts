@@ -185,3 +185,126 @@ export function downloadExcelXlsx(
   a.click();
   URL.revokeObjectURL(url);
 }
+
+function parseCsvRows(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell.trim());
+      cell = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell.trim());
+      if (row.some((c) => c.length > 0)) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell.trim());
+  if (row.some((c) => c.length > 0)) rows.push(row);
+  return rows;
+}
+
+async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
+  const ds = new DecompressionStream('deflate-raw');
+  const writer = ds.writable.getWriter();
+  writer.write(data as unknown as BufferSource);
+  writer.close();
+  const res = new Response(ds.readable);
+  const buf = await res.arrayBuffer();
+  return new Uint8Array(buf);
+}
+
+function colLettersToIndex(letters: string): number {
+  let idx = 0;
+  for (let i = 0; i < letters.length; i++) {
+    idx = idx * 26 + (letters.charCodeAt(i) - 64);
+  }
+  return idx - 1;
+}
+
+export async function parseSpreadsheetFile(file: File): Promise<string[][]> {
+  if (file.name.toLowerCase().endsWith('.csv')) {
+    return parseCsvRows(await file.text());
+  }
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  const entries = new Map<string, string>();
+  const decoder = new TextDecoder();
+
+  let pos = 0;
+  while (pos + 30 < bytes.length) {
+    if (view.getUint32(pos, true) !== 0x04034b50) break;
+    const method = view.getUint16(pos + 8, true);
+    const compSize = view.getUint32(pos + 18, true);
+    const nameLen = view.getUint16(pos + 26, true);
+    const extraLen = view.getUint16(pos + 28, true);
+    const name = decoder.decode(bytes.subarray(pos + 30, pos + 30 + nameLen));
+    const dataStart = pos + 30 + nameLen + extraLen;
+    const rawData = bytes.subarray(dataStart, dataStart + compSize);
+    if (name.endsWith('.xml')) {
+      const contentBytes = method === 8 ? await inflateRaw(rawData) : rawData;
+      entries.set(name, decoder.decode(contentBytes));
+    }
+    pos = dataStart + compSize;
+  }
+
+  const sharedStrings: string[] = [];
+  const sstXml = entries.get('xl/sharedStrings.xml');
+  if (sstXml) {
+    const doc = new DOMParser().parseFromString(sstXml, 'application/xml');
+    doc.querySelectorAll('si').forEach((si) => {
+      sharedStrings.push(si.textContent || '');
+    });
+  }
+
+  const sheetXml = entries.get('xl/worksheets/sheet1.xml');
+  if (!sheetXml) {
+    throw new Error('Could not find worksheet data inside the .xlsx file.');
+  }
+
+  const sheetDoc = new DOMParser().parseFromString(sheetXml, 'application/xml');
+  const rows: string[][] = [];
+  sheetDoc.querySelectorAll('sheetData > row').forEach((rowEl) => {
+    const rowArr: string[] = [];
+    rowEl.querySelectorAll('c').forEach((cEl) => {
+      const ref = cEl.getAttribute('r') || '';
+      const colMatch = ref.match(/^[A-Z]+/);
+      const colIdx = colMatch ? colLettersToIndex(colMatch[0]) : rowArr.length;
+      const t = cEl.getAttribute('t');
+      let val = '';
+      if (t === 's') {
+        const idx = Number(cEl.querySelector('v')?.textContent || '0');
+        val = sharedStrings[idx] ?? '';
+      } else if (t === 'inlineStr') {
+        val = cEl.querySelector('is')?.textContent || '';
+      } else {
+        val = cEl.querySelector('v')?.textContent || '';
+      }
+      rowArr[colIdx] = val.trim();
+    });
+    if (rowArr.some((v) => v && v.length > 0)) {
+      rows.push(rowArr.map((v) => v || ''));
+    }
+  });
+
+  return rows;
+}

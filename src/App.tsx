@@ -525,16 +525,16 @@ export default function App() {
               About
             </a>
             <a
-              href="/#delegate-passes"
+              href="/#stay-options"
               onClick={(e) => {
                 if (viewMode !== 'PUBLIC') {
                   e.preventDefault();
-                  navigateToHome('#delegate-passes');
+                  navigateToHome('#stay-options');
                 }
               }}
               className="hover:text-[#00AEEF] transition-colors whitespace-nowrap shrink-0"
             >
-              Passes
+              Stay
             </a>
             <a
               href="/calendar"
@@ -631,14 +631,14 @@ export default function App() {
               About
             </a>
             <a
-              href="/#delegate-passes"
+              href="/#stay-options"
               onClick={(e) => {
                 e.preventDefault();
-                navigateToHome('#delegate-passes');
+                navigateToHome('#stay-options');
               }}
               className="block text-white hover:text-[#00AEEF]"
             >
-              Passes
+              Stay
             </a>
             <a
               href="/calendar"
@@ -690,7 +690,7 @@ export default function App() {
           settings={settings}
           sessions={sessions}
           onBackToConclave={() => navigateToHome()}
-          onNavigateToPasses={() => navigateToHome('#delegate-passes')}
+          onNavigateToPasses={() => navigateToHome('#stay-options')}
           onNavigateToAwards={navigateToAwards}
           onOpenRegistration={() => openRegistrationWithCategory()}
         />
@@ -1302,70 +1302,111 @@ export default function App() {
       </section>
 
       {/* =================================================================== */}
-      {/* DELEGATE REGISTRATION & ACCOMMODATION OPTIONS (+18% GST)            */}
+      {/* STAY OPTIONS GALLERY (DUAL OCCUPANCY) & LOGISTICS                   */}
       {/* =================================================================== */}
       <section
-        id="delegate-passes"
+        id="stay-options"
         className="py-16 bg-white border-b border-slate-200/90"
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div>
               <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#0088CC]">
-                INSTANT QR PASS &amp; #IREGISTERED BADGE
+                NIGHT OF 8 JANUARY 2027 · DUAL OCCUPANCY ACCOMMODATION
               </div>
               <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase text-[#14073A] mt-1">
-                DELEGATE REGISTRATION &gt;&gt;
+                STAY OPTIONS &amp; VENUE GALLERY &gt;&gt;
               </h2>
             </div>
-            <div className="text-xs font-mono font-bold text-[#14073A] bg-slate-100 px-3.5 py-1.5 rounded-lg">
-              All fees in INR (₹) + 18% GST
-            </div>
+            <button
+              type="button"
+              onClick={() => openRegistrationWithCategory()}
+              className="px-6 py-3 bg-[#14073A] hover:bg-[#00AEEF] text-white hover:text-[#0B0426] font-display font-black text-xl uppercase tracking-wider rounded-sm transition-colors cursor-pointer shrink-0"
+            >
+              REGISTER NOW &gt;&gt;
+            </button>
           </div>
 
-          {/* Top 2 Accommodation Overview Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div className="bg-[#F8FAFC] border border-slate-200/90 rounded-2xl p-6 space-y-2">
-              <div className="text-xs font-mono font-extrabold uppercase tracking-wider text-[#0088CC]">
-                DELEGATE PASS • WITHOUT ACCOMMODATION
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            {/* Option 1: FLAME University Campus Stay (Dual Occupancy) */}
+            <div className="bizcon-white-card rounded-2xl p-6 space-y-5 border-t-4 border-t-[#14073A]">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <span className="inline-block px-2.5 py-1 rounded bg-[#00AEEF]/15 text-[#0088CC] font-mono text-[11px] font-extrabold uppercase">
+                    DUAL OCCUPANCY · ON-CAMPUS
+                  </span>
+                  <h3 className="font-display text-3xl font-extrabold uppercase text-[#14073A] mt-2">
+                    FLAME UNIVERSITY CAMPUS STAY
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Twin-sharing residential campus rooms at FLAME University, Lavale, Pune (Night of 8 Jan 2027).
+                  </p>
+                </div>
+                <div className="text-right">
+                  <div className="font-mono text-2xl font-extrabold text-[#14073A] tabular-nums">
+                    + ₹2,000
+                  </div>
+                  <div className="text-[11px] font-mono font-bold text-[#0088CC]">
+                    + 18% GST (Dual Occupancy)
+                  </div>
+                </div>
               </div>
-              <div className="font-mono text-2xl sm:text-3xl font-extrabold text-[#14073A] tabular-nums">
-                ₹3,000 / ₹5,000 / ₹6,000{' '}
-                <span className="text-[#0088CC] text-lg">+ 18% GST</span>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                {[
+                  { src: '/assets/stay/flame-3.jpg', alt: 'FLAME University Accommodation Spaces' },
+                  { src: '/assets/stay/flame-1.jpg', alt: 'FLAME University Campus Spaces' },
+                  { src: '/assets/stay/flame-2.jpg', alt: 'FLAME University Campus Grounds' },
+                ].map((img) => (
+                  <div key={img.src} className="aspect-[4/3] rounded-lg overflow-hidden bg-slate-100 border border-slate-200">
+                    <img
+                      src={img.src}
+                      alt={img.alt}
+                      className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
+                    />
+                  </div>
+                ))}
               </div>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                <strong>₹3,000 + 18% GST</strong> for{' '}
-                <strong>MIG Member Pune</strong> ·{' '}
-                <strong>₹5,000 + 18% GST</strong> for{' '}
-                <strong>National Member</strong>,{' '}
-                <strong>Women Entrepreneur</strong> &amp;{' '}
-                <strong>Students (18+)</strong> ·{' '}
-                <strong>₹6,000 + 18% GST</strong> for{' '}
-                <strong>Non-Members</strong>.
-              </p>
             </div>
 
-            <div className="bg-[#F8FAFC] border border-slate-200/90 rounded-2xl p-6 space-y-2.5">
-              <div className="text-xs font-mono font-extrabold uppercase tracking-wider text-[#0088CC]">
-                OPTIONAL STAY ADD-ONS • NIGHT OF 8 JANUARY 2027
+            {/* Option 2: Oxford Golf Club / Resort Stay (Dual Occupancy) */}
+            <div className="bizcon-white-card rounded-2xl p-6 space-y-5 border-t-4 border-t-[#00AEEF]">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <span className="inline-block px-2.5 py-1 rounded bg-[#14073A] text-[#CCFF00] font-mono text-[11px] font-extrabold uppercase">
+                    DUAL OCCUPANCY · RESORT STAY
+                  </span>
+                  <h3 className="font-display text-3xl font-extrabold uppercase text-[#14073A] mt-2">
+                    OXFORD GOLF CLUB / RESORT
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-1">
+                    Dual-occupancy luxury resort suites &amp; chalets at Oxford Golf Resort, Pune (Night of 8 Jan 2027).
+                  </p>
+                </div>
+                <div className="text-right">
+                  <div className="font-mono text-2xl font-extrabold text-[#14073A] tabular-nums">
+                    + ₹5,000
+                  </div>
+                  <div className="text-[11px] font-mono font-bold text-[#0088CC]">
+                    + 18% GST (Dual Occupancy)
+                  </div>
+                </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                <div className="bg-white px-4 py-3 rounded-xl border border-slate-200 flex flex-col justify-between">
-                  <strong className="text-[#14073A]">
-                    Option 1: FLAME University
-                  </strong>
-                  <span className="font-mono font-extrabold text-[#0088CC] mt-1">
-                    + ₹2,000 + 18% GST
-                  </span>
-                </div>
-                <div className="bg-white px-4 py-3 rounded-xl border border-slate-200 flex flex-col justify-between">
-                  <strong className="text-[#14073A]">
-                    Option 2: Oxford Golf Club
-                  </strong>
-                  <span className="font-mono font-extrabold text-[#0088CC] mt-1">
-                    + ₹5,000 + 18% GST
-                  </span>
-                </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                {[
+                  { src: '/assets/stay/oxford-1.jpg', alt: 'Oxford Golf Resort Pune Room' },
+                  { src: '/assets/stay/oxford-2.jpg', alt: 'Oxford Golf Resort Luxury Suite' },
+                  { src: '/assets/stay/oxford-3.jpg', alt: 'Oxford Golf Resort Balcony View' },
+                ].map((img) => (
+                  <div key={img.src} className="aspect-[4/3] rounded-lg overflow-hidden bg-slate-100 border border-slate-200">
+                    <img
+                      src={img.src}
+                      alt={img.alt}
+                      className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
+                    />
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -1386,60 +1427,6 @@ export default function App() {
             <span className="text-[11px] font-mono uppercase text-[#00AEEF] shrink-0">
               Selectable at Checkout
             </span>
-          </div>
-
-          {/* CATEGORY-WISE REGISTRATION CARDS */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {categories
-              .filter((c) => c.active)
-              .map((cat) => {
-                const gstInr = Math.round(cat.fee_inr * 0.18);
-                const totalWithGst = cat.fee_inr + gstInr;
-
-                return (
-                  <div
-                    key={cat.id}
-                    className="bizcon-white-card rounded-2xl p-6 flex flex-col justify-between hover:border-[#00AEEF] transition-all"
-                  >
-                    <div>
-                      <div className="text-[11px] font-mono font-bold uppercase text-[#0088CC]">
-                        {cat.discount_label || 'DELEGATE CATEGORY'}
-                      </div>
-                      <h3 className="font-display text-3xl font-extrabold uppercase text-[#14073A] mt-0.5">
-                        {cat.name}
-                      </h3>
-                      <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
-                        {cat.description}
-                      </p>
-                    </div>
-
-                    <div className="mt-5 pt-3.5 border-t border-slate-200">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <div>
-                          <span className="font-mono text-3xl font-extrabold text-[#14073A] tabular-nums">
-                            ₹{cat.fee_inr.toLocaleString('en-IN')}
-                          </span>
-                          <span className="ml-1.5 font-mono text-xs font-bold text-[#0088CC]">
-                            + 18% GST
-                          </span>
-                        </div>
-                        <span className="text-xs font-mono text-slate-500 tabular-nums">
-                          ₹{totalWithGst.toLocaleString('en-IN')} incl. GST
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => openRegistrationWithCategory(cat.id)}
-                        className="mt-3.5 w-full py-2.5 bg-[#14073A] hover:bg-[#00AEEF] text-white hover:text-[#0B0426] font-display font-extrabold text-xl uppercase tracking-wider rounded-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        REGISTER AS {cat.name.toUpperCase()}{' '}
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
           </div>
         </div>
       </section>

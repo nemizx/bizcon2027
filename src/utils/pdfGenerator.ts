@@ -316,7 +316,7 @@ export async function downloadCompanyGstInvoicePdf(
 
   ctx.fillStyle = '#0F172A';
   ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText((ticket.company || ticket.full_name).slice(0, 34), rightX + 26, boxY + 78);
+  ctx.fillText((ticket.company_legal_name || ticket.company || ticket.full_name).slice(0, 34), rightX + 26, boxY + 78);
 
   ctx.fillStyle = '#1E293B';
   ctx.font = '700 17px "JetBrains Mono", monospace';
@@ -329,7 +329,10 @@ export async function downloadCompanyGstInvoicePdf(
   ctx.fillStyle = '#334155';
   ctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
   ctx.fillText(`Delegate: ${ticket.full_name} (${ticket.designation})`, rightX + 26, boxY + 148);
-  ctx.fillText(`Location: ${ticket.city}, ${ticket.state}`, rightX + 26, boxY + 176);
+  const addrLine = ticket.billing_address && ticket.billing_address.trim()
+    ? ticket.billing_address.trim().slice(0, 48)
+    : `${ticket.city}, ${ticket.state}`;
+  ctx.fillText(`Address: ${addrLine}`, rightX + 26, boxY + 176);
   if (ticket.mig_member_number && ticket.mig_member_number.trim()) {
     ctx.fillText(`MIG Member No: ${ticket.mig_member_number.trim()}`, rightX + 26, boxY + 204);
   }

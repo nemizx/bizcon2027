@@ -50,14 +50,14 @@ export const STAY_OPTIONS: {
   },
   {
     id: 'FLAME_UNIVERSITY',
-    title: 'Option 1: FLAME University Campus Stay',
-    subtitle: 'Includes stay on the night of 8 January 2027 at FLAME University campus (₹2,000 + 18% GST).',
+    title: 'Option 1: FLAME University Campus Stay (Dual Occupancy)',
+    subtitle: 'Dual occupancy stay on the night of 8 January 2027 at FLAME University campus (₹2,000 + 18% GST).',
     feeInr: 2000,
   },
   {
     id: 'OXFORD_GOLF_CLUB',
-    title: 'Option 2: Oxford Golf Club / Resort Stay',
-    subtitle: 'Includes stay on the night of 8 January 2027 at Oxford Golf Club / Resort (₹5,000 + 18% GST).',
+    title: 'Option 2: Oxford Golf Club / Resort Stay (Dual Occupancy)',
+    subtitle: 'Dual occupancy stay on the night of 8 January 2027 at Oxford Golf Club / Resort (₹5,000 + 18% GST).',
     feeInr: 5000,
   },
 ];
@@ -97,16 +97,28 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     [categories]
   );
 
-  const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
-    initialCategoryId || activeCategories[0]?.id || 'cat_member'
-  );
+  const [step, setStep] = useState<2 | 3>(2);
+  const [isMigMember, setIsMigMember] = useState<boolean>(false);
+  const [migMemberNumber, setMigMemberNumber] = useState<string>('');
+  const [migMemberVerifying, setMigMemberVerifying] = useState<boolean>(false);
+  const [migMemberVerifyStatus, setMigMemberVerifyStatus] = useState<{
+    valid: boolean;
+    message?: string;
+    memberName?: string;
+  } | null>(null);
+  const [interestedNationalMembership, setInterestedNationalMembership] = useState<boolean>(false);
 
-  useEffect(() => {
-    if (initialCategoryId) {
-      setSelectedCategoryId(initialCategoryId);
-    }
-  }, [initialCategoryId]);
+  const [referralCode, setReferralCode] = useState<string>('');
+  const [referralVerifying, setReferralVerifying] = useState<boolean>(false);
+  const [referralVerifyStatus, setReferralVerifyStatus] = useState<{
+    valid: boolean;
+    message?: string;
+    memberName?: string;
+    remainingUses?: number;
+  } | null>(null);
+
+  const [openVisibilityAccordion, setOpenVisibilityAccordion] = useState<boolean>(false);
+  const [openConsentsAccordion, setOpenConsentsAccordion] = useState<boolean>(false);
 
   // 3 Separate Name Fields (First Name, Middle Name, Last Name)
   const [firstName, setFirstName] = useState<string>('');
@@ -126,10 +138,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
   const [phone, setPhone] = useState<string>('');
   const [profileImageData, setProfileImageData] = useState<string>('');
   const [company, setCompany] = useState<string>('');
-  const [wantsGstInvoice, setWantsGstInvoice] = useState<boolean>(false);
-  const [gstin, setGstin] = useState<string>('');
-  const [billingAddress, setBillingAddress] = useState<string>('');
-  const [migMemberNumber, setMigMemberNumber] = useState<string>('');
   const [designation, setDesignation] = useState<string>('');
   const [industry, setIndustry] = useState<string>(INDUSTRIES_LIST[0]);
 
@@ -258,25 +266,94 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     stopCameraStream();
   };
 
-  const selectedCategory = useMemo(
-    () =>
-      activeCategories.find((c) => c.id === selectedCategoryId) ||
-      activeCategories[0],
-    [activeCategories, selectedCategoryId]
-  );
+  // Instant debounced verification for MIG Member Number
+  useEffect(() => {
+    if (!isMigMember) {
+      setMigMemberVerifyStatus(null);
+      setMigMemberVerifying(false);
+      return;
+    }
+    const code = migMemberNumber.trim();
+    if (!code) {
+      setMigMemberVerifyStatus(null);
+      setMigMemberVerifying(false);
+      return;
+    }
+    let active = true;
+    setMigMemberVerifying(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/public/verify-mig-member?code=${encodeURIComponent(code)}&mode=member`
+        );
+        const data = await res.json();
+        if (active) {
+          setMigMemberVerifyStatus(data);
+        }
+      } catch {
+        if (active) {
+          setMigMemberVerifyStatus({
+            valid: false,
+            message: 'Unable to verify membership number right now.',
+          });
+        }
+      } finally {
+        if (active) setMigMemberVerifying(false);
+      }
+    }, 320);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [isMigMember, migMemberNumber]);
 
-  const isMigMemberCategory = useMemo(() => {
-    if (!selectedCategory) return false;
-    const catName = selectedCategory.name.toLowerCase();
-    return (
-      selectedCategory.id === 'cat_member' ||
-      catName.includes('mig member') ||
-      (catName.includes('member') && !catName.includes('non-member'))
-    );
-  }, [selectedCategory]);
+  // Instant debounced verification for Referral MIG Membership Number
+  useEffect(() => {
+    if (isMigMember) {
+      setReferralVerifyStatus(null);
+      setReferralVerifying(false);
+      return;
+    }
+    const code = referralCode.trim();
+    if (!code) {
+      setReferralVerifyStatus(null);
+      setReferralVerifying(false);
+      return;
+    }
+    let active = true;
+    setReferralVerifying(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/public/verify-mig-member?code=${encodeURIComponent(code)}&mode=referral`
+        );
+        const data = await res.json();
+        if (active) {
+          setReferralVerifyStatus(data);
+        }
+      } catch {
+        if (active) {
+          setReferralVerifyStatus({
+            valid: false,
+            message: 'Unable to verify referral code right now.',
+          });
+        }
+      } finally {
+        if (active) setReferralVerifying(false);
+      }
+    }, 320);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [isMigMember, referralCode]);
 
-  // Prices are strictly what you see (no discounting) + 18% GST everywhere
-  const basePassFeeInr = selectedCategory?.fee_inr ?? 5000;
+  const hasDiscountedPass =
+    (isMigMember && Boolean(migMemberVerifyStatus?.valid)) ||
+    (!isMigMember && Boolean(referralVerifyStatus?.valid));
+
+  const basePassFeeInr = hasDiscountedPass ? 3000 : 6000;
+  const resolvedCategoryName = isMigMember ? 'MIG Member' : 'Delegate';
   const selectedStayObj =
     STAY_OPTIONS.find((s) => s.id === stayOption) || STAY_OPTIONS[0];
   const stayFeeInr = selectedStayObj.feeInr;
@@ -400,15 +477,12 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       );
       return false;
     }
-    if (wantsGstInvoice) {
-      if (gstin.trim().length !== 15) {
-        setError('Please enter a valid 15-character GSTIN number for your GST invoice.');
-        return false;
-      }
-      if (!billingAddress.trim()) {
-        setError('Please enter your firm billing address for your GST invoice.');
-        return false;
-      }
+    if (isMigMember && !migMemberVerifyStatus?.valid) {
+      setError(
+        migMemberVerifyStatus?.message ||
+          'Please enter a valid, unused MIG Membership Number or select No.'
+      );
+      return false;
     }
     if (!state.trim() || !city.trim()) {
       setError('Please select both your Indian State and City.');
@@ -434,6 +508,14 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       return;
     }
 
+    if (!isMigMember && referralCode.trim() && !referralVerifyStatus?.valid) {
+      setError(
+        referralVerifyStatus?.message ||
+          'Please enter a valid Referral MIG Membership Number or clear the field.'
+      );
+      return false;
+    }
+
     setSubmitting(true);
     setError('');
     try {
@@ -448,15 +530,14 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
           email: email.trim(),
           phone: phone.trim(),
           company: company.trim(),
-          wants_gst_invoice: wantsGstInvoice,
-          gstin: wantsGstInvoice ? gstin.trim().toUpperCase() : '',
-          billing_address: wantsGstInvoice ? billingAddress.trim() : '',
-          mig_member_number: isMigMemberCategory ? migMemberNumber.trim() : '',
+          is_mig_member: isMigMember,
+          mig_member_number: isMigMember ? migMemberNumber.trim() : '',
+          interested_mig_national_membership: interestedNationalMembership,
+          referral_code: !isMigMember && referralVerifyStatus?.valid ? referralCode.trim() : '',
           designation: designation.trim(),
           industry,
           city: city.trim(),
           state: state.trim(),
-          category_id: selectedCategory?.id,
           stay_option: stayOption,
           pickup_drop_option: pickupDropOption,
           profile_image_data: profileImageData,
@@ -469,10 +550,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
 
       const data = await res.json();
       if (!res.ok) {
-        if (res.status === 409 && data.existingToken) {
-          onRegistrationCreated(data.existingToken);
-          return;
-        }
         setError(data.error || 'Unable to submit registration.');
         return;
       }
@@ -535,12 +612,11 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
           </div>
         ) : (
           <div className="p-6 sm:p-8 max-h-[84vh] overflow-y-auto">
-            {/* Step Progress Indicator */}
-            <div className="grid grid-cols-3 gap-2 mb-6">
+            {/* Step Progress Indicator (2-Step Flow: Profile -> Stay, Pickup & Payment) */}
+            <div className="grid grid-cols-2 gap-2 mb-6">
               {[
-                { num: 1, title: '1. Select Category' },
-                { num: 2, title: '2. Delegate Profile' },
-                { num: 3, title: '3. Stay, PnD & Payment' },
+                { num: 2, title: '1. Delegate Profile' },
+                { num: 3, title: '2. Stay, Pickup & Payment' },
               ].map((s) => (
                 <div
                   key={s.num}
@@ -564,96 +640,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
               </div>
             )}
 
-            {/* STEP 1: CATEGORY SELECTION (NO DISCOUNTING — TRANSPARENT + 18% GST) */}
-            {step === 1 && (
-              <div className="space-y-5">
-                <div>
-                  <h3 className="font-display text-3xl font-extrabold uppercase text-white">
-                    SELECT CATEGORY &gt;&gt;
-                  </h3>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {activeCategories.map((cat) => {
-                    const isSelected = selectedCategory?.id === cat.id;
-                    const gstForCat = Math.round(cat.fee_inr * 0.18);
-
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => setSelectedCategoryId(cat.id)}
-                        className={`text-left p-5 rounded border-2 transition-all flex flex-col justify-between ${
-                          isSelected
-                            ? 'bg-[#210E5E] border-[#00AEEF] shadow-lg'
-                            : 'bg-[#170942] border-white/15 hover:border-white/35'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-mono uppercase text-[#00AEEF]">
-                              {cat.discount_label || 'CONCLAVE DELEGATE PASS'}
-                            </span>
-                            {isSelected && (
-                              <span className="w-5 h-5 rounded-full bg-[#00AEEF] text-[#0B0426] flex items-center justify-center">
-                                <Check className="w-3.5 h-3.5 stroke-[3]" />
-                              </span>
-                            )}
-                          </div>
-                          <h4 className="font-display text-2xl font-extrabold uppercase text-white mt-1">
-                            {cat.name}
-                          </h4>
-                          <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
-                            {cat.description}
-                          </p>
-                        </div>
-
-                        <div className="mt-5 pt-3 border-t border-white/10 flex items-baseline justify-between">
-                          <div>
-                            <span className="font-mono text-2xl font-extrabold text-[#CCFF00] tabular-nums">
-                              ₹{cat.fee_inr.toLocaleString('en-IN')}
-                            </span>
-                            <span className="ml-1.5 font-mono text-xs font-bold text-[#00AEEF]">
-                              + 18% GST
-                            </span>
-                          </div>
-                          <span className="text-[11px] font-mono text-slate-300 tabular-nums">
-                            Total: ₹{(cat.fee_inr + gstForCat).toLocaleString('en-IN')}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="pt-4 border-t border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                  <div>
-                    <div className="text-xs text-slate-400">
-                      Selected Pass ({selectedCategory?.name})
-                    </div>
-                    <div className="font-mono text-xl font-bold text-white tabular-nums">
-                      ₹{basePassFeeInr.toLocaleString('en-IN')} + 18% GST (₹
-                      {Math.round(basePassFeeInr * 0.18).toLocaleString('en-IN')}) ={' '}
-                      <span className="text-[#CCFF00]">
-                        ₹{Math.round(basePassFeeInr * 1.18).toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError('');
-                      setStep(2);
-                    }}
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors"
-                  >
-                    CONTINUE TO DETAILS <ArrowRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-
             {/* STEP 2: 3-PART NAME, LOCATION, PROFESSIONAL DETAILS & SELFIE/PHOTO */}
             {step === 2 && (
               <div className="space-y-5">
@@ -662,22 +648,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                     DELEGATE DETAILS &gt;&gt;
                   </h3>
                 </div>
-
-                {/* MIG Member Number Input when registering under MIG Member category */}
-                {isMigMemberCategory && (
-                  <div className="bg-[#1B0B4E] border border-[#00AEEF]/50 rounded-lg p-4">
-                    <label className="block text-xs font-bold uppercase text-[#00AEEF] mb-1">
-                      MIG Member Number ({selectedCategory?.name})
-                    </label>
-                    <input
-                      type="text"
-                      value={migMemberNumber}
-                      onChange={(e) => setMigMemberNumber(e.target.value)}
-                      placeholder="Enter your MIG Membership Number (e.g. MIG-PUNE-1042)"
-                      className="w-full bg-[#130738] border border-[#00AEEF]/40 rounded px-3.5 py-2.5 text-sm font-mono text-white focus:outline-none focus:border-[#00AEEF]"
-                    />
-                  </div>
-                )}
 
                 {/* 3 Separate Name Inputs: First Name, Middle Name, Last Name */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -764,70 +734,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                       placeholder="e.g. Apex Precision Industries Pvt Ltd"
                       className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
                     />
-                  </div>
-
-                  <div className="bg-[#15083B] border border-white/15 rounded-lg p-3.5 space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <label className="text-xs font-bold uppercase text-slate-200">
-                        Are you looking for a GST invoice?
-                      </label>
-                      <div className="inline-flex bg-[#0E052A] p-0.5 rounded border border-white/15 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setWantsGstInvoice(false)}
-                          className={`px-3 py-1 rounded text-xs font-bold uppercase transition-colors cursor-pointer ${
-                            !wantsGstInvoice
-                              ? 'bg-[#00AEEF] text-[#0B0426]'
-                              : 'text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          No
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setWantsGstInvoice(true)}
-                          className={`px-3 py-1 rounded text-xs font-bold uppercase transition-colors cursor-pointer ${
-                            wantsGstInvoice
-                              ? 'bg-[#CCFF00] text-[#0B0426]'
-                              : 'text-slate-300 hover:text-white'
-                          }`}
-                        >
-                          Yes
-                        </button>
-                      </div>
-                    </div>
-
-                    {wantsGstInvoice && (
-                      <div className="space-y-3 pt-2 border-t border-white/10">
-                        <div>
-                          <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
-                            GSTIN Number *
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            maxLength={15}
-                            value={gstin}
-                            onChange={(e) => setGstin(e.target.value.toUpperCase())}
-                            placeholder="e.g. 27AAAAA0000A1Z5"
-                            className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2 text-sm font-mono uppercase text-white focus:outline-none focus:border-[#00AEEF]"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
-                            Firm Billing Address *
-                          </label>
-                          <textarea
-                            required
-                            rows={2}
-                            value={billingAddress}
-                            onChange={(e) => setBillingAddress(e.target.value)}
-                            placeholder="Complete registered office / billing address"
-                            className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
-                          />
-                        </div>
-                      </div>
-                    )}
                   </div>
 
                   <div>
@@ -1172,24 +1078,135 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                   )}
                 </div>
 
-                <div className="pt-4 border-t border-white/10 flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      stopCameraStream();
-                      setStep(1);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#1D0C50] text-slate-200 hover:text-white text-xs font-bold uppercase tracking-wider rounded"
-                  >
-                    <ArrowLeft className="w-4 h-4" /> Back
-                  </button>
+                {/* MIG Membership & National Membership Interest Questions (Y/N) */}
+                <div className="bg-[#15083B] border border-[#00AEEF]/35 rounded-lg p-4 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label className="text-xs font-bold uppercase text-white">
+                      Are you an MIG Member?
+                    </label>
+                    <div className="inline-flex bg-[#0E052A] p-0.5 rounded border border-white/15 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMigMember(false);
+                          setMigMemberNumber('');
+                          setMigMemberVerifyStatus(null);
+                        }}
+                        className={`px-4 py-1.5 rounded text-xs font-bold uppercase cursor-pointer ${
+                          !isMigMember ? 'bg-[#00AEEF] text-[#0B0426]' : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        No
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsMigMember(true)}
+                        className={`px-4 py-1.5 rounded text-xs font-bold uppercase cursor-pointer ${
+                          isMigMember ? 'bg-[#CCFF00] text-[#0B0426]' : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Yes
+                      </button>
+                    </div>
+                  </div>
+
+                  {isMigMember && (
+                    <div className="pt-2 border-t border-white/10 space-y-2">
+                      <label className="block text-xs font-bold uppercase text-[#00AEEF]">
+                        Enter MIG Membership Number *
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          value={migMemberNumber}
+                          onChange={(e) => setMigMemberNumber(e.target.value)}
+                          placeholder="e.g. MIG-1042"
+                          className="w-full bg-[#190A47] border border-[#00AEEF]/50 rounded px-3.5 py-2.5 pr-10 text-sm font-mono text-white focus:outline-none focus:border-[#00AEEF]"
+                        />
+                        {migMemberVerifying && (
+                          <RefreshCw className="w-4 h-4 text-[#00AEEF] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+                        )}
+                      </div>
+                      {migMemberVerifyStatus && !migMemberVerifying && (
+                        <div
+                          className={`text-xs font-semibold flex items-center gap-1.5 ${
+                            migMemberVerifyStatus.valid ? 'text-[#22C55E]' : 'text-[#FDA4AF]'
+                          }`}
+                        >
+                          {migMemberVerifyStatus.valid ? (
+                            <>
+                              <Check className="w-4 h-4 shrink-0" />
+                              <span>
+                                Verified: {migMemberVerifyStatus.memberName || migMemberNumber} — Pass fee updated to ₹3,000 + 18% GST
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <AlertCircle className="w-4 h-4 shrink-0" />
+                              <span>{migMemberVerifyStatus.message}</span>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label className="text-xs font-bold uppercase text-white">
+                      Are you interested in registering for an MIG National Membership?
+                    </label>
+                    <div className="inline-flex bg-[#0E052A] p-0.5 rounded border border-white/15 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setInterestedNationalMembership(false)}
+                        className={`px-4 py-1.5 rounded text-xs font-bold uppercase cursor-pointer ${
+                          !interestedNationalMembership
+                            ? 'bg-[#00AEEF] text-[#0B0426]'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        No
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInterestedNationalMembership(true)}
+                        className={`px-4 py-1.5 rounded text-xs font-bold uppercase cursor-pointer ${
+                          interestedNationalMembership
+                            ? 'bg-[#CCFF00] text-[#0B0426]'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        Yes
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bottom Center Price Display + Continue */}
+                <div className="pt-4 border-t border-white/10 flex flex-col items-center gap-4">
+                  <div className="text-center">
+                    <div className="text-[11px] font-mono uppercase text-slate-400">
+                      {resolvedCategoryName} Pass
+                    </div>
+                    <div className="font-mono text-2xl font-extrabold text-white tabular-nums flex items-baseline justify-center gap-2.5">
+                      {hasDiscountedPass ? (
+                        <>
+                          <span className="line-through text-slate-400 text-lg">₹6,000</span>
+                          <span className="text-[#CCFF00]">₹3,000</span>
+                        </>
+                      ) : (
+                        <span className="text-[#CCFF00]">₹6,000</span>
+                      )}
+                      <span className="text-sm font-bold text-[#00AEEF]">+ 18% GST</span>
+                    </div>
+                  </div>
 
                   <button
                     type="button"
                     onClick={() => {
                       if (validateStep2()) setStep(3);
                     }}
-                    className="inline-flex items-center gap-2 px-6 py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors cursor-pointer"
                   >
                     CONTINUE TO STAY &amp; PAYMENT <ArrowRight className="w-4 h-4" />
                   </button>
@@ -1218,7 +1235,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                   <div>
                     <div className="text-slate-400">Location &amp; Category</div>
                     <div className="text-sm font-bold text-[#00AEEF]">
-                      {selectedCategory?.name}
+                      {resolvedCategoryName}
                     </div>
                     <div className="text-slate-300">
                       {city}, {state} · {industry}
@@ -1316,115 +1333,160 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                   </div>
                 </div>
 
-                {/* Independent Privacy & Consent Controls + Terms & Conditions Dropdown */}
-                <div className="space-y-3">
-                  <div className="text-xs font-mono uppercase text-[#00AEEF]">
-                    3. OPTIONAL PUBLIC VISIBILITY PREFERENCES
-                  </div>
-
-                  <label className="flex items-start gap-3 bg-[#170942] border border-white/15 p-3.5 rounded cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={consentPublicProfile}
-                      onChange={(e) => {
-                        setConsentPublicProfile(e.target.checked);
-                        if (!e.target.checked) setConsentPublicPhoto(false);
-                      }}
-                      className="mt-1 w-4 h-4 accent-[#00AEEF]"
-                    />
-                    <div className="text-xs">
-                      <div className="font-bold text-white">
-                        Display my Name, Company, City &amp; Category on the Public Registration
-                        Wall &amp; 3D India Map (Optional)
-                      </div>
-                      <p className="text-slate-300 mt-0.5">
-                        If unchecked, you can still register normally—your profile will be excluded
-                        from public delegate listings while contributing anonymously to city and
-                        state counts.
-                      </p>
+                {/* REFERRAL CODE ENTRY SYSTEM (Up to 4 uses across site) */}
+                {!isMigMember && (
+                  <div className="bg-[#170942] border border-[#00AEEF]/35 rounded p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-mono uppercase text-[#00AEEF] font-bold">
+                        Referral MIG Membership Number (Optional)
+                      </label>
+                      {referralVerifyStatus?.valid && (
+                        <span className="text-[11px] font-mono font-bold text-[#CCFF00]">
+                          Pass: ₹3,000 + 18% GST
+                        </span>
+                      )}
                     </div>
-                  </label>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={referralCode}
+                        onChange={(e) => setReferralCode(e.target.value)}
+                        placeholder="Enter Referral MIG Membership No."
+                        className="w-full bg-[#190A47] border border-white/25 rounded px-3.5 py-2.5 pr-10 text-sm font-mono text-white focus:outline-none focus:border-[#00AEEF]"
+                      />
+                      {referralVerifying && (
+                        <RefreshCw className="w-4 h-4 text-[#00AEEF] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+                      )}
+                    </div>
+                    {referralVerifyStatus && !referralVerifying && (
+                      <div
+                        className={`text-xs font-semibold flex items-center gap-1.5 ${
+                          referralVerifyStatus.valid ? 'text-[#22C55E]' : 'text-[#FDA4AF]'
+                        }`}
+                      >
+                        {referralVerifyStatus.valid ? (
+                          <>
+                            <Check className="w-4 h-4 shrink-0" />
+                            <span>
+                              Referral Verified ({referralVerifyStatus.memberName}) — Pass slashed to ₹3,000 + 18% GST
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <AlertCircle className="w-4 h-4 shrink-0" />
+                            <span>{referralVerifyStatus.message}</span>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
-                  <label
-                    className={`flex items-start gap-3 bg-[#170942] border border-white/15 p-3.5 rounded cursor-pointer ${
-                      !consentPublicProfile ? 'opacity-50' : ''
-                    }`}
+                {/* Collapsible Accordion 1: OPTIONAL PUBLIC VISIBILITY PREFERENCES */}
+                <div className="bg-[#170942] border border-white/15 rounded overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setOpenVisibilityAccordion((p) => !p)}
+                    className="w-full px-4 py-3 flex items-center justify-between text-xs font-mono uppercase text-[#00AEEF] font-bold cursor-pointer"
                   >
-                    <input
-                      type="checkbox"
-                      disabled={!consentPublicProfile}
-                      checked={consentPublicProfile && consentPublicPhoto}
-                      onChange={(e) => setConsentPublicPhoto(e.target.checked)}
-                      className="mt-1 w-4 h-4 accent-[#00AEEF]"
+                    <span>3. OPTIONAL PUBLIC VISIBILITY PREFERENCES</span>
+                    <ChevronDown
+                      className={`w-4 h-4 transition-transform ${
+                        openVisibilityAccordion ? 'rotate-180' : ''
+                      }`}
                     />
-                    <div className="text-xs">
-                      <div className="font-bold text-white">
-                        Display my Profile Photograph on the Public Registration Wall (Optional)
-                      </div>
-                      <p className="text-slate-300 mt-0.5">
-                        If unchecked, your private #IRegistered social badge will still include your
-                        photo for your personal download, but the public wall will display your
-                        initials monogram instead.
-                      </p>
+                  </button>
+                  {openVisibilityAccordion && (
+                    <div className="px-4 pb-4 space-y-2.5 border-t border-white/10 pt-3">
+                      <label className="flex items-start gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={consentPublicProfile}
+                          onChange={(e) => {
+                            setConsentPublicProfile(e.target.checked);
+                            if (!e.target.checked) setConsentPublicPhoto(false);
+                          }}
+                          className="mt-0.5 w-4 h-4 accent-[#00AEEF]"
+                        />
+                        <span className="text-xs text-white font-semibold">
+                          Display my Name, Company, City &amp; Category on the Public Wall &amp; India Map
+                        </span>
+                      </label>
+                      <label
+                        className={`flex items-start gap-3 cursor-pointer ${
+                          !consentPublicProfile ? 'opacity-50' : ''
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={!consentPublicProfile}
+                          checked={consentPublicProfile && consentPublicPhoto}
+                          onChange={(e) => setConsentPublicPhoto(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 accent-[#00AEEF]"
+                        />
+                        <span className="text-xs text-white font-semibold">
+                          Display my Profile Photograph on the Public Wall
+                        </span>
+                      </label>
                     </div>
-                  </label>
+                  )}
+                </div>
 
-                  <div className="text-xs font-mono uppercase text-[#00AEEF] pt-2">
-                    4. MANDATORY REGISTRATION CONSENTS &amp; TERMS
-                  </div>
-
-                  <label className="flex items-start gap-3 bg-[#170942] border border-white/15 p-3.5 rounded cursor-pointer">
-                    <input
-                      type="checkbox"
-                      required
-                      checked={consentProcessing}
-                      onChange={(e) => setConsentProcessing(e.target.checked)}
-                      className="mt-1 w-4 h-4 accent-[#00AEEF]"
+                {/* Collapsible Accordion 2: MANDATORY REGISTRATION CONSENTS & TERMS */}
+                <div className="bg-[#170942] border border-white/15 rounded overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setOpenConsentsAccordion((p) => !p)}
+                    className="w-full px-4 py-3 flex items-center justify-between text-xs font-mono uppercase text-[#00AEEF] font-bold cursor-pointer"
+                  >
+                    <span>4. MANDATORY REGISTRATION CONSENTS &amp; TERMS</span>
+                    <ChevronDown
+                      className={`w-4 h-4 transition-transform ${
+                        openConsentsAccordion ? 'rotate-180' : ''
+                      }`}
                     />
-                    <div className="text-xs">
-                      <div className="font-bold text-white">
-                        Consent for Processing Event Registration Information *
-                      </div>
-                      <p className="text-slate-300 mt-0.5">
-                        I consent to Mahesh Industrial Group (MIG) processing my registration data
-                        for issuing my event ticket, check-in pass, and transactional notifications.
-                      </p>
-                    </div>
-                  </label>
-
-                  <label className="flex items-start gap-3 bg-[#170942] border border-white/15 p-3.5 rounded cursor-pointer">
-                    <input
-                      type="checkbox"
-                      required
-                      checked={consentTerms}
-                      onChange={(e) => setConsentTerms(e.target.checked)}
-                      className="mt-1 w-4 h-4 accent-[#00AEEF]"
-                    />
-                    <div className="text-xs">
-                      <div className="font-bold text-white">
-                        Acceptance of Event Terms &amp; Privacy Policy *
-                      </div>
-                      <p className="text-slate-300 mt-0.5">
-                        I accept the MIG BIZCON 2027 terms and privacy policy.{' '}
-                        <button
-                          type="button"
-                          onClick={() => setShowTermsModal((prev) => !prev)}
-                          className="text-[#00AEEF] underline font-semibold"
-                        >
-                          {showTermsModal
-                            ? 'Hide Terms & Privacy Policy'
-                            : 'Read Terms & Privacy Policy'}
-                        </button>
-                      </p>
-                    </div>
-                  </label>
-
-                  {showTermsModal && (
-                    <div className="bg-[#0E042A] border border-[#00AEEF]/40 rounded p-4 text-xs text-slate-300 space-y-2 max-h-40 overflow-y-auto">
-                      <div className="font-bold text-white">Event Terms &amp; Conditions</div>
-                      <p className="whitespace-pre-line">{settings.terms_content}</p>
-                      <div className="font-bold text-white pt-2">Privacy Policy</div>
-                      <p className="whitespace-pre-line">{settings.privacy_content}</p>
+                  </button>
+                  {openConsentsAccordion && (
+                    <div className="px-4 pb-4 space-y-3 border-t border-white/10 pt-3">
+                      <label className="flex items-start gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          required
+                          checked={consentProcessing}
+                          onChange={(e) => setConsentProcessing(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 accent-[#00AEEF]"
+                        />
+                        <span className="text-xs text-white font-semibold">
+                          Consent for Processing Event Registration Information *
+                        </span>
+                      </label>
+                      <label className="flex items-start gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          required
+                          checked={consentTerms}
+                          onChange={(e) => setConsentTerms(e.target.checked)}
+                          className="mt-0.5 w-4 h-4 accent-[#00AEEF]"
+                        />
+                        <div className="text-xs text-white font-semibold">
+                          Acceptance of Event Terms &amp; Privacy Policy *{' '}
+                          <button
+                            type="button"
+                            onClick={() => setShowTermsModal((prev) => !prev)}
+                            className="text-[#00AEEF] underline ml-1"
+                          >
+                            {showTermsModal ? 'Hide' : 'Read'}
+                          </button>
+                        </div>
+                      </label>
+                      {showTermsModal && (
+                        <div className="bg-[#0E042A] border border-[#00AEEF]/40 rounded p-3 text-xs text-slate-300 space-y-2 max-h-36 overflow-y-auto">
+                          <div className="font-bold text-white">Event Terms &amp; Conditions</div>
+                          <p className="whitespace-pre-line">{settings.terms_content}</p>
+                          <div className="font-bold text-white pt-1">Privacy Policy</div>
+                          <p className="whitespace-pre-line">{settings.privacy_content}</p>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1435,7 +1497,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                     FEE BREAKDOWN (18% GST APPLIED)
                   </div>
                   <div className="flex items-center justify-between text-slate-200">
-                    <span>Registration Pass ({selectedCategory?.name})</span>
+                    <span>Registration Pass ({resolvedCategoryName})</span>
                     <span className="font-mono tabular-nums">
                       ₹{basePassFeeInr.toLocaleString('en-IN')}
                     </span>

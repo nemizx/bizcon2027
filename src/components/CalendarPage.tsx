@@ -73,14 +73,14 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
 
             <div className="flex flex-wrap items-center gap-4 text-xs font-mono font-bold uppercase">
               <a
-                href="/#delegate-passes"
+                href="/#stay-options"
                 onClick={(e) => {
                   e.preventDefault();
                   onNavigateToPasses();
                 }}
                 className="text-slate-200 hover:text-[#00AEEF] transition-colors"
               >
-                Delegate Passes
+                Stay Options
               </a>
               <a
                 href="/awards"
@@ -211,14 +211,14 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
 
             <div className="flex flex-wrap items-center gap-3">
               <a
-                href="/#delegate-passes"
+                href="/#stay-options"
                 onClick={(e) => {
                   e.preventDefault();
                   onNavigateToPasses();
                 }}
                 className="px-4 py-2 bg-white/10 hover:bg-white/20 border border-white/20 text-white font-display font-bold text-base uppercase tracking-wider rounded-sm inline-flex items-center gap-1.5"
               >
-                View Delegate Passes <ArrowRight className="w-4 h-4 text-[#00AEEF]" />
+                View Stay Options <ArrowRight className="w-4 h-4 text-[#00AEEF]" />
               </a>
               <button
                 type="button"
