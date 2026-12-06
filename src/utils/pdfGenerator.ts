@@ -199,21 +199,13 @@ export async function downloadCompanyGstInvoicePdf(
     ctx.fillText('MIG BIZCON 2027', 64, 130);
   }
 
-  // Draw MIG Crest inside White Circular Badge on Right of Header
-  const crestCenterX = width - 135;
-  const crestCenterY = 120;
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(crestCenterX, crestCenterY, 64, 0, Math.PI * 2);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = '#D4AF37';
-  ctx.stroke();
-  ctx.restore();
-
+  // Draw Clean MIG Logo on Right of Header (no circular frame)
   if (migImg) {
-    ctx.drawImage(migImg, crestCenterX - 52, crestCenterY - 52, 104, 104);
+    const dim = 132;
+    const ratio = Math.min(dim / migImg.width, dim / migImg.height);
+    const dw = migImg.width * ratio;
+    const dh = migImg.height * ratio;
+    ctx.drawImage(migImg, width - 64 - dim + (dim - dw) / 2, 54 + (dim - dh) / 2, dw, dh);
   }
 
   // Center-Right Title in Header
@@ -276,8 +268,8 @@ export async function downloadCompanyGstInvoicePdf(
 
   // Two-Column Organiser vs Billed To Box
   const colW = (width - 156) / 2;
-  const boxY = 425;
-  const boxH = 260;
+  const boxY = 420;
+  const boxH = 285;
 
   // Left Box: Organiser Details
   ctx.fillStyle = '#FFFFFF';
@@ -287,21 +279,26 @@ export async function downloadCompanyGstInvoicePdf(
 
   ctx.fillStyle = '#0284C7';
   ctx.font = '700 14px "JetBrains Mono", monospace';
-  ctx.fillText('ISSUED BY (ORGANISER)', 90, boxY + 40);
+  ctx.fillText('ISSUED BY (SUPPLIER / ORGANISER)', 90, boxY + 34);
 
   ctx.fillStyle = '#0F172A';
-  ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('Mahesh Industrial Group (MIG)', 90, boxY + 78);
+  ctx.font = '800 22px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('MAHESH INDUSTRIAL GROUP', 90, boxY + 68);
 
   ctx.fillStyle = '#334155';
-  ctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
-  ctx.fillText('MIG BIZCON 2027 Secretariat', 90, boxY + 112);
-  ctx.fillText('Pune, Maharashtra, India', 90, boxY + 140);
-  ctx.fillText(`Phone: ${settings?.contact?.phone || '+91 849 898 0000'}`, 90, boxY + 174);
-  ctx.fillText(`Email: ${settings?.contact?.email || 'register@migindia.org'}`, 90, boxY + 202);
+  ctx.font = '500 16px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('CTS No. 3201B, Bldg No. A Symphony,', 90, boxY + 98);
+  ctx.fillText('Range Hills Road, Ashok Nagar, PUNE - 411020', 90, boxY + 124);
+  ctx.fillStyle = '#0F172A';
+  ctx.font = '700 16px "JetBrains Mono", monospace';
+  ctx.fillText('GSTIN/UIN: 27AADTM7954N1ZS', 90, boxY + 156);
+  ctx.fillStyle = '#334155';
+  ctx.font = '500 16px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('State Name : Maharashtra, Code : 27', 90, boxY + 184);
+  ctx.fillText('E-Mail : president@migindia.org', 90, boxY + 212);
   ctx.fillStyle = '#475569';
   ctx.font = '700 15px "JetBrains Mono", monospace';
-  ctx.fillText('SAC Code: 998596 (Convention & Event Services)', 90, boxY + 234);
+  ctx.fillText('SAC Code: 998596 (Convention & Event Services)', 90, boxY + 244);
 
   // Right Box: Billed To Company / Delegate
   const rightX = 64 + colW + 28;
