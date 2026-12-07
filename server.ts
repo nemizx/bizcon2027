@@ -510,6 +510,13 @@ const officialSpeakers = [
     time_label: 'Founder & CEO',
     topic: 'KSM-66 Ashwagandha',
   },
+  {
+    id: 'spk_9',
+    name: 'Suresh Sodhani',
+    image_url: '/assets/speakers/suresh-sodhani.jpg',
+    time_label: 'MD, Century Enka Ltd.',
+    topic: 'Jury Member · Ventures & Mentors',
+  },
 ];
 
 const officialSponsors = [
@@ -606,6 +613,7 @@ if (!existingSettings) {
   const hasPlaceholderSpeakers =
     !existingSettings.speakers_json ||
     existingSettings.speakers_json === '[]' ||
+    !String(existingSettings.speakers_json).includes('Suresh Sodhani') ||
     ['Dr. Dishan Kamdar', 'Radhika Maheshwari', 'Siddharth Somani', 'CA Vallabh Rathi', 'Ananya Birla-Taparia'].some(
       (placeholder) => String(existingSettings.speakers_json).includes(placeholder)
     );
@@ -994,7 +1002,7 @@ if (sessionCount === 0) {
       session_type: 'PITCH',
       track_name: 'AI & Innovation',
       title: 'Ventures & Mentors Live Pitch Finale',
-      speaker: 'Finalist Founders & Jury Panel',
+      speaker: 'Finalist Founders & Jury Panel (incl. Suresh Sodhani, MD, Century Enka Ltd.)',
       venue_room: 'Main Auditorium',
       description: 'Top shortlisted ventures pitch live to investors and mentors for top 3 prizes.',
       capacity: 600,

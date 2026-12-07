@@ -101,6 +101,13 @@ const DEFAULT_SPEAKERS_FALLBACK: SpeakerItem[] = [
     topic: 'KSM-66 Ashwagandha',
     image_url: '/assets/speakers/kartikeya-baldawa.jpg',
   },
+  {
+    id: 'spk_9',
+    name: 'Suresh Sodhani',
+    time_label: 'MD, Century Enka Ltd.',
+    topic: 'Jury Member · Ventures & Mentors',
+    image_url: '/assets/speakers/suresh-sodhani.jpg',
+  },
 ];
 
 const DEFAULT_SPONSORS_FALLBACK: SponsorItem[] = [
@@ -1175,6 +1182,14 @@ export default function App() {
                     {s}
                   </div>
                 ))}
+              </div>
+              <div className="bg-white/10 border border-white/15 rounded-lg px-3.5 py-2.5 text-xs">
+                <div className="font-mono font-bold uppercase text-[#CCFF00]">
+                  JURY MEMBER
+                </div>
+                <div className="font-semibold text-white mt-0.5">
+                  Suresh Sodhani · MD, Century Enka Ltd.
+                </div>
               </div>
               <div className="text-xs font-mono font-extrabold uppercase text-[#00AEEF]">
                 TOP 3 BUSINESS IDEAS RECEIVE PRIZES
