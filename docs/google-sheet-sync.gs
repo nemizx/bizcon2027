@@ -7,16 +7,23 @@
  *  3. Run syncMembers once and approve the permissions.
  *  4. Triggers (clock icon) > Add trigger > syncMembers > Time-driven > Every 5 minutes.
  *
- * Rewrites the tab named below on each run. Do not type in that tab.
+ * Rewrites the 'Members' and 'Registrations' tabs on each run. Do not type in those tabs.
  */
 const API_URL = 'https://bizcon.migindia.org/api/integrations/sheet/members';
 const TAB_NAME = 'Members';
+const REG_TAB_NAME = 'Registrations';
 const SHEET_ID = '1_xNnBYx6E3VWrHIy7ZVs47khcEhz8saNzaufUFxxIqc';
 
 const HEADERS = [
   'SR. NO.', 'MEMBERSHIP NO.', 'FIRST NAME', 'LAST NAME', 'MOBILE NUMBER',
   'REDEMPTIONS (MAX 4)', 'USED AS MEMBER', 'USED AS REFERRAL',
   'REGISTRATION NO.', 'PASS STATUS', 'ENTRY PASS LINK',
+];
+
+const REG_HEADERS = [
+  'REGISTERED AT', 'REGISTRATION NO.', 'FULL NAME', 'MOBILE', 'EMAIL', 'COMPANY', 'DESIGNATION',
+  'CITY', 'STATE', 'CATEGORY', 'MIG MEMBERSHIP NO.', 'REFERRAL CODE', 'AMOUNT (INR)',
+  'PAYMENT STATUS', 'CONFIRMED AT', 'ENTRY PASS LINK',
 ];
 
 function syncMembers() {
@@ -51,4 +58,24 @@ function syncMembers() {
   }
   sheet.setFrozenRows(1);
   sheet.getRange(1, HEADERS.length + 2).setValue('Last sync: ' + data.generated_at);
+
+  syncRegistrations_(ss, data.registrations || [], data.generated_at);
+}
+
+function syncRegistrations_(ss, regs, generatedAt) {
+  const sheet = ss.getSheetByName(REG_TAB_NAME) || ss.insertSheet(REG_TAB_NAME);
+  const rows = regs.map(function (r) {
+    return [
+      r.registered_at, r.registration_no, r.full_name, "'" + r.phone, r.email, r.company, r.designation,
+      r.city, r.state, r.category, r.mig_member_no, r.referral_code, r.amount_inr,
+      r.payment_status, r.confirmed_at, r.pass_link,
+    ];
+  });
+  sheet.clearContents();
+  sheet.getRange(1, 1, 1, REG_HEADERS.length).setValues([REG_HEADERS]).setFontWeight('bold');
+  if (rows.length) {
+    sheet.getRange(2, 1, rows.length, REG_HEADERS.length).setValues(rows);
+  }
+  sheet.setFrozenRows(1);
+  sheet.getRange(1, REG_HEADERS.length + 2).setValue('Last sync: ' + generatedAt);
 }

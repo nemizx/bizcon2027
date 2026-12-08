@@ -6079,7 +6079,47 @@ app.get('/api/integrations/sheet/members', (req: Request, res: Response) => {
     };
   });
 
-  res.json({ generated_at: new Date().toISOString(), count: rows.length, members: rows });
+  const allRegs = db
+    .prepare(
+      `SELECT registration_number, opaque_qr_token, full_name, email, phone, company, designation,
+              city, state, category_name_snapshot, is_mig_member, mig_member_number, referral_code,
+              locked_fee_inr, registration_status, payment_status, created_at, confirmed_at
+       FROM Registrations
+       WHERE registration_status != 'CANCELLED'
+       ORDER BY created_at DESC`
+    )
+    .all() as Record<string, any>[];
+  const registrations = allRegs.map((r) => ({
+    registration_no: r.registration_number || '',
+    full_name: r.full_name,
+    email: r.email,
+    phone: r.phone,
+    company: r.company,
+    designation: r.designation,
+    city: r.city,
+    state: r.state,
+    category: r.category_name_snapshot,
+    mig_member_no: r.is_mig_member === 1 ? r.mig_member_number : '',
+    referral_code: r.referral_code || '',
+    amount_inr: r.locked_fee_inr,
+    payment_status:
+      r.registration_status === 'CONFIRMED'
+        ? 'CONFIRMED'
+        : r.registration_status === 'PENDING_PAYMENT'
+          ? 'PAYMENT PENDING'
+          : String(r.registration_status),
+    registered_at: r.created_at,
+    confirmed_at: r.confirmed_at || '',
+    pass_link: `${appUrl}/?ticket=${r.opaque_qr_token}`,
+  }));
+
+  res.json({
+    generated_at: new Date().toISOString(),
+    count: rows.length,
+    members: rows,
+    registrations_count: registrations.length,
+    registrations,
+  });
 });
 
 // ----------------------------------------------------------------------------
