@@ -517,6 +517,13 @@ const officialSpeakers = [
     time_label: 'MD, Century Enka Ltd.',
     topic: 'Jury Member · Ventures & Mentors',
   },
+  {
+    id: 'spk_10',
+    name: 'Sh. Arun Maheshwari',
+    image_url: '/assets/speakers/arun-maheshwari.jpg',
+    time_label: 'MD, JSW Infrastructure',
+    topic: 'Sat, 09 Jan · 3:15 PM · Keynote',
+  },
 ];
 
 const officialSponsors = [
@@ -614,6 +621,7 @@ if (!existingSettings) {
     !existingSettings.speakers_json ||
     existingSettings.speakers_json === '[]' ||
     !String(existingSettings.speakers_json).includes('Suresh Sodhani') ||
+    !String(existingSettings.speakers_json).includes('Arun Maheshwari') ||
     ['Dr. Dishan Kamdar', 'Radhika Maheshwari', 'Siddharth Somani', 'CA Vallabh Rathi', 'Ananya Birla-Taparia'].some(
       (placeholder) => String(existingSettings.speakers_json).includes(placeholder)
     );
@@ -1111,7 +1119,7 @@ if (sessionCount === 0) {
       id: 'ses_d2_awards',
       day_date: '2027-01-09',
       slot_id: 'D2_SLOT_07_AWARDS',
-      time_label: '14:20 – 15:30',
+      time_label: '14:20 – 15:15',
       session_type: 'AWARDS',
       track_name: 'Main Plenary',
       title: 'MIG Awards 2027 & MoU Deal Recognition',
@@ -1122,10 +1130,24 @@ if (sessionCount === 0) {
       sort_order: 28,
     },
     {
+      id: 'ses_d2_arun_maheshwari',
+      day_date: '2027-01-09',
+      slot_id: 'D2_SLOT_07B_KEYNOTE',
+      time_label: '15:15 – 15:45',
+      session_type: 'KEYNOTE',
+      track_name: 'Main Plenary',
+      title: 'Keynote Address: Scaling Infrastructure & Global Trade',
+      speaker: 'Sh. Arun Maheshwari · MD, JSW Infrastructure',
+      venue_room: 'Main Auditorium',
+      description: 'Special plenary keynote on infrastructure scale, port logistics, and enterprise leadership.',
+      capacity: 1500,
+      sort_order: 29,
+    },
+    {
       id: 'ses_d2_closing',
       day_date: '2027-01-09',
       slot_id: 'D2_SLOT_08_CLOSING',
-      time_label: '15:35 – 16:15',
+      time_label: '15:45 – 16:15',
       session_type: 'NETWORKING',
       track_name: 'Main Plenary',
       title: 'Closing Address & Farewell High Tea',
@@ -1133,7 +1155,7 @@ if (sessionCount === 0) {
       venue_room: 'Main Concourse',
       description: 'Vote of thanks and farewell networking tea.',
       capacity: 1500,
-      sort_order: 29,
+      sort_order: 30,
     },
   ];
 
@@ -1148,6 +1170,23 @@ if (sessionCount === 0) {
     insertSession.run(s);
   }
 }
+
+// Ensure Sh. Arun Maheshwari's Sat 3:15 PM session exists on existing databases too
+db.prepare(`
+  INSERT INTO ProgramSessions (
+    id, day_date, slot_id, time_label, session_type, track_name, title, speaker, venue_room, description, capacity, sort_order
+  ) VALUES (
+    'ses_d2_arun_maheshwari', '2027-01-09', 'D2_SLOT_07B_KEYNOTE', '15:15 – 15:45', 'KEYNOTE',
+    'Main Plenary', 'Keynote Address: Scaling Infrastructure & Global Trade',
+    'Sh. Arun Maheshwari · MD, JSW Infrastructure', 'Main Auditorium',
+    'Special plenary keynote on infrastructure scale, port logistics, and enterprise leadership.',
+    1500, 29
+  )
+  ON CONFLICT(id) DO UPDATE SET
+    time_label = excluded.time_label,
+    speaker = excluded.speaker,
+    sort_order = excluded.sort_order
+`).run();
 
 const tplCount = (db.prepare('SELECT COUNT(*) as c FROM BadgeTemplates').get() as { c: number }).c;
 if (tplCount === 0) {

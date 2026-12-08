@@ -108,6 +108,13 @@ const DEFAULT_SPEAKERS_FALLBACK: SpeakerItem[] = [
     topic: 'Jury Member · Ventures & Mentors',
     image_url: '/assets/speakers/suresh-sodhani.jpg',
   },
+  {
+    id: 'spk_10',
+    name: 'Sh. Arun Maheshwari',
+    time_label: 'MD, JSW Infrastructure',
+    topic: 'Sat, 09 Jan · 3:15 PM · Keynote',
+    image_url: '/assets/speakers/arun-maheshwari.jpg',
+  },
 ];
 
 const DEFAULT_SPONSORS_FALLBACK: SponsorItem[] = [
