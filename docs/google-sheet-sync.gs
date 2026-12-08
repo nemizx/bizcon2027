@@ -15,13 +15,13 @@ const REG_TAB_NAME = 'Registrations';
 const SHEET_ID = '1_xNnBYx6E3VWrHIy7ZVs47khcEhz8saNzaufUFxxIqc';
 
 const HEADERS = [
-  'SR. NO.', 'MEMBERSHIP NO.', 'FIRST NAME', 'LAST NAME', 'MOBILE NUMBER',
+  'SR. NO.', 'MEMBERSHIP NO.', 'FIRST NAME', 'LAST NAME', 'COUNTRY CODE', 'MOBILE NUMBER',
   'REDEMPTIONS (MAX 4)', 'USED AS MEMBER', 'USED AS REFERRAL',
   'REGISTRATION NO.', 'PASS STATUS', 'ENTRY PASS LINK',
 ];
 
 const REG_HEADERS = [
-  'REGISTERED AT', 'REGISTRATION NO.', 'FULL NAME', 'MOBILE', 'EMAIL', 'COMPANY', 'DESIGNATION',
+  'REGISTERED AT', 'REGISTRATION NO.', 'FULL NAME', 'COUNTRY CODE', 'MOBILE', 'EMAIL', 'COMPANY', 'DESIGNATION',
   'CITY', 'STATE', 'CATEGORY', 'MIG MEMBERSHIP NO.', 'REFERRAL CODE', 'AMOUNT (INR)',
   'PAYMENT STATUS', 'CONFIRMED AT', 'ENTRY PASS LINK',
 ];
@@ -45,7 +45,7 @@ function syncMembers() {
 
   const rows = data.members.map(function (m) {
     return [
-      m.sr_no, m.membership_no, m.first_name, m.last_name, "'" + m.mobile_number,
+      m.sr_no, m.membership_no, m.first_name, m.last_name, m.country_code, "'" + m.mobile_number,
       m.redemptions, m.used_as_member, m.used_as_referral,
       m.registration_no, m.pass_status, m.pass_link,
     ];
@@ -66,7 +66,7 @@ function syncRegistrations_(ss, regs, generatedAt) {
   const sheet = ss.getSheetByName(REG_TAB_NAME) || ss.insertSheet(REG_TAB_NAME);
   const rows = regs.map(function (r) {
     return [
-      r.registered_at, r.registration_no, r.full_name, "'" + r.phone, r.email, r.company, r.designation,
+      r.registered_at, r.registration_no, r.full_name, r.country_code, "'" + r.phone, r.email, r.company, r.designation,
       r.city, r.state, r.category, r.mig_member_no, r.referral_code, r.amount_inr,
       r.payment_status, r.confirmed_at, r.pass_link,
     ];

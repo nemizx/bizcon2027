@@ -6177,6 +6177,7 @@ app.get('/api/integrations/sheet/members', (req: Request, res: Response) => {
       membership_no: no,
       first_name: m.first_name,
       last_name: m.last_name,
+      country_code: '91',
       mobile_number: m.mobile_number,
       redemptions: `${memberUses + referralUses} / 4`,
       used_as_member: memberUses,
@@ -6202,12 +6203,13 @@ app.get('/api/integrations/sheet/members', (req: Request, res: Response) => {
               city, state, category_name_snapshot, is_mig_member, mig_member_number, referral_code,
               locked_fee_inr, registration_status, payment_status, created_at, confirmed_at
        FROM Registrations
-       WHERE registration_status != 'CANCELLED'
+       WHERE registration_status = 'CONFIRMED' AND payment_status = 'PAID'
        ORDER BY created_at DESC`
     )
     .all() as Record<string, any>[];
   const registrations = allRegs.map((r) => ({
     registration_no: r.registration_number || '',
+    country_code: '91',
     full_name: r.full_name,
     email: r.email,
     phone: r.phone,
