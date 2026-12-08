@@ -11,6 +11,7 @@
  */
 const API_URL = 'https://bizcon.migindia.org/api/integrations/sheet/members';
 const TAB_NAME = 'Members';
+const SHEET_ID = '1_xNnBYx6E3VWrHIy7ZVs47khcEhz8saNzaufUFxxIqc';
 
 const HEADERS = [
   'SR. NO.', 'MEMBERSHIP NO.', 'FIRST NAME', 'LAST NAME', 'MOBILE NUMBER',
@@ -32,7 +33,7 @@ function syncMembers() {
   }
   const data = JSON.parse(resp.getContentText());
 
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = SpreadsheetApp.openById(SHEET_ID);
   const sheet = ss.getSheetByName(TAB_NAME) || ss.insertSheet(TAB_NAME);
 
   const rows = data.members.map(function (m) {
