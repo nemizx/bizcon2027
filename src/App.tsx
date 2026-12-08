@@ -800,7 +800,7 @@ export default function App() {
                   'BUSINESS NETWORKING',
                   'VENTURES & MENTORS',
                   'MIG AWARDS 2027',
-                  'BEYOND CLASSROOMS',
+                  'BEYOND BOARDROOMS',
                 ].map((title, idx) => (
                   <div
                     key={title}

@@ -7,6 +7,7 @@ import {
 } from '../types/bizcon';
 import { renderOfficialPassBadge } from '../utils/badgeCanvasRenderer';
 import {
+  badgeDataUrlToPdfBase64,
   downloadBadgeAsPdf,
   downloadCompanyGstInvoicePdf,
 } from '../utils/pdfGenerator';
@@ -65,6 +66,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
   const [statusBanner, setStatusBanner] = useState<string>('');
+  const passEmailTriggeredRef = useRef<Set<string>>(new Set());
 
   // Portal section tabs: PASS | DETAILS | CALENDAR | SECURITY
   const [portalTab, setPortalTab] = useState<'PASS' | 'DETAILS' | 'CALENDAR' | 'SECURITY'>('PASS');
@@ -199,6 +201,26 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
             }),
           }
         );
+
+        if (
+          !currentTicket.pass_email_sent &&
+          !passEmailTriggeredRef.current.has(currentTicket.opaque_qr_token)
+        ) {
+          passEmailTriggeredRef.current.add(currentTicket.opaque_qr_token);
+          try {
+            const pdfBase64 = await badgeDataUrlToPdfBase64(withQrDataUrl);
+            await fetch(
+              `/api/tickets/${encodeURIComponent(currentTicket.opaque_qr_token)}/send-pass-email`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ pdfBase64 }),
+              }
+            );
+          } catch {
+            // Non-blocking: pass email dispatch will retry on next portal load if not marked sent
+          }
+        }
       } finally {
         setGeneratingBadges(false);
       }

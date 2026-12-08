@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
+import tls from 'tls';
 import QRCode from 'qrcode';
 import dotenv from 'dotenv';
 import { INITIAL_BADGE_TEMPLATE } from './src/data/defaultBadgeTemplate.ts';
@@ -316,6 +317,7 @@ const alterColumns: [string, string][] = [
   ['company_legal_name', "TEXT NOT NULL DEFAULT ''"],
   ['gst_prompt_answered', 'INTEGER NOT NULL DEFAULT 0'],
   ['gst_invoice_downloaded', 'INTEGER NOT NULL DEFAULT 0'],
+  ['pass_email_sent', 'INTEGER NOT NULL DEFAULT 0'],
   ['is_mig_member', 'INTEGER NOT NULL DEFAULT 0'],
   ['interested_mig_national_membership', 'INTEGER NOT NULL DEFAULT 0'],
   ['referral_code', "TEXT NOT NULL DEFAULT ''"],
@@ -356,6 +358,53 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_mig_members_no ON MigMembers(membership_no);
 `);
+
+const MIG_MEMBERS_BACKUP_PATH = path.resolve(path.dirname(DB_PATH), 'mig_members_persistent.json');
+
+function backupMigMembersToDisk() {
+  try {
+    const all = db
+      .prepare('SELECT id, sr_no, membership_no, first_name, last_name, mobile_number, created_at FROM MigMembers ORDER BY CAST(sr_no AS INTEGER) ASC, created_at ASC')
+      .all();
+    fs.writeFileSync(MIG_MEMBERS_BACKUP_PATH, JSON.stringify(all, null, 2), 'utf8');
+  } catch (err) {
+    console.error('Failed to persist MigMembers backup:', err);
+  }
+}
+
+function restoreMigMembersFromDiskIfEmpty() {
+  try {
+    const count = (db.prepare('SELECT COUNT(*) as c FROM MigMembers').get() as { c: number }).c;
+    if (count === 0 && fs.existsSync(MIG_MEMBERS_BACKUP_PATH)) {
+      const raw = JSON.parse(fs.readFileSync(MIG_MEMBERS_BACKUP_PATH, 'utf8'));
+      if (Array.isArray(raw) && raw.length > 0) {
+        const stmt = db.prepare(`
+          INSERT OR IGNORE INTO MigMembers (id, sr_no, membership_no, first_name, last_name, mobile_number, created_at)
+          VALUES (@id, @sr_no, @membership_no, @first_name, @last_name, @mobile_number, @created_at)
+        `);
+        const tx = db.transaction(() => {
+          for (const m of raw) {
+            if (!m?.membership_no) continue;
+            stmt.run({
+              id: m.id || `mig_${crypto.randomUUID()}`,
+              sr_no: String(m.sr_no || ''),
+              membership_no: String(m.membership_no).trim(),
+              first_name: String(m.first_name || ''),
+              last_name: String(m.last_name || ''),
+              mobile_number: String(m.mobile_number || ''),
+              created_at: m.created_at || new Date().toISOString(),
+            });
+          }
+        });
+        tx();
+      }
+    }
+  } catch (err) {
+    console.error('Failed to restore MigMembers backup:', err);
+  }
+}
+
+restoreMigMembersFromDiskIfEmpty();
 
 // Ensure CCAvenue and MSG91 OTP columns exist on existing GatewayConfig table
 const gwColumns = (db.prepare('PRAGMA table_info(GatewayConfig)').all() as { name: string }[]).map((c) => c.name);
@@ -410,7 +459,7 @@ const officialHighlights = [
   { id: 'hl_3', title: 'BUSINESS NETWORKING', subtitle: 'Business expo interactions, one-to-one connect and a networking dinner.', day: '8–9 January 2027' },
   { id: 'hl_4', title: 'VENTURES & MENTORS', subtitle: 'Present ideas, seek guidance and compete for prizes.', day: '9 January 2027' },
   { id: 'hl_5', title: 'MIG AWARDS 2027', subtitle: 'Celebrate entrepreneurship, professional achievement, innovation and service.', day: '9 January 2027' },
-  { id: 'hl_6', title: 'BEYOND CLASSROOMS', subtitle: 'Build camaraderie beyond business through sport and mixer events.', day: '8–9 January 2027' },
+  { id: 'hl_6', title: 'BEYOND BOARDROOMS', subtitle: 'Build camaraderie beyond business through sport and mixer events.', day: '8–9 January 2027' },
 ];
 
 const officialTargetAudience = [
@@ -1512,6 +1561,192 @@ function getGatewayCredentials() {
   };
 }
 
+async function sendSmtpEmail(opts: {
+  to: string;
+  subject: string;
+  html: string;
+  pdfAttachment?: { filename: string; base64: string };
+}): Promise<{ sent: boolean; status: string }> {
+  const smtpUser = (process.env.SMTP_USER || 'nladdad2003@gmail.com').trim();
+  const smtpPass = (process.env.SMTP_PASS || '').trim();
+  const smtpHost = (process.env.SMTP_HOST || 'smtp.gmail.com').trim();
+  const smtpPort = Number(process.env.SMTP_PORT || 465);
+  const smtpFrom = (process.env.SMTP_FROM || `MIG BIZCON 2027 <${smtpUser}>`).trim();
+
+  if (!smtpPass) {
+    return { sent: false, status: 'LOGGED_NO_SMTP_PASS' };
+  }
+
+  const boundary = `----=_Part_${crypto.randomBytes(12).toString('hex')}`;
+  const cleanHtmlBase64 = Buffer.from(opts.html, 'utf8').toString('base64').replace(/(.{76})/g, '$1\r\n');
+  const lines = [
+    `From: ${smtpFrom}`,
+    `To: ${opts.to}`,
+    `Subject: =?UTF-8?B?${Buffer.from(opts.subject, 'utf8').toString('base64')}?=`,
+    'MIME-Version: 1.0',
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    '',
+    `--${boundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    cleanHtmlBase64,
+  ];
+
+  if (opts.pdfAttachment?.base64) {
+    const cleanPdfB64 = opts.pdfAttachment.base64
+      .replace(/^data:application\/pdf;[^,]+,/, '')
+      .replace(/\s+/g, '')
+      .replace(/(.{76})/g, '$1\r\n');
+    lines.push(
+      `--${boundary}`,
+      `Content-Type: application/pdf; name="${opts.pdfAttachment.filename}"`,
+      'Content-Transfer-Encoding: base64',
+      `Content-Disposition: attachment; filename="${opts.pdfAttachment.filename}"`,
+      '',
+      cleanPdfB64
+    );
+  }
+
+  lines.push(`--${boundary}--`, '');
+  const rawMessage = lines.join('\r\n').replace(/^\./gm, '..');
+
+  return new Promise((resolve) => {
+    const socket = tls.connect({ host: smtpHost, port: smtpPort, servername: smtpHost }, () => {});
+    let buffer = '';
+    let step = 0;
+
+    const sendCmd = (cmd: string) => {
+      socket.write(`${cmd}\r\n`);
+    };
+
+    socket.setTimeout(15000);
+    socket.on('timeout', () => {
+      socket.destroy();
+      resolve({ sent: false, status: 'SMTP_TIMEOUT' });
+    });
+    socket.on('error', () => {
+      resolve({ sent: false, status: 'SMTP_ERROR' });
+    });
+
+    socket.on('data', (chunk) => {
+      buffer += chunk.toString('utf8');
+      const responseLines = buffer.split(/\r?\n/);
+      if (!buffer.endsWith('\n')) return;
+      const lastLine = responseLines.filter(Boolean).pop() || '';
+      if (!/^\d{3}\s/.test(lastLine)) return;
+      const code = Number(lastLine.slice(0, 3));
+      buffer = '';
+
+      if (code >= 400) {
+        socket.end();
+        resolve({ sent: false, status: `SMTP_ERR_${code}` });
+        return;
+      }
+
+      if (step === 0) {
+        step = 1;
+        sendCmd('EHLO migindia.org');
+      } else if (step === 1) {
+        step = 2;
+        sendCmd('AUTH LOGIN');
+      } else if (step === 2) {
+        step = 3;
+        sendCmd(Buffer.from(smtpUser, 'utf8').toString('base64'));
+      } else if (step === 3) {
+        step = 4;
+        sendCmd(Buffer.from(smtpPass, 'utf8').toString('base64'));
+      } else if (step === 4) {
+        step = 5;
+        sendCmd(`MAIL FROM:<${smtpUser}>`);
+      } else if (step === 5) {
+        step = 6;
+        sendCmd(`RCPT TO:<${opts.to}>`);
+      } else if (step === 6) {
+        step = 7;
+        sendCmd('DATA');
+      } else if (step === 7) {
+        step = 8;
+        socket.write(`${rawMessage}\r\n.\r\n`);
+      } else if (step === 8) {
+        step = 9;
+        sendCmd('QUIT');
+        resolve({ sent: true, status: 'SENT' });
+      }
+    });
+  });
+}
+
+async function sendInteraktWhatsAppNotification(params: {
+  phone: string;
+  fullName: string;
+  registrationNumber: string;
+  categoryName: string;
+  ticketUrl: string;
+}) {
+  const apiKey = (process.env.INTERAKT_API_KEY || '').trim();
+  const templateName = (process.env.INTERAKT_TEMPLATE_NAME || 'bizcon2027_pass_confirmation').trim();
+  if (!apiKey) {
+    return { sent: false, status: 'INTERAKT_NOT_CONFIGURED' };
+  }
+  const digits = String(params.phone || '').replace(/[^\d]/g, '').slice(-10);
+  if (digits.length < 10) {
+    return { sent: false, status: 'INVALID_PHONE' };
+  }
+  try {
+    const res = await fetch('https://api.interakt.ai/v1/public/message/', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        countryCode: '+91',
+        phoneNumber: digits,
+        callbackData: params.registrationNumber,
+        type: 'Template',
+        template: {
+          name: templateName,
+          languageCode: 'en',
+          bodyValues: [
+            params.fullName,
+            params.registrationNumber,
+            params.categoryName,
+            params.ticketUrl,
+          ],
+        },
+      }),
+    });
+    return { sent: res.ok, status: res.ok ? 'INTERAKT_SENT' : `INTERAKT_HTTP_${res.status}` };
+  } catch {
+    return { sent: false, status: 'INTERAKT_ERROR' };
+  }
+}
+
+function renderConfirmationEmailFromTemplate(vars: Record<string, string>): {
+  subject: string;
+  html: string;
+} {
+  const tplPath = path.resolve(process.cwd(), 'templates', 'confirmation-email.html');
+  let html = '';
+  try {
+    html = fs.readFileSync(tplPath, 'utf8');
+  } catch {
+    html = `<p>Dear {{full_name}}, your MIG BIZCON 2027 pass ({{registration_number}}) is confirmed. <a href="{{ticket_url}}">Open Pass</a></p>`;
+  }
+
+  for (const [k, v] of Object.entries(vars)) {
+    html = html.split(`{{${k}}}`).join(v || '');
+  }
+
+  const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
+  const subject = titleMatch
+    ? titleMatch[1].replace(/&amp;/g, '&').trim()
+    : `Confirmed [${vars.registration_number}] — Your MIG BIZCON 2027 Pass`;
+
+  return { subject, html };
+}
+
 function sendTransactionalEmail(params: {
   registrationId: string;
   recipientEmail: string;
@@ -1529,9 +1764,11 @@ function sendTransactionalEmail(params: {
   bodyLines: string[];
   ctaLabel?: string;
   ctaUrl?: string;
+  customHtml?: string;
+  pdfAttachment?: { filename: string; base64: string };
 }) {
   const settings = getParsedEventSettings();
-  const html = `
+  const html = params.customHtml || `
     <div style="font-family: 'Plus Jakarta Sans', Arial, sans-serif; max-width: 620px; margin: 0 auto; background: #14073A; color: #FFFFFF; border: 1px solid #00AEEF; border-radius: 8px; overflow: hidden;">
       <div style="background: #1E0B54; padding: 24px 28px; border-bottom: 2px solid #00AEEF;">
         <div style="font-size: 12px; font-weight: 800; letter-spacing: 2px; color: #00AEEF;">${settings.organiser_name.toUpperCase()}</div>
@@ -1555,11 +1792,12 @@ function sendTransactionalEmail(params: {
     </div>
   `;
 
+  const emailId = `eml_${crypto.randomUUID()}`;
   db.prepare(`
     INSERT INTO EmailNotifications (id, registration_id, recipient_email, template_type, subject, body_html, delivery_status, sent_at)
-    VALUES (@id, @registration_id, @recipient_email, @template_type, @subject, @body_html, 'SENT', @sent_at)
+    VALUES (@id, @registration_id, @recipient_email, @template_type, @subject, @body_html, 'QUEUED', @sent_at)
   `).run({
-    id: `eml_${crypto.randomUUID()}`,
+    id: emailId,
     registration_id: params.registrationId,
     recipient_email: params.recipientEmail,
     template_type: params.templateType,
@@ -1567,6 +1805,19 @@ function sendTransactionalEmail(params: {
     body_html: html,
     sent_at: new Date().toISOString(),
   });
+
+  sendSmtpEmail({
+    to: params.recipientEmail,
+    subject: params.subject,
+    html,
+    pdfAttachment: params.pdfAttachment,
+  })
+    .then((res) => {
+      db.prepare('UPDATE EmailNotifications SET delivery_status = ? WHERE id = ?').run(res.status, emailId);
+    })
+    .catch(() => {
+      db.prepare("UPDATE EmailNotifications SET delivery_status = 'SMTP_ERROR' WHERE id = ?").run(emailId);
+    });
 }
 
 // ============================================================================
@@ -1868,22 +2119,36 @@ async function processCcavenueEncResponse(
       ctaUrl: ticketUrl,
     });
 
+    const settings = getParsedEventSettings();
+    const renderedConfirmation = renderConfirmationEmailFromTemplate({
+      full_name: String(regRow.full_name || ''),
+      registration_number: String(registrationNumber || 'CONFIRMED'),
+      category_name: String(regRow.category_name_snapshot || 'Delegate'),
+      company: String(regRow.company || ''),
+      designation: String(regRow.designation || ''),
+      dates_display: settings.dates_display || '08–09 JAN 2027',
+      venue_name: settings.venue_name || 'FLAME University, Pune',
+      ticket_url: ticketUrl,
+      organiser_name: settings.organiser_name || 'Mahesh Industrial Group (MIG)',
+      contact_email: settings.contact?.email || 'register@migindia.org',
+    });
+
     sendTransactionalEmail({
       registrationId: regRow.id,
       recipientEmail: regRow.email,
       templateType: 'REGISTRATION_CONFIRMATION',
-      subject: `Confirmed [${registrationNumber}] — Your MIG BIZCON 2027 Delegate Pass & #IRegistered Badge`,
+      subject: renderedConfirmation.subject,
       heading: `You're Confirmed for MIG BIZCON 2027!`,
-      bodyLines: [
-        `Welcome to <strong>MIG BIZCON 2027 — FUTURE FORWARD &gt;&gt;</strong>!`,
-        `<strong>Registration ID:</strong> ${registrationNumber}`,
-        `<strong>Delegate:</strong> ${regRow.full_name} (${regRow.designation}, ${regRow.company})`,
-        `<strong>Category:</strong> ${regRow.category_name_snapshot}`,
-        `<strong>Dates & Venue:</strong> 08–09 January 2027 · FLAME University, Lavale, Pune`,
-        `Your official QR Check-In Pass, personalised <strong>#IRegistered</strong> social badge, and Company GST Tax Invoice are now ready for download.`,
-      ],
-      ctaLabel: 'ACCESS QR PASS & #IREGISTERED BADGE',
-      ctaUrl: ticketUrl,
+      bodyLines: [],
+      customHtml: renderedConfirmation.html,
+    });
+
+    void sendInteraktWhatsAppNotification({
+      phone: String(regRow.phone || ''),
+      fullName: String(regRow.full_name || ''),
+      registrationNumber: String(registrationNumber || ''),
+      categoryName: String(regRow.category_name_snapshot || 'Delegate'),
+      ticketUrl,
     });
 
     return {
@@ -3448,6 +3713,7 @@ app.get('/api/tickets/:token', async (req: Request, res: Response) => {
     registration_status: reg.registration_status,
     payment_status: reg.payment_status,
     is_test_payment: Boolean(reg.is_test_payment),
+    pass_email_sent: Boolean(reg.pass_email_sent),
     created_at: reg.created_at,
     confirmed_at: reg.confirmed_at,
     payment_link_url: latestTx
@@ -3793,6 +4059,67 @@ app.post('/api/tickets/:token/mark-gst-downloaded', (req: Request, res: Response
   }
   db.prepare('UPDATE Registrations SET gst_invoice_downloaded = 1, gst_prompt_answered = 1 WHERE id = ?').run(reg.id);
   res.json({ ok: true });
+});
+
+app.post('/api/tickets/:token/send-pass-email', async (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as Record<string, any> | undefined;
+  if (!reg) {
+    res.status(404).json({ error: 'Registration not found.' });
+    return;
+  }
+  if (reg.registration_status !== 'CONFIRMED' || reg.payment_status !== 'PAID') {
+    res.status(400).json({ error: 'Pass email is only dispatched after payment confirmation.' });
+    return;
+  }
+  if (reg.pass_email_sent && !req.body?.force) {
+    res.json({ ok: true, alreadySent: true });
+    return;
+  }
+
+  const settings = getParsedEventSettings();
+  const appUrl = resolvePublicOrigin(req);
+  const ticketUrl = `${appUrl}/?ticket=${reg.opaque_qr_token}`;
+  const rendered = renderConfirmationEmailFromTemplate({
+    full_name: String(reg.full_name || ''),
+    registration_number: String(reg.registration_number || 'CONFIRMED'),
+    category_name: String(reg.category_name_snapshot || 'Delegate'),
+    company: String(reg.company || ''),
+    designation: String(reg.designation || ''),
+    dates_display: settings.dates_display || '08–09 JAN 2027',
+    venue_name: settings.venue_name || 'FLAME University, Pune',
+    ticket_url: ticketUrl,
+    organiser_name: settings.organiser_name || 'Mahesh Industrial Group (MIG)',
+    contact_email: settings.contact?.email || 'register@migindia.org',
+  });
+
+  const pdfBase64 = typeof req.body?.pdfBase64 === 'string' ? req.body.pdfBase64 : '';
+  sendTransactionalEmail({
+    registrationId: reg.id,
+    recipientEmail: reg.email,
+    templateType: 'REGISTRATION_CONFIRMATION',
+    subject: rendered.subject,
+    heading: `Delegation Confirmed — ${reg.registration_number}`,
+    bodyLines: [],
+    customHtml: rendered.html,
+    pdfAttachment: pdfBase64
+      ? {
+          filename: `MIG_BIZCON_2027_${reg.registration_number || 'Pass'}_Pass.pdf`,
+          base64: pdfBase64,
+        }
+      : undefined,
+  });
+
+  const waResult = await sendInteraktWhatsAppNotification({
+    phone: String(reg.phone || ''),
+    fullName: String(reg.full_name || ''),
+    registrationNumber: String(reg.registration_number || ''),
+    categoryName: String(reg.category_name_snapshot || 'Delegate'),
+    ticketUrl,
+  });
+
+  db.prepare('UPDATE Registrations SET pass_email_sent = 1 WHERE id = ?').run(reg.id);
+  res.json({ ok: true, whatsappStatus: waResult.status });
 });
 
 // Attendee Self-Service Privacy Preference Update
@@ -5743,6 +6070,7 @@ app.post(
       mobile_number: String(mobile_number || '').trim(),
       created_at: new Date().toISOString(),
     });
+    backupMigMembersToDisk();
     recordAuditLog(session, 'CREATE_MIG_MEMBER', `MigMembers/${cleanNo}`, { first_name, last_name });
     res.status(201).json({ ok: true, id });
   }
@@ -5786,6 +6114,7 @@ app.post(
       }
     });
     tx();
+    backupMigMembersToDisk();
     recordAuditLog(session, 'IMPORT_MIG_MEMBERS', 'MigMembers', { imported });
     res.json({ ok: true, imported });
   }
@@ -5814,6 +6143,7 @@ app.patch(
       last_name: last_name !== undefined ? String(last_name).trim() : null,
       mobile_number: mobile_number !== undefined ? String(mobile_number).trim() : null,
     });
+    backupMigMembersToDisk();
     recordAuditLog(session, 'UPDATE_MIG_MEMBER', `MigMembers/${id}`, req.body || {});
     res.json({ ok: true });
   }
@@ -5826,6 +6156,7 @@ app.delete(
     const session = (req as any).adminSession as AdminSession;
     const id = String(req.params.id);
     db.prepare('DELETE FROM MigMembers WHERE id = ?').run(id);
+    backupMigMembersToDisk();
     recordAuditLog(session, 'DELETE_MIG_MEMBER', `MigMembers/${id}`, {});
     res.json({ ok: true });
   }

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Confirmed [{{registration_number}}] — Your MIG BIZCON 2027 Pass &amp; Delegation Confirmation</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F8FAFC;font-family:'Plus Jakarta Sans',Arial,sans-serif;">
+  <div style="max-width:620px;margin:24px auto;background:#14073A;color:#FFFFFF;border:1px solid #00AEEF;border-radius:10px;overflow:hidden;">
+    <div style="background:#1E0B54;padding:24px 28px;border-bottom:2px solid #00AEEF;">
+      <div style="font-size:11px;font-weight:800;letter-spacing:2px;color:#00AEEF;text-transform:uppercase;">
+        {{organiser_name}}
+      </div>
+      <div style="font-size:26px;font-weight:900;margin-top:4px;color:#FFFFFF;">
+        MIG BIZCON 2027 <span style="color:#00AEEF;">| FUTURE FORWARD &gt;&gt;</span>
+      </div>
+      <div style="font-size:13px;color:#CBD5E1;margin-top:4px;">
+        {{dates_display}} · {{venue_name}}
+      </div>
+    </div>
+
+    <div style="padding:28px;">
+      <h2 style="margin:0 0 16px 0;font-size:20px;color:#CCFF00;">
+        Delegation Confirmed — Welcome, {{full_name}}!
+      </h2>
+
+      <p style="margin:0 0 12px 0;font-size:14px;line-height:1.6;color:#E2E8F0;">
+        Dear <strong>{{full_name}}</strong>,
+      </p>
+
+      <p style="margin:0 0 12px 0;font-size:14px;line-height:1.6;color:#E2E8F0;">
+        Your registration for <strong>MIG BIZCON 2027</strong> is officially confirmed. Your personalized Delegate Pass (PDF) is attached to this email for check-in at the venue.
+      </p>
+
+      <div style="background:#1B0A4C;border:1px solid rgba(0,174,239,0.4);border-radius:8px;padding:16px;margin:18px 0;font-size:13px;line-height:1.8;color:#FFFFFF;">
+        <div><strong style="color:#00AEEF;">Pass ID:</strong> {{registration_number}}</div>
+        <div><strong style="color:#00AEEF;">Category:</strong> {{category_name}}</div>
+        <div><strong style="color:#00AEEF;">Organisation:</strong> {{company}} ({{designation}})</div>
+        <div><strong style="color:#00AEEF;">Dates &amp; Venue:</strong> {{dates_display}} · {{venue_name}}</div>
+      </div>
+
+      <p style="margin:0 0 18px 0;font-size:13px;line-height:1.6;color:#CBD5E1;">
+        You can also access your digital pass, download your shareable badge (without QR), select workshop preferences, or download your GST tax invoice anytime from your delegate portal:
+      </p>
+
+      <div style="margin-top:20px;">
+        <a href="{{ticket_url}}" style="display:inline-block;background:#00AEEF;color:#0B0426;font-weight:800;text-decoration:none;padding:12px 24px;border-radius:4px;font-size:14px;text-transform:uppercase;">
+          OPEN MY DELEGATE PORTAL &gt;&gt;
+        </a>
+      </div>
+    </div>
+
+    <div style="background:#0B0324;padding:16px 28px;font-size:12px;color:#94A3B8;border-top:1px solid rgba(255,255,255,0.1);">
+      Official communication from {{organiser_name}} · Queries: {{contact_email}} · {{venue_name}}
+    </div>
+  </div>
+</body>
+</html>

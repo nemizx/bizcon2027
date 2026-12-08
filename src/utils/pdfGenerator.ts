@@ -121,6 +121,39 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 }
 
 /**
+ * Converts a rendered badge PNG/JPEG DataURL into a base64-encoded PDF string (no data: prefix)
+ */
+export async function badgeDataUrlToPdfBase64(
+  badgeImageDataUrl: string
+): Promise<string> {
+  const img = await loadImageForPdf(badgeImageDataUrl);
+  const width = img?.naturalWidth || 1080;
+  const height = img?.naturalHeight || 1350;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  ctx.fillStyle = '#120636';
+  ctx.fillRect(0, 0, width, height);
+  if (img) {
+    ctx.drawImage(img, 0, 0, width, height);
+  }
+
+  const jpegUrl = canvas.toDataURL('image/jpeg', 0.94);
+  const pdfBlob = jpegDataUrlToPdfBlob(jpegUrl, width, height);
+  const bytes = new Uint8Array(await pdfBlob.arrayBuffer());
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/**
  * Converts a rendered badge PNG/JPEG DataURL into a downloadable PDF document
  */
 export async function downloadBadgeAsPdf(

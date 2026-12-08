@@ -290,6 +290,7 @@ export interface AttendeeTicketPayload {
   registration_status: RegistrationStatus;
   payment_status: PaymentStatus;
   is_test_payment: boolean;
+  pass_email_sent?: boolean;
   created_at: string;
   confirmed_at: string | null;
   payment_link_url: string | null;
