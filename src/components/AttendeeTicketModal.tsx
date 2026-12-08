@@ -66,6 +66,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
   const [statusBanner, setStatusBanner] = useState<string>('');
+  const bodyRef = useRef<HTMLDivElement>(null);
   const passEmailTriggeredRef = useRef<Set<string>>(new Set());
 
   // Portal section tabs: PASS | DETAILS | CALENDAR | SECURITY
@@ -227,6 +228,13 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
     },
     [settings]
   );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    requestAnimationFrame(() => {
+      bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }, [isOpen, portalTab, ticket?.opaque_qr_token]);
 
   useEffect(() => {
     if (
@@ -702,7 +710,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
               </>
             )}
 
-            <MigOfficialCrest size="sm" migLogoUrl={settings.mig_logo_url} />
+            <MigOfficialCrest size="sm" migLogoUrl={settings.mig_logo_url} className="hidden sm:block" />
 
             <button
               type="button"
@@ -715,7 +723,10 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
           </div>
         </div>
 
-        <div className="p-6 sm:p-8 max-h-[84vh] overflow-y-auto">
+        <div
+          ref={bodyRef}
+          className="p-4 sm:p-8 max-h-[82vh] sm:max-h-[84vh] overflow-y-auto overscroll-contain"
+        >
           {error && (
             <div className="mb-4 bg-[#3B0A26] border border-[#E11D74] text-white px-4 py-2.5 rounded text-xs flex items-center justify-between">
               <span>{error}</span>

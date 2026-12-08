@@ -102,10 +102,10 @@ export const HorizontalBrandLockup: React.FC<HorizontalBrandLockupProps> = ({
   const isSm = size === 'sm';
   const imgHeightClass =
     size === 'sm'
-      ? 'h-8 sm:h-10'
+      ? 'h-7 sm:h-10'
       : size === 'lg'
-      ? 'h-12 sm:h-[60px]'
-      : 'h-12 sm:h-14';
+      ? 'h-7 sm:h-11 md:h-[60px]'
+      : 'h-9 sm:h-14';
   return (
     <div
       className={`inline-flex items-center ${

@@ -91,6 +91,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [activeTab, setActiveTab] = useState<AdminTab>('REGISTRATIONS');
   const [toastMessage, setToastMessage] = useState<string>('');
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [activeTab]);
+
   // Analytics State
   const [analytics, setAnalytics] = useState<any>(null);
   const [analyticsIncludeTest, setAnalyticsIncludeTest] = useState<boolean>(true);

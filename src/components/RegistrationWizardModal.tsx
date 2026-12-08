@@ -98,6 +98,8 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
   );
 
   const [step, setStep] = useState<2 | 3>(2);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [isMigMember, setIsMigMember] = useState<boolean>(false);
   const [migMemberNumber, setMigMemberNumber] = useState<string>('');
   const [migMemberVerifying, setMigMemberVerifying] = useState<boolean>(false);
@@ -188,6 +190,22 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       stopCameraStream();
     };
   }, [isOpen, stopCameraStream]);
+
+  // Scroll modal body & backdrop to top on step transitions or validation errors (especially on mobile)
+  useEffect(() => {
+    if (!isOpen) return;
+    requestAnimationFrame(() => {
+      bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      overlayRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }, [isOpen, step]);
+
+  useEffect(() => {
+    if (!isOpen || !error) return;
+    requestAnimationFrame(() => {
+      bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }, [isOpen, error]);
 
   // Close state dropdown when clicking outside
   useEffect(() => {
@@ -563,7 +581,10 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-6 overflow-y-auto">
+    <div
+      ref={overlayRef}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-6 overflow-y-auto"
+    >
       <div className="relative w-full max-w-3xl bg-[#130738] border-2 border-[#00AEEF] rounded-lg shadow-2xl overflow-hidden my-auto">
         {/* Top Bar Header */}
         <div className="bg-[#1C0B50] px-6 py-4 border-b border-[#00AEEF]/30 flex items-center justify-between">
@@ -580,7 +601,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
           </div>
 
           <div className="flex items-center gap-3">
-            <MigOfficialCrest size="sm" migLogoUrl={settings.mig_logo_url} />
+            <MigOfficialCrest size="sm" migLogoUrl={settings.mig_logo_url} className="hidden sm:block" />
             <button
               type="button"
               onClick={onClose}
@@ -611,7 +632,10 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
             </button>
           </div>
         ) : (
-          <div className="p-6 sm:p-8 max-h-[84vh] overflow-y-auto">
+          <div
+            ref={bodyRef}
+            className="p-4 sm:p-8 max-h-[82vh] sm:max-h-[84vh] overflow-y-auto overscroll-contain"
+          >
             {/* Step Progress Indicator (2-Step Flow: Profile -> Stay, Pickup & Payment) */}
             <div className="grid grid-cols-2 gap-2 mb-6">
               {[

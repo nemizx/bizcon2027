@@ -365,6 +365,7 @@ export default function App() {
       } else {
         setViewMode('PUBLIC');
       }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -468,6 +469,7 @@ export default function App() {
         onBackToPublicSite={() => {
           setViewMode('PUBLIC');
           fetchBootstrap();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onSwitchToUserLogin={() => {
           setViewMode('PUBLIC');
@@ -501,12 +503,12 @@ export default function App() {
   const marqueeSponsors = [...sponsorsList, ...sponsorsList];
 
   return (
-    <div className="min-h-screen bg-[#120636] text-[#14073A] flex flex-col">
+    <div className="min-h-screen bg-[#120636] text-[#14073A] flex flex-col overflow-x-clip">
       {/* =================================================================== */}
       {/* PERSISTENT 3-ZONE TOP NAVIGATION BAR (01A ROYAL INDIGO)             */}
       {/* =================================================================== */}
       <header className="sticky top-0 z-40 bg-[#120636]/95 backdrop-blur-md border-b border-[#00AEEF]/30 text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-6">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-2 sm:gap-6">
           {/* Zone 1: Official RR Kabel Presents MIG Bizcon 2027 Logo */}
           <a
             href="/"
@@ -592,16 +594,17 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Zone 3: Official MIG Crest (Locked in on Mobile & Desktop) + Primary Conversion CTA */}
-          <div className="flex items-center gap-2.5 sm:gap-3.5 shrink-0">
+          {/* Zone 3: Official MIG Crest (Desktop) + Primary Conversion CTA */}
+          <div className="flex items-center gap-1.5 sm:gap-3.5 shrink-0">
             <MigOfficialCrest
               size="sm"
               migLogoUrl={settings.mig_logo_url}
+              className="hidden md:block"
             />
             <button
               type="button"
               onClick={() => openRegistrationWithCategory()}
-              className="px-4 sm:px-5 py-2 sm:py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg sm:text-xl uppercase tracking-wider rounded-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-2.5 sm:px-5 py-1.5 sm:py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-sm sm:text-xl uppercase tracking-wider rounded-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               REGISTER &gt;
             </button>
@@ -609,7 +612,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
-              className="md:hidden p-2 text-slate-200 hover:text-white"
+              className="md:hidden p-1.5 sm:p-2 text-slate-200 hover:text-white"
               aria-label="Toggle navigation menu"
             >
               {mobileMenuOpen ? (
