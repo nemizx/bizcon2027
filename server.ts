@@ -2485,7 +2485,8 @@ function verifyMigMembershipCode(rawCode: string, mode: 'member' | 'referral') {
       return {
         valid: false,
         reason: 'ALREADY_USED_AS_MEMBER',
-        message: 'This MIG Membership Number has already been used for a member registration.',
+        message:
+          'This MIG Membership Number has already been used for a member registration. If you are a family member, please enter this code in the referral code section on the next page while registering.',
       };
     }
     if (totalUses >= 4) {
