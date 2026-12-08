@@ -5998,6 +5998,68 @@ app.patch('/api/admin/users/:id', requireRole(['SUPER_ADMIN']), (req: Request, r
 });
 
 // ----------------------------------------------------------------------------
+// GOOGLE SHEET SYNC (read-only, token protected; pulled by Apps Script)
+// ----------------------------------------------------------------------------
+app.get('/api/integrations/sheet/members', (req: Request, res: Response) => {
+  const expected = (process.env.SHEET_SYNC_TOKEN || '').trim();
+  if (!expected) {
+    res.status(503).json({ error: 'Sheet sync is not configured.' });
+    return;
+  }
+  const provided = String(req.header('x-sync-token') || req.query.token || '').trim();
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    res.status(401).json({ error: 'Unauthorized.' });
+    return;
+  }
+
+  const appUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  const members = db
+    .prepare('SELECT * FROM MigMembers ORDER BY CAST(sr_no AS INTEGER) ASC, created_at ASC')
+    .all() as Record<string, any>[];
+
+  const activeFilter = `registration_status != 'CANCELLED' AND payment_status NOT IN ('FAILED', 'REFUNDED')`;
+  const asMember = db.prepare(
+    `SELECT COUNT(*) AS c FROM Registrations
+     WHERE is_mig_member = 1 AND LOWER(TRIM(mig_member_number)) = LOWER(?) AND ${activeFilter}`
+  );
+  const asReferral = db.prepare(
+    `SELECT COUNT(*) AS c FROM Registrations
+     WHERE LOWER(TRIM(referral_code)) = LOWER(?) AND ${activeFilter}`
+  );
+  const ownPass = db.prepare(
+    `SELECT registration_number, opaque_qr_token, registration_status, payment_status
+     FROM Registrations
+     WHERE is_mig_member = 1 AND LOWER(TRIM(mig_member_number)) = LOWER(?)
+       AND registration_status = 'CONFIRMED'
+     ORDER BY confirmed_at DESC, created_at DESC LIMIT 1`
+  );
+
+  const rows = members.map((m) => {
+    const no = String(m.membership_no || '').trim();
+    const memberUses = (asMember.get(no) as { c: number }).c;
+    const referralUses = (asReferral.get(no) as { c: number }).c;
+    const pass = ownPass.get(no) as Record<string, any> | undefined;
+    return {
+      sr_no: m.sr_no,
+      membership_no: no,
+      first_name: m.first_name,
+      last_name: m.last_name,
+      mobile_number: m.mobile_number,
+      redemptions: `${memberUses + referralUses} / 4`,
+      used_as_member: memberUses,
+      used_as_referral: referralUses,
+      registration_no: pass ? pass.registration_number : '',
+      pass_status: pass ? 'CONFIRMED' : 'NOT REGISTERED',
+      pass_link: pass ? `${appUrl}/?ticket=${pass.opaque_qr_token}` : '',
+    };
+  });
+
+  res.json({ generated_at: new Date().toISOString(), count: rows.length, members: rows });
+});
+
+// ----------------------------------------------------------------------------
 // ADMIN: MIG MEMBERS DIRECTORY & REFERRALS TRACKING
 // ----------------------------------------------------------------------------
 app.get(
