@@ -6028,19 +6028,36 @@ app.get('/api/integrations/sheet/members', (req: Request, res: Response) => {
     `SELECT COUNT(*) AS c FROM Registrations
      WHERE LOWER(TRIM(referral_code)) = LOWER(?) AND ${activeFilter}`
   );
-  const ownPass = db.prepare(
-    `SELECT registration_number, opaque_qr_token, registration_status, payment_status
-     FROM Registrations
-     WHERE is_mig_member = 1 AND LOWER(TRIM(mig_member_number)) = LOWER(?)
-       AND registration_status = 'CONFIRMED'
-     ORDER BY confirmed_at DESC, created_at DESC LIMIT 1`
-  );
+  const last10 = (v: unknown) => String(v || '').replace(/\D/g, '').slice(-10);
+  const regs = db
+    .prepare(
+      `SELECT registration_number, opaque_qr_token, registration_status, payment_status,
+              is_mig_member, mig_member_number, phone
+       FROM Registrations
+       WHERE registration_status != 'CANCELLED'
+       ORDER BY (registration_status = 'CONFIRMED') DESC, created_at DESC`
+    )
+    .all() as Record<string, any>[];
+  const passByNo = new Map<string, Record<string, any>>();
+  const passByPhone = new Map<string, Record<string, any>>();
+  for (const r of regs) {
+    if (r.is_mig_member === 1) {
+      const k = String(r.mig_member_number || '').trim().toLowerCase();
+      if (k && !passByNo.has(k)) passByNo.set(k, r);
+    }
+    const ph = last10(r.phone);
+    if (ph.length === 10 && !passByPhone.has(ph)) passByPhone.set(ph, r);
+  }
+  const ownPass = {
+    get: (no: string, mobile: string) =>
+      passByNo.get(no.toLowerCase()) || passByPhone.get(last10(mobile)),
+  };
 
   const rows = members.map((m) => {
     const no = String(m.membership_no || '').trim();
     const memberUses = (asMember.get(no) as { c: number }).c;
     const referralUses = (asReferral.get(no) as { c: number }).c;
-    const pass = ownPass.get(no) as Record<string, any> | undefined;
+    const pass = ownPass.get(no, String(m.mobile_number || ''));
     return {
       sr_no: m.sr_no,
       membership_no: no,
@@ -6051,7 +6068,13 @@ app.get('/api/integrations/sheet/members', (req: Request, res: Response) => {
       used_as_member: memberUses,
       used_as_referral: referralUses,
       registration_no: pass ? pass.registration_number : '',
-      pass_status: pass ? 'CONFIRMED' : 'NOT REGISTERED',
+      pass_status: !pass
+        ? 'NOT REGISTERED'
+        : pass.registration_status === 'CONFIRMED'
+          ? 'CONFIRMED'
+          : pass.registration_status === 'PENDING_PAYMENT'
+            ? 'PAYMENT PENDING'
+            : String(pass.registration_status),
       pass_link: pass ? `${appUrl}/?ticket=${pass.opaque_qr_token}` : '',
     };
   });
