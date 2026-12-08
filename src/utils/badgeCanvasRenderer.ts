@@ -16,8 +16,15 @@ export interface DelegateBadgeData {
 
 const imageCache = new Map<string, HTMLImageElement>();
 
+// Optional hook so the server (Node + @napi-rs/canvas) can supply images without a DOM.
+let customImageLoader: ((src: string) => Promise<any | null>) | null = null;
+export function setBadgeImageLoader(fn: ((src: string) => Promise<any | null>) | null) {
+  customImageLoader = fn;
+}
+
 function loadImage(src: string): Promise<HTMLImageElement | null> {
   if (!src) return Promise.resolve(null);
+  if (customImageLoader) return customImageLoader(src);
   if (imageCache.has(src)) {
     return Promise.resolve(imageCache.get(src)!);
   }

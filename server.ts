@@ -9,6 +9,7 @@ import tls from 'tls';
 import QRCode from 'qrcode';
 import dotenv from 'dotenv';
 import { INITIAL_BADGE_TEMPLATE } from './src/data/defaultBadgeTemplate.ts';
+import { renderPassPng, renderPassJpeg, jpegToPdf } from './server/passRenderer.ts';
 import { findCityCoordinates, INDIA_STATES_GEOMETRY } from './src/data/indiaGeoData.ts';
 
 dotenv.config();
@@ -1747,6 +1748,39 @@ function renderConfirmationEmailFromTemplate(vars: Record<string, string>): {
   return { subject, html };
 }
 
+const isPassUnlocked = (reg: Record<string, any>) =>
+  reg.registration_status === 'CONFIRMED' && reg.payment_status === 'PAID';
+
+async function buildPassInput(reg: Record<string, any>) {
+  const settings = getParsedEventSettings();
+  const qr = await QRCode.toDataURL(reg.opaque_qr_token, {
+    errorCorrectionLevel: 'H',
+    margin: 2,
+    width: 360,
+    color: { dark: '#120736', light: '#FFFFFF' },
+  });
+  return {
+    full_name: String(reg.full_name || ''),
+    company: String(reg.company || ''),
+    designation: String(reg.designation || ''),
+    city: String(reg.city || ''),
+    state: String(reg.state || ''),
+    category_name: String(reg.category_name_snapshot || 'Delegate'),
+    registration_number: String(reg.registration_number || ''),
+    profile_image_data: String(reg.profile_image_data || ''),
+    qr_code_data_url: qr,
+    event_dates: settings.dates_display,
+    event_title: settings.event_title,
+    migLogoUrl: settings.mig_logo_url,
+  };
+}
+
+/** Server-rendered entry pass as base64 PDF (no data: prefix). */
+async function buildPassPdfBase64(reg: Record<string, any>): Promise<string> {
+  const jpeg = await renderPassJpeg(await buildPassInput(reg));
+  return jpegToPdf(jpeg, 1080, 1080).toString('base64');
+}
+
 function sendTransactionalEmail(params: {
   registrationId: string;
   recipientEmail: string;
@@ -2133,15 +2167,33 @@ async function processCcavenueEncResponse(
       contact_email: settings.contact?.email || 'register@migindia.org',
     });
 
-    sendTransactionalEmail({
-      registrationId: regRow.id,
-      recipientEmail: regRow.email,
-      templateType: 'REGISTRATION_CONFIRMATION',
-      subject: renderedConfirmation.subject,
-      heading: `You're Confirmed for MIG BIZCON 2027!`,
-      bodyLines: [],
-      customHtml: renderedConfirmation.html,
-    });
+    void (async () => {
+      let pdfBase64 = '';
+      try {
+        const freshReg = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(regRow.id) as Record<string, any>;
+        pdfBase64 = await buildPassPdfBase64(freshReg);
+      } catch (err) {
+        console.error('Pass PDF generation failed:', err);
+      }
+      sendTransactionalEmail({
+        registrationId: regRow.id,
+        recipientEmail: regRow.email,
+        templateType: 'REGISTRATION_CONFIRMATION',
+        subject: renderedConfirmation.subject,
+        heading: `You're Confirmed for MIG BIZCON 2027!`,
+        bodyLines: [],
+        customHtml: renderedConfirmation.html,
+        pdfAttachment: pdfBase64
+          ? {
+              filename: `MIG_BIZCON_2027_${registrationNumber || 'Pass'}_Pass.pdf`,
+              base64: pdfBase64,
+            }
+          : undefined,
+      });
+      if (pdfBase64) {
+        db.prepare('UPDATE Registrations SET pass_email_sent = 1 WHERE id = ?').run(regRow.id);
+      }
+    })();
 
     void sendInteraktWhatsAppNotification({
       phone: String(regRow.phone || ''),
@@ -3547,7 +3599,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         `Dear ${regRow.full_name},`,
         `Your registration details for <strong>MIG BIZCON 2027</strong> (${regRow.category_name_snapshot}) have been recorded with status <code>PENDING_PAYMENT</code>.`,
         `Fee Breakdown: Pass ₹${baseFeeInr.toLocaleString('en-IN')} + Stay ₹${stayFeeInr.toLocaleString('en-IN')} + 18% GST ₹${gstAmountInr.toLocaleString('en-IN')} = <strong>Total ₹${lockedFeeInr.toLocaleString('en-IN')}</strong> (Order ID: <code>${paymentLinkInfo.referenceId}</code>).`,
-        `Please complete your payment via CCAvenue to confirm your registration and generate your QR Ticket and #IRegistered badges.`,
+        `Please complete your payment via CCAvenue to confirm your registration. Your entry pass is issued only after payment is confirmed: you will then receive it as a PDF by email, and you can also download it anytime from your delegate portal.`,
       ],
       ctaLabel: 'COMPLETE PAYMENT VIA CCAVENUE',
       ctaUrl: paymentLinkInfo.paymentLinkUrl,
@@ -3615,6 +3667,52 @@ app.post('/api/public/lookup-ticket', (req: Request, res: Response) => {
 });
 
 // Get Attendee Ticket, Payment Status, QR Code & Badge Template by Opaque Token
+// Entry pass as image / PDF (only after payment is confirmed)
+app.get('/api/tickets/:token/pass.png', async (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as Record<string, any> | undefined;
+  if (!reg) {
+    res.status(404).send('Entry pass not found.');
+    return;
+  }
+  if (!isPassUnlocked(reg)) {
+    res.status(403).send('Entry pass is available only after payment is confirmed.');
+    return;
+  }
+  try {
+    const png = await renderPassPng(await buildPassInput(reg));
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('Content-Disposition', `inline; filename="MIG_BIZCON_2027_${reg.registration_number || 'Pass'}.png"`);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(png);
+  } catch (err) {
+    console.error('Pass PNG render failed:', err);
+    res.status(500).send('Could not render entry pass.');
+  }
+});
+
+app.get('/api/tickets/:token/pass.pdf', async (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as Record<string, any> | undefined;
+  if (!reg) {
+    res.status(404).send('Entry pass not found.');
+    return;
+  }
+  if (!isPassUnlocked(reg)) {
+    res.status(403).send('Entry pass is available only after payment is confirmed.');
+    return;
+  }
+  try {
+    const pdf = Buffer.from(await buildPassPdfBase64(reg), 'base64');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="MIG_BIZCON_2027_${reg.registration_number || 'Pass'}_Pass.pdf"`);
+    res.send(pdf);
+  } catch (err) {
+    console.error('Pass PDF render failed:', err);
+    res.status(500).send('Could not render entry pass.');
+  }
+});
+
 app.get('/api/tickets/:token', async (req: Request, res: Response) => {
   const token = String(req.params.token || '').trim();
   const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as Record<string, any> | undefined;
@@ -4093,7 +4191,14 @@ app.post('/api/tickets/:token/send-pass-email', async (req: Request, res: Respon
     contact_email: settings.contact?.email || 'register@migindia.org',
   });
 
-  const pdfBase64 = typeof req.body?.pdfBase64 === 'string' ? req.body.pdfBase64 : '';
+  let pdfBase64 = typeof req.body?.pdfBase64 === 'string' ? req.body.pdfBase64 : '';
+  if (!pdfBase64) {
+    try {
+      pdfBase64 = await buildPassPdfBase64(reg);
+    } catch (err) {
+      console.error('Pass PDF generation failed:', err);
+    }
+  }
   sendTransactionalEmail({
     registrationId: reg.id,
     recipientEmail: reg.email,
@@ -4953,7 +5058,7 @@ app.delete(
 app.post(
   '/api/admin/registrations/:id/resend-email',
   requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
-  (req: Request, res: Response) => {
+  async (req: Request, res: Response) => {
     const session = (req as any).adminSession as AdminSession;
     const regId = String(req.params.id);
     const reg = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(regId) as Record<string, any> | undefined;
@@ -4966,6 +5071,12 @@ app.post(
     const ticketUrl = `${appUrl}/?ticket=${reg.opaque_qr_token}`;
 
     if (reg.registration_status === 'CONFIRMED' && reg.payment_status === 'PAID') {
+      let resendPdf = '';
+      try {
+        resendPdf = await buildPassPdfBase64(reg);
+      } catch (err) {
+        console.error('Pass PDF generation failed:', err);
+      }
       sendTransactionalEmail({
         registrationId: reg.id,
         recipientEmail: reg.email,
@@ -4979,6 +5090,9 @@ app.post(
         ],
         ctaLabel: 'ACCESS QR TICKET & #IREGISTERED BADGES',
         ctaUrl: ticketUrl,
+        pdfAttachment: resendPdf
+          ? { filename: `MIG_BIZCON_2027_${reg.registration_number || 'Pass'}_Pass.pdf`, base64: resendPdf }
+          : undefined,
       });
     } else {
       sendTransactionalEmail({
@@ -6075,7 +6189,10 @@ app.get('/api/integrations/sheet/members', (req: Request, res: Response) => {
           : pass.registration_status === 'PENDING_PAYMENT'
             ? 'PAYMENT PENDING'
             : String(pass.registration_status),
-      pass_link: pass ? `${appUrl}/?ticket=${pass.opaque_qr_token}` : '',
+      pass_link:
+        pass && pass.registration_status === 'CONFIRMED' && pass.payment_status === 'PAID'
+          ? `${appUrl}/api/tickets/${pass.opaque_qr_token}/pass.png`
+          : '',
     };
   });
 
@@ -6110,7 +6227,10 @@ app.get('/api/integrations/sheet/members', (req: Request, res: Response) => {
           : String(r.registration_status),
     registered_at: r.created_at,
     confirmed_at: r.confirmed_at || '',
-    pass_link: `${appUrl}/?ticket=${r.opaque_qr_token}`,
+    pass_link:
+      r.registration_status === 'CONFIRMED' && r.payment_status === 'PAID'
+        ? `${appUrl}/api/tickets/${r.opaque_qr_token}/pass.png`
+        : '',
   }));
 
   res.json({
