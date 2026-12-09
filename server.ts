@@ -3275,13 +3275,25 @@ app.get('/api/otp/config', (_req: Request, res: Response) => {
 });
 
 // Companion / fallback OTP sender & retry handler (supports both Mobile SMS and Email OTP)
+function sanitizeEmailInput(raw: unknown): string {
+  return String(raw || '')
+    .replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function isRelaxedEmail(raw: unknown): boolean {
+  const cleaned = sanitizeEmailInput(raw);
+  return /^[^@]+@[^@]+\.[^@]+$/.test(cleaned);
+}
+
 app.post('/api/otp/send-fallback', async (req: Request, res: Response) => {
   const rawIdentifier = String(req.body?.identifier || '').trim();
   const channel = String(req.body?.channel || '').trim();
   const normId = normalizeOtpIdentifier(rawIdentifier);
   const isEmailTarget = normId.includes('@');
 
-  if (!normId || (isEmailTarget ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normId) : normId.length < 10)) {
+  if (!normId || (isEmailTarget ? !isRelaxedEmail(normId) : normId.length < 10)) {
     res.status(400).json({
       error: 'Please enter a valid 10-digit mobile number (with country code 91) or email address.',
     });
@@ -3542,8 +3554,8 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       res.status(400).json({ error: 'Please enter your First Name and Last Name.' });
       return;
     }
-    const cleanEmail = String(email || '').trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    const cleanEmail = sanitizeEmailInput(email);
+    if (!isRelaxedEmail(cleanEmail)) {
       res.status(400).json({ error: 'Please enter a valid email address.' });
       return;
     }
@@ -4319,8 +4331,8 @@ app.patch('/api/tickets/:token/my-details', (req: Request, res: Response) => {
 
   let nextEmail = reg.email;
   if (email !== undefined) {
-    const cleanNextEmail = String(email).trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanNextEmail)) {
+    const cleanNextEmail = sanitizeEmailInput(email);
+    if (!isRelaxedEmail(cleanNextEmail)) {
       res.status(400).json({ error: 'Please enter a valid email address.' });
       return;
     }
@@ -4529,8 +4541,8 @@ const DEFAULT_AVATAR_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
 )}`;
 
 app.post('/api/user-auth/request-otp', (req: Request, res: Response) => {
-  const rawEmail = String(req.body?.email || '').trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+  const rawEmail = sanitizeEmailInput(req.body?.email);
+  if (!isRelaxedEmail(rawEmail)) {
     res.status(400).json({ error: 'Please enter a valid email address.' });
     return;
   }
@@ -4578,8 +4590,8 @@ app.post('/api/user-auth/request-otp', (req: Request, res: Response) => {
 });
 
 app.post(['/api/user-auth/verify-otp', '/api/user-auth/direct-login'], (req: Request, res: Response) => {
-  const rawEmail = String(req.body?.email || '').trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+  const rawEmail = sanitizeEmailInput(req.body?.email);
+  if (!isRelaxedEmail(rawEmail)) {
     res.status(400).json({ error: 'Please enter a valid registered email address.' });
     return;
   }
@@ -6726,9 +6738,9 @@ app.post(
     const cleanGroup = String(group_name || '').trim();
     const cleanName = String(booker_name || '').trim();
     const cleanPhone = String(booker_phone || '').trim();
-    const cleanEmail = String(booker_email || '').trim().toLowerCase();
+    const cleanEmail = sanitizeEmailInput(booker_email);
 
-    if (!cleanGroup || !cleanName || !cleanPhone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    if (!cleanGroup || !cleanName || !cleanPhone || !isRelaxedEmail(cleanEmail)) {
       res.status(400).json({
         error: 'Please enter Group Booking Name, Booker Name, Phone Number, and a valid Email.',
       });
@@ -7010,7 +7022,7 @@ app.post('/api/group-portal/members', (req: Request, res: Response) => {
     const middle_name = String(row.middle_name || '').trim();
     const last_name = String(row.last_name || '').trim();
     const phone = String(row.phone || '').trim();
-    const email = String(row.email || '').trim().toLowerCase();
+    const email = sanitizeEmailInput(row.email);
     const company = String(row.company || '').trim();
     const designation = String(row.designation || '').trim();
     const rowLabel = `Row ${idx + 1}`;
@@ -7021,7 +7033,7 @@ app.post('/api/group-portal/members', (req: Request, res: Response) => {
       });
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!isRelaxedEmail(email)) {
       res.status(400).json({ error: `${rowLabel}: Invalid email address (${email}).` });
       return;
     }

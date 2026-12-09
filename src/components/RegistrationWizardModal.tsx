@@ -480,7 +480,8 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       setError('Please enter your Last Name.');
       return false;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    const cleanedEmail = email.replace(/[\u200B-\u200D\uFEFF\u00A0]/g, '').trim();
+    if (!/^[^@]+@[^@]+\.[^@]+$/.test(cleanedEmail)) {
       setError('Please enter a valid email address.');
       return false;
     }
