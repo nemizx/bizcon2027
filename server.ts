@@ -2480,30 +2480,15 @@ function verifyMigMembershipCode(rawCode: string, mode: 'member' | 'referral') {
 
   const totalUses = usedAsMember + usedAsReferral;
 
-  if (mode === 'member') {
-    if (usedAsMember >= 1) {
-      return {
-        valid: false,
-        reason: 'ALREADY_USED_AS_MEMBER',
-        message:
-          'This MIG Membership Number has already been used for a member registration. If you are a family member, please enter this code in the referral code section on the next page while registering.',
-      };
-    }
-    if (totalUses >= 4) {
-      return {
-        valid: false,
-        reason: 'MAX_REDEMPTIONS',
-        message: 'This MIG Membership Number has reached the maximum number of redemptions (4).',
-      };
-    }
-  } else {
-    if (totalUses >= 4) {
-      return {
-        valid: false,
-        reason: 'MAX_REDEMPTIONS',
-        message: 'This referral code has reached the maximum number of redemptions (4).',
-      };
-    }
+  if (totalUses >= 4) {
+    return {
+      valid: false,
+      reason: 'MAX_REDEMPTIONS',
+      message:
+        mode === 'member'
+          ? 'This MIG Membership Number has reached the maximum number of redemptions (4).'
+          : 'This referral code has reached the maximum number of redemptions (4).',
+    };
   }
 
   const memberName = [member.first_name, member.last_name].filter(Boolean).join(' ').trim();
@@ -3399,7 +3384,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
     if (isMigMemberFlag) {
       const check = verifyMigMembershipCode(cleanMigMemberNumber, 'member');
       if (!check.valid) {
-        res.status(check.reason === 'ALREADY_USED_AS_MEMBER' || check.reason === 'MAX_REDEMPTIONS' ? 409 : 400).json({
+        res.status(check.reason === 'MAX_REDEMPTIONS' ? 409 : 400).json({
           error: check.message || 'Invalid MIG Membership Number.',
         });
         return;
@@ -6416,14 +6401,35 @@ app.get(
   (_req: Request, res: Response) => {
     const rows = db
       .prepare(
-        `SELECT id, first_name, middle_name, last_name, full_name, city, state, created_at, referral_code, referral_member_name, registration_status, payment_status
+        `SELECT id, first_name, middle_name, last_name, full_name, city, state, created_at,
+                is_mig_member, mig_member_number, referral_code, referral_member_name,
+                registration_status, payment_status
          FROM Registrations
-         WHERE referral_code != ''
+         WHERE referral_code != '' OR (is_mig_member = 1 AND mig_member_number != '')
          ORDER BY created_at DESC`
       )
       .all() as Record<string, any>[];
 
-    const counts = db
+    const migMembers = db
+      .prepare('SELECT membership_no, first_name, last_name FROM MigMembers')
+      .all() as { membership_no: string; first_name: string; last_name: string }[];
+    const memberNameMap = new Map(
+      migMembers.map((m) => [
+        String(m.membership_no || '').trim().toLowerCase(),
+        [m.first_name, m.last_name].filter(Boolean).join(' ').trim(),
+      ])
+    );
+
+    const memberCounts = db
+      .prepare(
+        `SELECT LOWER(TRIM(mig_member_number)) as code, COUNT(*) as cnt
+         FROM Registrations
+         WHERE is_mig_member = 1 AND mig_member_number != '' AND registration_status != 'CANCELLED' AND payment_status NOT IN ('FAILED', 'REFUNDED')
+         GROUP BY LOWER(TRIM(mig_member_number))`
+      )
+      .all() as { code: string; cnt: number }[];
+
+    const refCounts = db
       .prepare(
         `SELECT LOWER(TRIM(referral_code)) as code, COUNT(*) as cnt
          FROM Registrations
@@ -6431,12 +6437,28 @@ app.get(
          GROUP BY LOWER(TRIM(referral_code))`
       )
       .all() as { code: string; cnt: number }[];
-    const countMap = new Map(counts.map((c) => [c.code, c.cnt]));
 
-    const referrals = rows.map((r) => ({
-      ...r,
-      no_of_referrals: countMap.get(String(r.referral_code || '').trim().toLowerCase()) || 0,
-    }));
+    const countMap = new Map<string, number>();
+    for (const c of memberCounts) {
+      countMap.set(c.code, (countMap.get(c.code) || 0) + c.cnt);
+    }
+    for (const c of refCounts) {
+      countMap.set(c.code, (countMap.get(c.code) || 0) + c.cnt);
+    }
+
+    const referrals = rows.map((r) => {
+      const usedCode = String(r.referral_code || r.mig_member_number || '').trim();
+      const key = usedCode.toLowerCase();
+      const resolvedMemberName =
+        String(r.referral_member_name || '').trim() || memberNameMap.get(key) || '';
+      return {
+        ...r,
+        referral_code: usedCode,
+        referral_member_name: resolvedMemberName,
+        usage_type: r.referral_code ? 'Referral Code' : 'MIG Member',
+        no_of_referrals: countMap.get(key) || 0,
+      };
+    });
 
     res.json({ referrals });
   }
