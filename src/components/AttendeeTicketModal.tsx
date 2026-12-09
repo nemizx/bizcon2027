@@ -11,6 +11,7 @@ import {
   downloadBadgeAsPdf,
   downloadCompanyGstInvoicePdf,
 } from '../utils/pdfGenerator';
+import { downloadExcelXlsx, parseSpreadsheetFile } from '../utils/xlsxExporter';
 import {
   BizconLogoLockup,
   MigOfficialCrest,
@@ -33,12 +34,18 @@ import {
   MessageCircle,
   Linkedin,
   Facebook,
+  Users,
+  Upload,
+  Plus,
+  Trash2,
+  Building2,
 } from 'lucide-react';
 
 interface AttendeeTicketModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialToken: string | null;
+  initialAuthMode?: 'LOOKUP' | 'OTP' | 'GROUP';
   settings: EventSettings;
   sessions: ProgramSession[];
   onDataUpdated: () => void;
@@ -53,6 +60,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   isOpen,
   onClose,
   initialToken,
+  initialAuthMode,
   settings,
   sessions: propSessions,
   onDataUpdated,
@@ -85,12 +93,49 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   const [detailCompanyLegalName, setDetailCompanyLegalName] = useState<string>('');
   const [detailBillingAddress, setDetailBillingAddress] = useState<string>('');
 
-  // Sign-In State: Email + Registration ID / Mobile (primary) or Email OTP via SMTP
-  const [authMode, setAuthMode] = useState<'LOOKUP' | 'OTP'>('LOOKUP');
+  // Sign-In State: Email + Registration ID / Mobile (primary), Email OTP, or Group Booking
+  const [authMode, setAuthMode] = useState<'LOOKUP' | 'OTP' | 'GROUP'>(
+    initialAuthMode || 'LOOKUP'
+  );
   const [otpEmail, setOtpEmail] = useState<string>('');
   const [otpCode, setOtpCode] = useState<string>('');
   const [otpSent, setOtpSent] = useState<boolean>(false);
   const [sendingOtp, setSendingOtp] = useState<boolean>(false);
+
+  // Group Booking Portal State
+  const [groupUsername, setGroupUsername] = useState<string>('');
+  const [groupPassword, setGroupPassword] = useState<string>('');
+  const [groupSession, setGroupSession] = useState<any>(null);
+  const [groupMembers, setGroupMembers] = useState<any[]>([]);
+  const [groupRemainingSeats, setGroupRemainingSeats] = useState<number>(0);
+  const [groupInputMode, setGroupInputMode] = useState<'MANUAL' | 'EXCEL'>('MANUAL');
+  const [groupStep, setGroupStep] = useState<1 | 2>(1);
+  const [groupDraftRows, setGroupDraftRows] = useState<
+    {
+      first_name: string;
+      middle_name: string;
+      last_name: string;
+      phone: string;
+      email: string;
+      company: string;
+      designation: string;
+    }[]
+  >([
+    {
+      first_name: '',
+      middle_name: '',
+      last_name: '',
+      phone: '',
+      email: '',
+      company: '',
+      designation: '',
+    },
+  ]);
+  const [groupSubmitting, setGroupSubmitting] = useState<boolean>(false);
+
+  // Individual Stay Add-On Checkout State (for group delegates or NONE stay)
+  const [selectedAddOnStay, setSelectedAddOnStay] = useState<string>('');
+  const [payingAddOnStay, setPayingAddOnStay] = useState<boolean>(false);
 
   // Primary Lookup State (Email + Registration Number or Mobile Phone)
   const [lookupEmail, setLookupEmail] = useState<string>('');
@@ -111,6 +156,12 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   useEffect(() => {
     setSessions(propSessions || []);
   }, [propSessions]);
+
+  useEffect(() => {
+    if (isOpen && initialAuthMode) {
+      setAuthMode(initialAuthMode);
+    }
+  }, [isOpen, initialAuthMode]);
 
   useEffect(() => {
     if (initialToken) {
@@ -332,6 +383,161 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
     }
   };
 
+  const handleGroupPortalLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setStatusBanner('');
+    setGroupSubmitting(true);
+    try {
+      const res = await fetch('/api/group-portal/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: groupUsername.trim(),
+          password: groupPassword.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Invalid Group Booking credentials.');
+      } else {
+        setGroupSession(data.group);
+        setGroupMembers(data.members || []);
+        setGroupRemainingSeats(data.remainingSeats ?? 0);
+        setGroupStep(1);
+      }
+    } catch {
+      setError('Network error signing into Group Booking portal.');
+    } finally {
+      setGroupSubmitting(false);
+    }
+  };
+
+  const handleGroupExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    try {
+      const rows = await parseSpreadsheetFile(file);
+      const parsed = rows
+        .map((r) => ({
+          first_name: String(r['First Name'] || r['first_name'] || '').trim(),
+          middle_name: String(r['Middle Name'] || r['middle_name'] || '').trim(),
+          last_name: String(r['Last Name'] || r['last_name'] || '').trim(),
+          phone: String(r['Phone'] || r['Phone Number'] || r['Mobile'] || r['phone'] || '').trim(),
+          email: String(r['Email'] || r['Email ID'] || r['email'] || '').trim(),
+          company: String(r['Company'] || r['Company Name'] || r['company'] || '').trim(),
+          designation: String(r['Designation'] || r['designation'] || '').trim(),
+        }))
+        .filter((r) => r.first_name || r.email || r.phone);
+
+      if (parsed.length === 0) {
+        setError('No valid delegate rows found in the uploaded spreadsheet.');
+      } else {
+        setGroupDraftRows(parsed);
+        setStatusBanner(`Loaded ${parsed.length} delegate row(s) from ${file.name}. Review and continue.`);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Unable to read spreadsheet.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleConfirmGroupDelegates = async () => {
+    setError('');
+    setStatusBanner('');
+    setGroupSubmitting(true);
+    try {
+      const res = await fetch('/api/group-portal/members', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: groupUsername.trim(),
+          password: groupPassword.trim(),
+          members: groupDraftRows,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Failed to register group delegates.');
+        setGroupStep(1);
+      } else {
+        setGroupMembers(data.members || []);
+        setGroupRemainingSeats(data.remainingSeats ?? 0);
+        setGroupDraftRows([
+          {
+            first_name: '',
+            middle_name: '',
+            last_name: '',
+            phone: '',
+            email: '',
+            company: '',
+            designation: '',
+          },
+        ]);
+        setGroupStep(1);
+        setStatusBanner(
+          `Successfully registered ${data.addedCount} delegate(s)! Confirmation emails with My Pass instructions have been sent.`
+        );
+        onDataUpdated();
+      }
+    } catch {
+      setError('Network error registering delegates.');
+    } finally {
+      setGroupSubmitting(false);
+    }
+  };
+
+  const handleBookStayAddOn = async () => {
+    if (!ticket || !selectedAddOnStay) return;
+    setError('');
+    setStatusBanner('');
+    setPayingAddOnStay(true);
+    try {
+      const res = await fetch(
+        `/api/tickets/${encodeURIComponent(ticket.opaque_qr_token)}/stay-checkout`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stayOption: selectedAddOnStay }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Unable to book stay option.');
+        return;
+      }
+      if (data.testConfirmed) {
+        setStatusBanner('Stay option confirmed and added to your pass & GST invoice!');
+        await fetchTicket(ticket.opaque_qr_token);
+        onDataUpdated();
+        return;
+      }
+      if (data.ccavenue?.actionUrl) {
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = data.ccavenue.actionUrl;
+        const encInput = document.createElement('input');
+        encInput.type = 'hidden';
+        encInput.name = 'encRequest';
+        encInput.value = data.ccavenue.encRequest;
+        const accInput = document.createElement('input');
+        accInput.type = 'hidden';
+        accInput.name = 'access_code';
+        accInput.value = data.ccavenue.accessCode;
+        form.appendChild(encInput);
+        form.appendChild(accInput);
+        document.body.appendChild(form);
+        form.submit();
+      }
+    } catch {
+      setError('Network error while booking stay.');
+    } finally {
+      setPayingAddOnStay(false);
+    }
+  };
+
   const handleLookupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -356,6 +562,161 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
       setError(err?.message || 'Lookup failed.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGroupPortalLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setStatusBanner('');
+    setGroupSubmitting(true);
+    try {
+      const res = await fetch('/api/group-portal/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: groupUsername.trim(),
+          password: groupPassword.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Invalid Group Booking credentials.');
+      } else {
+        setGroupSession(data.group);
+        setGroupMembers(data.members || []);
+        setGroupRemainingSeats(data.remainingSeats ?? 0);
+        setGroupStep(1);
+      }
+    } catch {
+      setError('Network error signing into Group Booking portal.');
+    } finally {
+      setGroupSubmitting(false);
+    }
+  };
+
+  const handleGroupExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError('');
+    try {
+      const rows = await parseSpreadsheetFile(file);
+      const parsed = rows
+        .map((r) => ({
+          first_name: String(r['First Name'] || r['first_name'] || '').trim(),
+          middle_name: String(r['Middle Name'] || r['middle_name'] || '').trim(),
+          last_name: String(r['Last Name'] || r['last_name'] || '').trim(),
+          phone: String(r['Phone'] || r['Phone Number'] || r['Mobile'] || r['phone'] || '').trim(),
+          email: String(r['Email'] || r['Email ID'] || r['email'] || '').trim(),
+          company: String(r['Company'] || r['Company Name'] || r['company'] || '').trim(),
+          designation: String(r['Designation'] || r['designation'] || '').trim(),
+        }))
+        .filter((r) => r.first_name || r.email || r.phone);
+
+      if (parsed.length === 0) {
+        setError('No valid delegate rows found in the uploaded spreadsheet.');
+      } else {
+        setGroupDraftRows(parsed);
+        setStatusBanner(`Loaded ${parsed.length} delegate row(s) from ${file.name}. Review and continue.`);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Unable to read spreadsheet.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleConfirmGroupDelegates = async () => {
+    setError('');
+    setStatusBanner('');
+    setGroupSubmitting(true);
+    try {
+      const res = await fetch('/api/group-portal/members', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: groupUsername.trim(),
+          password: groupPassword.trim(),
+          members: groupDraftRows,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Failed to register group delegates.');
+        setGroupStep(1);
+      } else {
+        setGroupMembers(data.members || []);
+        setGroupRemainingSeats(data.remainingSeats ?? 0);
+        setGroupDraftRows([
+          {
+            first_name: '',
+            middle_name: '',
+            last_name: '',
+            phone: '',
+            email: '',
+            company: '',
+            designation: '',
+          },
+        ]);
+        setGroupStep(1);
+        setStatusBanner(
+          `Successfully registered ${data.addedCount} delegate(s)! Confirmation emails with My Pass instructions have been sent.`
+        );
+        onDataUpdated();
+      }
+    } catch {
+      setError('Network error registering delegates.');
+    } finally {
+      setGroupSubmitting(false);
+    }
+  };
+
+  const handleBookStayAddOn = async () => {
+    if (!ticket || !selectedAddOnStay) return;
+    setError('');
+    setStatusBanner('');
+    setPayingAddOnStay(true);
+    try {
+      const res = await fetch(
+        `/api/tickets/${encodeURIComponent(ticket.opaque_qr_token)}/stay-checkout`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ stayOption: selectedAddOnStay }),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Unable to book stay option.');
+        return;
+      }
+      if (data.testConfirmed) {
+        setStatusBanner('Stay option confirmed and added to your pass & GST invoice!');
+        await fetchTicket(ticket.opaque_qr_token);
+        onDataUpdated();
+        return;
+      }
+      if (data.ccavenue?.actionUrl) {
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = data.ccavenue.actionUrl;
+        const encInput = document.createElement('input');
+        encInput.type = 'hidden';
+        encInput.name = 'encRequest';
+        encInput.value = data.ccavenue.encRequest;
+        const accInput = document.createElement('input');
+        accInput.type = 'hidden';
+        accInput.name = 'access_code';
+        accInput.value = data.ccavenue.accessCode;
+        form.appendChild(encInput);
+        form.appendChild(accInput);
+        document.body.appendChild(form);
+        form.submit();
+      }
+    } catch {
+      setError('Network error while booking stay.');
+    } finally {
+      setPayingAddOnStay(false);
     }
   };
 
@@ -778,14 +1139,23 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
             </div>
           )}
 
-          {/* VIEW 1: LOGIN PAGE (USER DIRECT EMAIL SIGN-IN OR SITE ADMIN SWITCH) */}
+          {/* VIEW 1: LOGIN PAGE (DELEGATE PASS, SITE ADMIN, OR GROUP BOOKING) */}
           {!token && !loading && (
-            <div className="max-w-md mx-auto py-4 space-y-5">
-              {/* Role Switcher: User vs Site Admin */}
-              <div className="grid grid-cols-2 bg-[#190A47] border border-[#00AEEF]/35 p-1 rounded">
+            <div className={`${authMode === 'GROUP' && groupSession ? 'max-w-4xl' : 'max-w-md'} mx-auto py-4 space-y-5`}>
+              {/* 3-Tab Switcher: Delegate Pass | Site Admin | Group Booking */}
+              <div className="grid grid-cols-3 bg-[#190A47] border border-[#00AEEF]/35 p-1 rounded gap-1">
                 <button
                   type="button"
-                  className="py-2 text-xs font-extrabold uppercase tracking-wider rounded bg-[#00AEEF] text-[#0B0426]"
+                  onClick={() => {
+                    setError('');
+                    setStatusBanner('');
+                    if (authMode === 'GROUP') setAuthMode('LOOKUP');
+                  }}
+                  className={`py-2 text-[11px] sm:text-xs font-extrabold uppercase tracking-wider rounded cursor-pointer ${
+                    authMode !== 'GROUP'
+                      ? 'bg-[#00AEEF] text-[#0B0426]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
                 >
                   Delegate Pass
                 </button>
@@ -795,130 +1165,574 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                     onClose();
                     onSwitchToAdminLogin?.();
                   }}
-                  className="py-2 text-xs font-extrabold uppercase tracking-wider rounded text-slate-300 hover:text-white"
+                  className="py-2 text-[11px] sm:text-xs font-extrabold uppercase tracking-wider rounded text-slate-300 hover:text-white cursor-pointer"
                 >
                   Site Admin
                 </button>
-              </div>
-
-              <div className="text-center">
-                <Mail className="w-10 h-10 text-[#00AEEF] mx-auto mb-2" />
-                <h3 className="font-display text-3xl font-extrabold uppercase text-white">
-                  MY PASS · DELEGATE SIGN IN
-                </h3>
-                <p className="text-xs text-slate-300 mt-1">
-                  {authMode === 'LOOKUP'
-                    ? 'Enter your registered email and Registration Number (or Mobile Phone) to view your pass'
-                    : 'Sign in with a 6-digit One-Time Passcode sent to your registered email'}
-                </p>
-              </div>
-
-              {authMode === 'LOOKUP' ? (
-                <form onSubmit={handleLookupSubmit} className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
-                      Registered Email Address
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={lookupEmail}
-                      onChange={(e) => setLookupEmail(e.target.value)}
-                      placeholder="name@company.com"
-                      className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
-                      Registration Number or Mobile Phone
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={lookupPhoneOrId}
-                      onChange={(e) => setLookupPhoneOrId(e.target.value)}
-                      placeholder="MIG27-1001 or 9822012345"
-                      className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <KeyRound className="w-4 h-4" />
-                    OPEN MY PASS &gt;&gt;
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={otpSent ? handleVerifyOtp : handleRequestOtp} className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
-                      Registered Email Address
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={otpEmail}
-                      onChange={(e) => {
-                        setOtpEmail(e.target.value);
-                        if (otpSent) {
-                          setOtpSent(false);
-                          setOtpCode('');
-                        }
-                      }}
-                      placeholder="name@company.com"
-                      className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
-                    />
-                  </div>
-
-                  {otpSent && (
-                    <div>
-                      <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
-                        6-Digit Email OTP
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        required
-                        maxLength={6}
-                        value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                        placeholder="Enter 6-digit OTP"
-                        className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white font-mono tracking-widest focus:outline-none focus:border-[#00AEEF]"
-                      />
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={sendingOtp}
-                    className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-60 text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Mail className="w-4 h-4" />
-                    {otpSent
-                      ? 'VERIFY OTP & OPEN PASS >>'
-                      : sendingOtp
-                      ? 'SENDING OTP...'
-                      : 'SEND OTP TO EMAIL >>'}
-                  </button>
-                </form>
-              )}
-
-              <div className="pt-2 border-t border-white/10 text-center">
                 <button
                   type="button"
                   onClick={() => {
                     setError('');
                     setStatusBanner('');
-                    setAuthMode(authMode === 'LOOKUP' ? 'OTP' : 'LOOKUP');
+                    setAuthMode('GROUP');
                   }}
-                  className="text-xs text-[#00AEEF] hover:underline cursor-pointer"
+                  className={`py-2 text-[11px] sm:text-xs font-extrabold uppercase tracking-wider rounded cursor-pointer ${
+                    authMode === 'GROUP'
+                      ? 'bg-[#00AEEF] text-[#0B0426]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
                 >
-                  {authMode === 'LOOKUP'
-                    ? 'Forgot Registration Number? Sign in with Email OTP'
-                    : 'Sign in with Email + Registration Number / Mobile'}
+                  Group Booking
                 </button>
               </div>
+
+              {authMode === 'GROUP' ? (
+                !groupSession ? (
+                  <div className="space-y-4">
+                    <div className="text-center">
+                      <Users className="w-10 h-10 text-[#00AEEF] mx-auto mb-2" />
+                      <h3 className="font-display text-3xl font-extrabold uppercase text-white">
+                        GROUP BOOKING PORTAL
+                      </h3>
+                      <p className="text-xs text-slate-300 mt-1">
+                        Enter the Group Login ID &amp; Password emailed to you after payment
+                      </p>
+                    </div>
+                    <form onSubmit={handleGroupPortalLogin} className="space-y-4">
+                      <div>
+                        <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                          Group Login ID
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={groupUsername}
+                          onChange={(e) => setGroupUsername(e.target.value)}
+                          placeholder="MIGGRP-1001"
+                          className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-[#00AEEF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                          Password
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          value={groupPassword}
+                          onChange={(e) => setGroupPassword(e.target.value)}
+                          placeholder="Enter portal password"
+                          className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-[#00AEEF]"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={groupSubmitting}
+                        className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-60 text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors cursor-pointer"
+                      >
+                        {groupSubmitting ? 'SIGNING IN...' : 'OPEN GROUP PORTAL >>'}
+                      </button>
+                    </form>
+                  </div>
+                ) : (
+                  <div className="space-y-6">
+                    <div className="bg-[#1C0B50] border border-[#00AEEF]/40 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-[11px] font-mono uppercase text-[#00AEEF]">
+                          {groupSession.portal_username} · GROUP BOOKING PORTAL
+                        </div>
+                        <h3 className="font-display text-2xl sm:text-3xl font-extrabold uppercase text-white">
+                          {groupSession.group_name}
+                        </h3>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <div className="bg-[#120636] border border-[#CCFF00]/40 rounded px-3 py-1.5 text-right font-mono">
+                          <div className="text-[10px] text-slate-400 uppercase">Registered</div>
+                          <div className="text-sm font-bold text-[#CCFF00]">
+                            {groupMembers.length} / {groupSession.member_count} ({groupRemainingSeats} left)
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGroupSession(null);
+                            setGroupMembers([]);
+                          }}
+                          className="px-3 py-2 bg-white/5 hover:bg-white/10 text-xs text-slate-200 rounded cursor-pointer"
+                        >
+                          Sign Out
+                        </button>
+                      </div>
+                    </div>
+
+                    {groupRemainingSeats > 0 && (
+                      <div className="bg-[#170942] border border-[#00AEEF]/35 rounded-lg p-5 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2 text-xs font-mono uppercase">
+                            <span
+                              className={`px-2.5 py-1 rounded font-bold ${
+                                groupStep === 1 ? 'bg-[#00AEEF] text-[#0B0426]' : 'bg-[#1D0D52] text-[#CCFF00]'
+                              }`}
+                            >
+                              1. Enter Delegates
+                            </span>
+                            <span className="text-slate-500">&rarr;</span>
+                            <span
+                              className={`px-2.5 py-1 rounded font-bold ${
+                                groupStep === 2 ? 'bg-[#00AEEF] text-[#0B0426]' : 'bg-[#120636] text-slate-400'
+                              }`}
+                            >
+                              2. Confirm Registration
+                            </span>
+                          </div>
+
+                          {groupStep === 1 && (
+                            <div className="flex gap-2 text-xs">
+                              <button
+                                type="button"
+                                onClick={() => setGroupInputMode('MANUAL')}
+                                className={`px-3 py-1.5 rounded font-bold cursor-pointer ${
+                                  groupInputMode === 'MANUAL'
+                                    ? 'bg-[#00AEEF] text-[#0B0426]'
+                                    : 'bg-[#120636] text-slate-300 border border-white/15'
+                                }`}
+                              >
+                                Line by Line
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setGroupInputMode('EXCEL')}
+                                className={`px-3 py-1.5 rounded font-bold cursor-pointer ${
+                                  groupInputMode === 'EXCEL'
+                                    ? 'bg-[#00AEEF] text-[#0B0426]'
+                                    : 'bg-[#120636] text-slate-300 border border-white/15'
+                                }`}
+                              >
+                                Upload Excel
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {groupStep === 1 ? (
+                          <>
+                            {groupInputMode === 'EXCEL' && (
+                              <div className="bg-[#120636] border border-dashed border-[#00AEEF]/50 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                                <div>
+                                  <div className="font-bold text-white">
+                                    Upload Excel (.xlsx / .csv) with delegate details
+                                  </div>
+                                  <div className="text-slate-400">
+                                    Columns: First Name | Middle Name | Last Name | Phone | Email | Company | Designation
+                                  </div>
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      downloadExcelXlsx(
+                                        [
+                                          {
+                                            'First Name': 'Aarav',
+                                            'Middle Name': '',
+                                            'Last Name': 'Sharma',
+                                            Phone: '9822011122',
+                                            Email: 'aarav@company.com',
+                                            Company: groupSession.group_name,
+                                            Designation: 'Director',
+                                          },
+                                        ],
+                                        'Group_Delegates_Format.xlsx',
+                                        'Delegates'
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#1D0D52] border border-[#00AEEF]/40 text-[#00AEEF] font-bold rounded cursor-pointer"
+                                  >
+                                    <Download className="w-3.5 h-3.5" /> Download Format
+                                  </button>
+                                  <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#00AEEF] text-[#0B0426] font-extrabold rounded cursor-pointer">
+                                    <Upload className="w-3.5 h-3.5" /> Choose File
+                                    <input
+                                      type="file"
+                                      accept=".xlsx,.csv"
+                                      onChange={handleGroupExcelUpload}
+                                      className="hidden"
+                                    />
+                                  </label>
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="space-y-3">
+                              {groupDraftRows.map((row, idx) => (
+                                <div
+                                  key={idx}
+                                  className="bg-[#120636] border border-white/15 rounded p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs"
+                                >
+                                  <input
+                                    type="text"
+                                    placeholder="First Name *"
+                                    value={row.first_name}
+                                    onChange={(e) =>
+                                      setGroupDraftRows((prev) =>
+                                        prev.map((r, i) => (i === idx ? { ...r, first_name: e.target.value } : r))
+                                      )
+                                    }
+                                    className="bg-[#190A47] border border-white/20 rounded px-2.5 py-2 text-white"
+                                  />
+                                  <input
+                                    type="text"
+                                    placeholder="Middle Name"
+                                    value={row.middle_name}
+                                    onChange={(e) =>
+                                      setGroupDraftRows((prev) =>
+                                        prev.map((r, i) => (i === idx ? { ...r, middle_name: e.target.value } : r))
+                                      )
+                                    }
+                                    className="bg-[#190A47] border border-white/20 rounded px-2.5 py-2 text-white"
+                                  />
+                                  <input
+                                    type="text"
+                                    placeholder="Last Name *"
+                                    value={row.last_name}
+                                    onChange={(e) =>
+                                      setGroupDraftRows((prev) =>
+                                        prev.map((r, i) => (i === idx ? { ...r, last_name: e.target.value } : r))
+                                      )
+                                    }
+                                    className="bg-[#190A47] border border-white/20 rounded px-2.5 py-2 text-white"
+                                  />
+                                  <input
+                                    type="tel"
+                                    placeholder="Phone Number *"
+                                    value={row.phone}
+                                    onChange={(e) =>
+                                      setGroupDraftRows((prev) =>
+                                        prev.map((r, i) => (i === idx ? { ...r, phone: e.target.value } : r))
+                                      )
+                                    }
+                                    className="bg-[#190A47] border border-white/20 rounded px-2.5 py-2 text-white"
+                                  />
+                                  <input
+                                    type="email"
+                                    placeholder="Email ID *"
+                                    value={row.email}
+                                    onChange={(e) =>
+                                      setGroupDraftRows((prev) =>
+                                        prev.map((r, i) => (i === idx ? { ...r, email: e.target.value } : r))
+                                      )
+                                    }
+                                    className="bg-[#190A47] border border-white/20 rounded px-2.5 py-2 text-white"
+                                  />
+                                  <input
+                                    type="text"
+                                    placeholder="Company Name *"
+                                    value={row.company}
+                                    onChange={(e) =>
+                                      setGroupDraftRows((prev) =>
+                                        prev.map((r, i) => (i === idx ? { ...r, company: e.target.value } : r))
+                                      )
+                                    }
+                                    className="bg-[#190A47] border border-white/20 rounded px-2.5 py-2 text-white"
+                                  />
+                                  <input
+                                    type="text"
+                                    placeholder="Designation *"
+                                    value={row.designation}
+                                    onChange={(e) =>
+                                      setGroupDraftRows((prev) =>
+                                        prev.map((r, i) => (i === idx ? { ...r, designation: e.target.value } : r))
+                                      )
+                                    }
+                                    className="bg-[#190A47] border border-white/20 rounded px-2.5 py-2 text-white"
+                                  />
+                                  <div className="flex items-center justify-end">
+                                    {groupDraftRows.length > 1 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setGroupDraftRows((prev) => prev.filter((_, i) => i !== idx))
+                                        }
+                                        className="inline-flex items-center gap-1 text-rose-400 hover:text-rose-300 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" /> Remove
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <button
+                                type="button"
+                                disabled={groupDraftRows.length >= groupRemainingSeats}
+                                onClick={() =>
+                                  setGroupDraftRows((prev) => [
+                                    ...prev,
+                                    {
+                                      first_name: '',
+                                      middle_name: '',
+                                      last_name: '',
+                                      phone: '',
+                                      email: '',
+                                      company: '',
+                                      designation: '',
+                                    },
+                                  ])
+                                }
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#190A47] border border-[#00AEEF]/40 text-[#00AEEF] text-xs font-bold rounded disabled:opacity-40 cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" /> Add Another Delegate
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setError('');
+                                  const invalid = groupDraftRows.some(
+                                    (r) =>
+                                      !r.first_name.trim() ||
+                                      !r.last_name.trim() ||
+                                      !r.phone.trim() ||
+                                      !r.email.trim() ||
+                                      !r.company.trim() ||
+                                      !r.designation.trim()
+                                  );
+                                  if (invalid) {
+                                    setError(
+                                      'Please complete First Name, Last Name, Phone, Email, Company, and Designation for all rows.'
+                                    );
+                                    return;
+                                  }
+                                  if (groupDraftRows.length > groupRemainingSeats) {
+                                    setError(`Only ${groupRemainingSeats} seat(s) remaining in this group booking.`);
+                                    return;
+                                  }
+                                  setGroupStep(2);
+                                }}
+                                className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                              >
+                                NEXT: REVIEW &amp; CONFIRM ({groupDraftRows.length}) &gt;&gt;
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="space-y-4">
+                            <div className="text-xs text-slate-300">
+                              Confirming <strong className="text-white">{groupDraftRows.length}</strong> delegate(s). Each delegate will be registered with an initials badge and receive their pass &amp; GST invoice instructions via email.
+                            </div>
+                            <div className="overflow-x-auto border border-white/10 rounded">
+                              <table className="w-full text-left text-xs">
+                                <thead className="bg-[#120636] text-slate-300 font-mono uppercase">
+                                  <tr>
+                                    <th className="py-2 px-3">Name</th>
+                                    <th className="py-2 px-3">Phone</th>
+                                    <th className="py-2 px-3">Email</th>
+                                    <th className="py-2 px-3">Company &amp; Designation</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-white/10">
+                                  {groupDraftRows.map((r, i) => (
+                                    <tr key={i}>
+                                      <td className="py-2 px-3 text-white font-bold">
+                                        {[r.first_name, r.middle_name, r.last_name].filter(Boolean).join(' ')}
+                                      </td>
+                                      <td className="py-2 px-3 font-mono text-slate-300">{r.phone}</td>
+                                      <td className="py-2 px-3 text-slate-300">{r.email}</td>
+                                      <td className="py-2 px-3 text-slate-300">
+                                        {r.company} · {r.designation}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                            <div className="flex items-center justify-between gap-3">
+                              <button
+                                type="button"
+                                onClick={() => setGroupStep(1)}
+                                className="px-4 py-2 bg-white/10 text-white text-xs font-bold rounded cursor-pointer"
+                              >
+                                Back to Edit
+                              </button>
+                              <button
+                                type="button"
+                                disabled={groupSubmitting}
+                                onClick={handleConfirmGroupDelegates}
+                                className="px-6 py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] disabled:opacity-60 text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                              >
+                                {groupSubmitting ? 'REGISTERING...' : 'CONFIRM & REGISTER DELEGATES >>'}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Registered Group Delegates Table */}
+                    <div className="bg-[#170942] border border-white/15 rounded-lg overflow-x-auto">
+                      <div className="px-4 py-3 border-b border-white/10 text-xs font-mono uppercase text-[#00AEEF]">
+                        Registered Group Delegates ({groupMembers.length} / {groupSession.member_count})
+                      </div>
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#120636] text-slate-400 font-mono uppercase">
+                          <tr>
+                            <th className="py-2.5 px-3">Pass ID</th>
+                            <th className="py-2.5 px-3">Name</th>
+                            <th className="py-2.5 px-3">Phone &amp; Email</th>
+                            <th className="py-2.5 px-3">Company &amp; Designation</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/10">
+                          {groupMembers.length === 0 ? (
+                            <tr>
+                              <td colSpan={4} className="py-6 text-center text-slate-400">
+                                No delegates added yet.
+                              </td>
+                            </tr>
+                          ) : (
+                            groupMembers.map((m) => (
+                              <tr key={m.id}>
+                                <td className="py-2.5 px-3 font-mono font-bold text-[#CCFF00]">
+                                  {m.registration_number}
+                                </td>
+                                <td className="py-2.5 px-3 font-bold text-white">{m.full_name}</td>
+                                <td className="py-2.5 px-3 text-slate-300 font-mono">
+                                  {m.phone} · {m.email}
+                                </td>
+                                <td className="py-2.5 px-3 text-slate-300">
+                                  {m.company} · {m.designation}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )
+              ) : (
+                <>
+                  <div className="text-center">
+                    <Mail className="w-10 h-10 text-[#00AEEF] mx-auto mb-2" />
+                    <h3 className="font-display text-3xl font-extrabold uppercase text-white">
+                      MY PASS · DELEGATE SIGN IN
+                    </h3>
+                    <p className="text-xs text-slate-300 mt-1">
+                      {authMode === 'LOOKUP'
+                        ? 'Enter your registered email and Registration Number (or Mobile Phone) to view your pass'
+                        : 'Sign in with a 6-digit One-Time Passcode sent to your registered email'}
+                    </p>
+                  </div>
+
+                  {authMode === 'LOOKUP' ? (
+                    <form onSubmit={handleLookupSubmit} className="space-y-4">
+                      <div>
+                        <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                          Registered Email Address
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          value={lookupEmail}
+                          onChange={(e) => setLookupEmail(e.target.value)}
+                          placeholder="name@company.com"
+                          className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                          Registration Number or Mobile Phone
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={lookupPhoneOrId}
+                          onChange={(e) => setLookupPhoneOrId(e.target.value)}
+                          placeholder="MIG27-1001 or 9822012345"
+                          className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <KeyRound className="w-4 h-4" />
+                        OPEN MY PASS &gt;&gt;
+                      </button>
+                    </form>
+                  ) : (
+                    <form onSubmit={otpSent ? handleVerifyOtp : handleRequestOtp} className="space-y-4">
+                      <div>
+                        <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                          Registered Email Address
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          value={otpEmail}
+                          onChange={(e) => {
+                            setOtpEmail(e.target.value);
+                            if (otpSent) {
+                              setOtpSent(false);
+                              setOtpCode('');
+                            }
+                          }}
+                          placeholder="name@company.com"
+                          className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
+                        />
+                      </div>
+
+                      {otpSent && (
+                        <div>
+                          <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                            6-Digit Email OTP
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            required
+                            maxLength={6}
+                            value={otpCode}
+                            onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                            placeholder="Enter 6-digit OTP"
+                            className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white font-mono tracking-widest focus:outline-none focus:border-[#00AEEF]"
+                          />
+                        </div>
+                      )}
+
+                      <button
+                        type="submit"
+                        disabled={sendingOtp}
+                        className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-60 text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Mail className="w-4 h-4" />
+                        {otpSent
+                          ? 'VERIFY OTP & OPEN PASS >>'
+                          : sendingOtp
+                          ? 'SENDING OTP...'
+                          : 'SEND OTP TO EMAIL >>'}
+                      </button>
+                    </form>
+                  )}
+
+                  <div className="pt-2 border-t border-white/10 text-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        setStatusBanner('');
+                        setAuthMode(authMode === 'LOOKUP' ? 'OTP' : 'LOOKUP');
+                      }}
+                      className="text-xs text-[#00AEEF] hover:underline cursor-pointer"
+                    >
+                      {authMode === 'LOOKUP'
+                        ? 'Forgot Registration Number? Sign in with Email OTP'
+                        : 'Sign in with Email + Registration Number / Mobile'}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           )}
 
@@ -1434,6 +2248,66 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                         )}
                       </div>
                     </div>
+
+                    {/* Optional Stay Add-On Checkout (for group delegates or NONE stay) */}
+                    {ticket.stay_option === 'NONE' && (settings.stay_options || []).some((s) => s.id !== 'NONE' && s.price_inr > 0) && (
+                      <div className="bg-[#170942] border border-[#00AEEF]/40 rounded-lg p-5 space-y-4">
+                        <div className="flex items-center gap-2 text-xs font-mono uppercase text-[#00AEEF]">
+                          <Building2 className="w-4 h-4" /> Book Accommodation (Dual Occupancy · +18% GST)
+                        </div>
+                        <div className="space-y-2">
+                          {(settings.stay_options || [])
+                            .filter((s) => s.id !== 'NONE' && s.price_inr > 0)
+                            .map((opt) => (
+                              <label
+                                key={opt.id}
+                                className={`flex items-center justify-between gap-3 p-3 rounded border text-xs cursor-pointer transition-colors ${
+                                  selectedAddOnStay === opt.id
+                                    ? 'bg-[#1D0D52] border-[#00AEEF] text-white'
+                                    : 'bg-[#120636] border-white/15 text-slate-300'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5">
+                                  <input
+                                    type="radio"
+                                    name="addonStay"
+                                    checked={selectedAddOnStay === opt.id}
+                                    onChange={() => setSelectedAddOnStay(opt.id)}
+                                  />
+                                  <div>
+                                    <div className="font-bold text-white">{opt.label}</div>
+                                    <div className="text-[11px] text-slate-400">{opt.subtitle}</div>
+                                  </div>
+                                </div>
+                                <div className="font-mono font-bold text-[#CCFF00] shrink-0">
+                                  ₹{opt.price_inr.toLocaleString('en-IN')} + GST
+                                </div>
+                              </label>
+                            ))}
+                        </div>
+                        {selectedAddOnStay && (() => {
+                          const opt = (settings.stay_options || []).find((s) => s.id === selectedAddOnStay);
+                          if (!opt) return null;
+                          const gst = Math.round(opt.price_inr * 0.18);
+                          const total = opt.price_inr + gst;
+                          return (
+                            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10">
+                              <div className="text-xs font-mono text-slate-200">
+                                Stay Total: <strong className="text-[#CCFF00]">₹{total.toLocaleString('en-IN')}</strong> (incl. ₹{gst.toLocaleString('en-IN')} GST)
+                              </div>
+                              <button
+                                type="button"
+                                disabled={payingAddOnStay}
+                                onClick={handleBookStayAddOn}
+                                className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-60 text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                              >
+                                {payingAddOnStay ? 'CONNECTING...' : `PAY ₹${total.toLocaleString('en-IN')} FOR STAY >>`}
+                              </button>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
                   </div>
                 )}
 

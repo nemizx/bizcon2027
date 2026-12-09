@@ -56,6 +56,7 @@ type AdminTab =
   | 'REGISTRATIONS'
   | 'MIG_MEMBERS'
   | 'REFERRALS'
+  | 'GROUP_BOOKINGS'
   | 'CALENDAR_WORKSHOPS'
   | 'CATEGORIES'
   | 'CHECKIN_SCANNER'
@@ -170,6 +171,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [referralsList, setReferralsList] = useState<any[]>([]);
   const [referralSearch, setReferralSearch] = useState<string>('');
   const [referralCityFilter, setReferralCityFilter] = useState<string>('');
+  const [groupBookingsList, setGroupBookingsList] = useState<any[]>([]);
+  const [gbGroupName, setGbGroupName] = useState<string>('');
+  const [gbBookerName, setGbBookerName] = useState<string>('');
+  const [gbBookerPhone, setGbBookerPhone] = useState<string>('');
+  const [gbBookerEmail, setGbBookerEmail] = useState<string>('');
+  const [creatingGroupBooking, setCreatingGroupBooking] = useState<boolean>(false);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [newUserName, setNewUserName] = useState<string>('');
   const [newUserEmail, setNewUserEmail] = useState<string>('');
@@ -360,12 +367,58 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, [authToken, currentUser?.role]);
 
+  const loadGroupBookings = useCallback(async () => {
+    if (!authToken || currentUser?.role === 'EVENT_STAFF') return;
+    const res = await fetch('/api/admin/group-bookings', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setGroupBookingsList(data.groupBookings || []);
+    }
+  }, [authToken, currentUser?.role]);
+
+  const handleCreateGroupBooking = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authToken) return;
+    setCreatingGroupBooking(true);
+    try {
+      const res = await fetch('/api/admin/group-bookings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          group_name: gbGroupName.trim(),
+          booker_name: gbBookerName.trim(),
+          booker_phone: gbBookerPhone.trim(),
+          booker_email: gbBookerEmail.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Failed to create group booking link.');
+      } else {
+        setGbGroupName('');
+        setGbBookerName('');
+        setGbBookerPhone('');
+        setGbBookerEmail('');
+        showToast('Group booking link created!');
+        await loadGroupBookings();
+      }
+    } finally {
+      setCreatingGroupBooking(false);
+    }
+  };
+
   useEffect(() => {
     if (!authToken) return;
     if (activeTab === 'ANALYTICS') loadAnalytics();
     if (activeTab === 'REGISTRATIONS') loadRegistrations();
     if (activeTab === 'MIG_MEMBERS') loadMigMembers();
     if (activeTab === 'REFERRALS') loadReferrals();
+    if (activeTab === 'GROUP_BOOKINGS') loadGroupBookings();
     if (activeTab === 'PAYMENT_GATEWAY') loadPaymentGateway();
     if (activeTab === 'USERS_AUDIT') loadUsersAndAudit();
   }, [
@@ -375,6 +428,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     loadRegistrations,
     loadMigMembers,
     loadReferrals,
+    loadGroupBookings,
     loadPaymentGateway,
     loadUsersAndAudit,
   ]);
@@ -941,6 +995,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       id: 'REFERRALS',
       label: 'Referrals',
       icon: <Tags className="w-4 h-4" />,
+      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+    },
+    {
+      id: 'GROUP_BOOKINGS',
+      label: 'Group Booking',
+      icon: <Users className="w-4 h-4" />,
       roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
     },
     {
@@ -1692,6 +1752,175 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           );
         })()}
+
+        {/* ================================================================= */}
+        {/* TAB 1D: GROUP BOOKING LINKS, CREDENTIALS & MEMBER COUNTS          */}
+        {/* ================================================================= */}
+        {activeTab === 'GROUP_BOOKINGS' && (
+          <div className="space-y-6">
+            <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg p-5 space-y-4">
+              <div>
+                <h2 className="font-display text-3xl font-extrabold uppercase text-white">
+                  CREATE GROUP BOOKING LINK
+                </h2>
+                <p className="text-xs text-slate-300">
+                  Generate a dedicated booking link for corporate/group bookers (20–39 seats: 10% off · 40+ seats: 15% off).
+                </p>
+              </div>
+              <form onSubmit={handleCreateGroupBooking} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+                <input
+                  type="text"
+                  required
+                  value={gbGroupName}
+                  onChange={(e) => setGbGroupName(e.target.value)}
+                  placeholder="Group Booking Name *"
+                  className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                />
+                <input
+                  type="text"
+                  required
+                  value={gbBookerName}
+                  onChange={(e) => setGbBookerName(e.target.value)}
+                  placeholder="Booker Full Name *"
+                  className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                />
+                <input
+                  type="tel"
+                  required
+                  value={gbBookerPhone}
+                  onChange={(e) => setGbBookerPhone(e.target.value)}
+                  placeholder="Booker Phone *"
+                  className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                />
+                <input
+                  type="email"
+                  required
+                  value={gbBookerEmail}
+                  onChange={(e) => setGbBookerEmail(e.target.value)}
+                  placeholder="Booker Email *"
+                  className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                />
+                <button
+                  type="submit"
+                  disabled={creatingGroupBooking}
+                  className="px-4 py-2 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-extrabold uppercase rounded cursor-pointer disabled:opacity-60"
+                >
+                  {creatingGroupBooking ? 'Creating...' : '+ Create Link'}
+                </button>
+              </form>
+            </div>
+
+            <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#1C0B50] text-slate-300 font-mono uppercase">
+                  <tr>
+                    <th className="py-3 px-4">Group &amp; Booker</th>
+                    <th className="py-3 px-4">Booking Link</th>
+                    <th className="py-3 px-4">Seats &amp; Pricing</th>
+                    <th className="py-3 px-4">Payment</th>
+                    <th className="py-3 px-4">Portal Credentials</th>
+                    <th className="py-3 px-4">Registered</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">
+                  {groupBookingsList.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-slate-400">
+                        No group booking links created yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    groupBookingsList.map((g) => (
+                      <tr key={g.id} className="hover:bg-[#1D0D52]/60">
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-white">{g.group_name}</div>
+                          <div className="text-slate-300">{g.booker_name}</div>
+                          <div className="text-[11px] text-slate-400 font-mono">
+                            {g.booker_phone} · {g.booker_email}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(g.share_url);
+                              showToast('Group booking link copied to clipboard!');
+                            }}
+                            className="px-2.5 py-1.5 bg-[#120636] border border-[#00AEEF]/50 text-[#00AEEF] rounded font-mono text-[11px] hover:bg-[#00AEEF]/10 cursor-pointer"
+                          >
+                            Copy Booking Link
+                          </button>
+                        </td>
+                        <td className="py-3 px-4">
+                          {g.member_count > 0 ? (
+                            <div>
+                              <div className="font-bold text-white">{g.member_count} seats ({g.discount_percent}% off)</div>
+                              <div className="font-mono text-[#CCFF00]">
+                                ₹{Number(g.total_payable_inr || 0).toLocaleString('en-IN')} incl. GST
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">Not selected yet</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
+                              g.payment_status === 'PAID'
+                                ? 'bg-[#22C55E]/20 text-[#22C55E]'
+                                : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                          >
+                            {g.payment_status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-mono">
+                          {g.payment_status === 'PAID' && g.portal_username ? (
+                            <div className="space-y-0.5 text-[11px]">
+                              <div className="text-white">
+                                ID: <span className="text-[#00AEEF] font-bold">{g.portal_username}</span>
+                              </div>
+                              <div className="text-white">
+                                PW: <span className="text-[#CCFF00] font-bold">{g.portal_password}</span>
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">Issued on payment</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 font-mono font-bold text-[#CCFF00]">
+                          {g.registered_count} / {g.member_count || 0}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {g.registered_count === 0 && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await fetch(`/api/admin/group-bookings/${g.id}`, {
+                                  method: 'DELETE',
+                                  headers: { Authorization: `Bearer ${authToken}` },
+                                });
+                                if (res.ok) {
+                                  showToast('Group booking link deleted.');
+                                  loadGroupBookings();
+                                }
+                              }}
+                              className="p-1.5 text-rose-400 hover:text-rose-300 cursor-pointer"
+                              title="Delete group booking"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {/* ================================================================= */}
         {/* TAB 2: DYNAMIC CALENDAR & CONCURRENT WORKSHOPS CURATION           */}

@@ -28,6 +28,7 @@ import {
   AWARDS_WHATSAPP_SHARE_URL,
 } from './components/AwardsPage';
 import { CalendarPage } from './components/CalendarPage';
+import { GroupBookingCheckoutPage } from './components/GroupBookingCheckoutPage';
 import {
   MapPin,
   ExternalLink,
@@ -237,6 +238,10 @@ export default function App() {
   const [activeTicketToken, setActiveTicketToken] = useState<string | null>(
     null
   );
+  const [ticketInitialAuthMode, setTicketInitialAuthMode] = useState<
+    'LOOKUP' | 'OTP' | 'GROUP'
+  >('LOOKUP');
+  const [groupLinkToken, setGroupLinkToken] = useState<string | null>(null);
   const [openFaqId, setOpenFaqId] = useState<string | null>('faq_1');
   const [legalModalOpen, setLegalModalOpen] = useState<boolean>(false);
 
@@ -337,6 +342,10 @@ export default function App() {
   useEffect(() => {
     fetchBootstrap();
     const params = new URLSearchParams(window.location.search);
+    const urlGroup = params.get('group');
+    if (urlGroup) {
+      setGroupLinkToken(urlGroup);
+    }
     const urlTicket = params.get('ticket');
     if (urlTicket) {
       setActiveTicketToken(urlTicket);
@@ -456,6 +465,52 @@ export default function App() {
           </div>
         </div>
       </div>
+    );
+  }
+
+  if (groupLinkToken) {
+    return (
+      <>
+        <GroupBookingCheckoutPage
+          linkToken={groupLinkToken}
+          settings={settings}
+          onBackToHome={() => {
+            setGroupLinkToken(null);
+            window.history.pushState({}, '', '/');
+          }}
+          onOpenGroupPortalInMyPass={() => {
+            setGroupLinkToken(null);
+            window.history.pushState({}, '', '/');
+            setActiveTicketToken(null);
+            setTicketInitialAuthMode('GROUP');
+            setTicketModalOpen(true);
+          }}
+        />
+        <AttendeeTicketModal
+          isOpen={ticketModalOpen}
+          onClose={() => {
+            setTicketModalOpen(false);
+            setTicketInitialAuthMode('LOOKUP');
+          }}
+          initialToken={activeTicketToken}
+          initialAuthMode={ticketInitialAuthMode}
+          settings={settings}
+          sessions={sessions}
+          onDataUpdated={() => {
+            fetchBootstrap();
+          }}
+          onSwitchToAdminLogin={() => {
+            setTicketModalOpen(false);
+            setViewMode('ADMIN');
+          }}
+          onUserAuthenticated={(token, email, name) => {
+            setLoggedInUser({ token, email, name });
+          }}
+          onUserLogout={() => {
+            setLoggedInUser(null);
+          }}
+        />
+      </>
     );
   }
 
@@ -1654,8 +1709,12 @@ export default function App() {
       {/* Attendee User Portal (OTP Login, Pass Download, Dynamic Calendar & Security/Marketing Preferences) */}
       <AttendeeTicketModal
         isOpen={ticketModalOpen}
-        onClose={() => setTicketModalOpen(false)}
+        onClose={() => {
+          setTicketModalOpen(false);
+          setTicketInitialAuthMode('LOOKUP');
+        }}
         initialToken={activeTicketToken}
+        initialAuthMode={ticketInitialAuthMode}
         settings={settings}
         sessions={sessions}
         onDataUpdated={() => {

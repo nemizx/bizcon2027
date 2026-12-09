@@ -319,6 +319,7 @@ const alterColumns: [string, string][] = [
   ['gst_prompt_answered', 'INTEGER NOT NULL DEFAULT 0'],
   ['gst_invoice_downloaded', 'INTEGER NOT NULL DEFAULT 0'],
   ['pass_email_sent', 'INTEGER NOT NULL DEFAULT 0'],
+  ['group_booking_id', "TEXT NOT NULL DEFAULT ''"],
   ['is_mig_member', 'INTEGER NOT NULL DEFAULT 0'],
   ['interested_mig_national_membership', 'INTEGER NOT NULL DEFAULT 0'],
   ['referral_code', "TEXT NOT NULL DEFAULT ''"],
@@ -347,6 +348,29 @@ db.exec(`
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_pageviews_created ON PageViews(created_at);
+
+  CREATE TABLE IF NOT EXISTS GroupBookings (
+    id TEXT PRIMARY KEY,
+    link_token TEXT UNIQUE NOT NULL,
+    group_name TEXT NOT NULL,
+    booker_name TEXT NOT NULL,
+    booker_phone TEXT NOT NULL,
+    booker_email TEXT NOT NULL,
+    member_count INTEGER NOT NULL DEFAULT 0,
+    base_per_member_inr INTEGER NOT NULL DEFAULT 6000,
+    discount_percent INTEGER NOT NULL DEFAULT 0,
+    slashed_per_member_inr INTEGER NOT NULL DEFAULT 6000,
+    subtotal_inr INTEGER NOT NULL DEFAULT 0,
+    gst_amount_inr INTEGER NOT NULL DEFAULT 0,
+    total_payable_inr INTEGER NOT NULL DEFAULT 0,
+    payment_status TEXT NOT NULL DEFAULT 'UNPAID',
+    ccavenue_order_id TEXT NOT NULL DEFAULT '',
+    ccavenue_tracking_id TEXT NOT NULL DEFAULT '',
+    portal_username TEXT NOT NULL DEFAULT '',
+    portal_password TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    paid_at TEXT NOT NULL DEFAULT ''
+  );
 
   CREATE TABLE IF NOT EXISTS MigMembers (
     id TEXT PRIMARY KEY,
@@ -1944,6 +1968,115 @@ function buildCcavenueCheckoutBundle(
   };
 }
 
+function calculateGroupPricing(memberCount: number) {
+  const count = Math.max(0, Math.floor(memberCount));
+  const basePerMember = 6000;
+  const discountPercent = count >= 40 ? 15 : count >= 20 ? 10 : 0;
+  const slashedPerMember = Math.round((basePerMember * (100 - discountPercent)) / 100);
+  const originalSubtotal = basePerMember * count;
+  const originalGst = Math.round(originalSubtotal * 0.18);
+  const originalTotal = originalSubtotal + originalGst;
+  const subtotal = slashedPerMember * count;
+  const gstAmount = Math.round(subtotal * 0.18);
+  const totalPayable = subtotal + gstAmount;
+  return {
+    memberCount: count,
+    basePerMember,
+    discountPercent,
+    slashedPerMember,
+    originalSubtotal,
+    originalGst,
+    originalTotal,
+    subtotal,
+    gstAmount,
+    totalPayable,
+  };
+}
+
+function buildInitialsAvatarSvg(fullName: string): string {
+  const parts = String(fullName || 'Delegate')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const initials =
+    parts.length >= 2
+      ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+      : (parts[0]?.slice(0, 2) || 'MD').toUpperCase();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1E0B54"/><stop offset="100%" stop-color="#0B0324"/></linearGradient></defs><rect width="400" height="400" fill="url(#g)"/><circle cx="200" cy="200" r="150" fill="#00AEEF" fill-opacity="0.16" stroke="#00AEEF" stroke-width="6"/><text x="200" y="226" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="128" font-weight="800" fill="#FFFFFF">${initials}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+function generateGroupPortalPassword(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 8; i++) {
+    out += chars[crypto.randomInt(0, chars.length)];
+  }
+  return out;
+}
+
+function completeGroupBookingPayment(
+  groupId: string,
+  trackingId: string,
+  req?: Request
+): Record<string, any> {
+  const grp = db.prepare('SELECT * FROM GroupBookings WHERE id = ?').get(groupId) as Record<string, any>;
+  if (!grp) throw new Error('Group booking not found');
+
+  const now = new Date().toISOString();
+  let portalUsername = String(grp.portal_username || '').trim();
+  let portalPassword = String(grp.portal_password || '').trim();
+
+  if (!portalUsername) {
+    const paidCount = (
+      db.prepare("SELECT COUNT(*) as c FROM GroupBookings WHERE portal_username != ''").get() as { c: number }
+    ).c;
+    portalUsername = `MIGGRP-${1001 + paidCount}`;
+  }
+  if (!portalPassword) {
+    portalPassword = generateGroupPortalPassword();
+  }
+
+  db.prepare(`
+    UPDATE GroupBookings
+    SET payment_status = 'PAID',
+        ccavenue_tracking_id = COALESCE(NULLIF(@tracking_id, ''), ccavenue_tracking_id),
+        portal_username = @portal_username,
+        portal_password = @portal_password,
+        paid_at = COALESCE(NULLIF(paid_at, ''), @now)
+    WHERE id = @id
+  `).run({
+    tracking_id: trackingId,
+    portal_username: portalUsername,
+    portal_password: portalPassword,
+    now,
+    id: grp.id,
+  });
+
+  const updated = db.prepare('SELECT * FROM GroupBookings WHERE id = ?').get(grp.id) as Record<string, any>;
+
+  if (grp.payment_status !== 'PAID') {
+    const appUrl = resolvePublicOrigin(req);
+    sendTransactionalEmail({
+      registrationId: `GROUP_${grp.id}`,
+      recipientEmail: updated.booker_email,
+      templateType: 'PAYMENT_CONFIRMATION',
+      subject: `Group Booking Confirmed [${updated.group_name}] — Portal Login & Next Steps`,
+      heading: `Group Booking Confirmed (${updated.member_count} Members)`,
+      bodyLines: [
+        `Dear ${updated.booker_name},`,
+        `Thank you for completing the payment of <strong>₹${Number(updated.total_payable_inr || 0).toLocaleString('en-IN')}</strong> for <strong>${updated.group_name}</strong> (${updated.member_count} delegate seats).`,
+        `<strong>Your Group Booking Portal Credentials:</strong><br/>Login ID: <code>${updated.portal_username}</code><br/>Password: <code>${updated.portal_password}</code>`,
+        `<strong>Next Steps to Add Your Delegates:</strong><br/>1. Visit <a href="${appUrl}" style="color:#00AEEF;">${appUrl}</a> and click <strong>My Pass</strong>.<br/>2. Open the <strong>Group Booking</strong> tab and sign in with the Login ID and Password above.<br/>3. Add each delegate's details line-by-line or upload an Excel (.xlsx/.csv) sheet and confirm registration. Each added delegate will automatically receive their individual pass instructions and GST invoice access.`,
+      ],
+      ctaLabel: 'OPEN GROUP BOOKING PORTAL',
+      ctaUrl: `${appUrl}/?group=${encodeURIComponent(updated.link_token)}`,
+    });
+  }
+
+  return updated;
+}
+
 async function processCcavenueEncResponse(
   encRespHex: string,
   workingKeyToUse: string,
@@ -1954,6 +2087,7 @@ async function processCcavenueEncResponse(
   message: string;
   registrationNumber?: string;
   opaqueQrToken?: string;
+  groupLinkToken?: string;
   orderStatus?: string;
 }> {
   const now = new Date().toISOString();
@@ -2005,6 +2139,46 @@ async function processCcavenueEncResponse(
     return { status: 400, ok: false, message: 'Decrypted CCAvenue response is missing order_id.' };
   }
 
+  // Handle Group Booking CCAvenue Orders (order_id starts with 'GRP-')
+  if (orderId.startsWith('GRP-')) {
+    const grpRow = db
+      .prepare('SELECT * FROM GroupBookings WHERE ccavenue_order_id = ?')
+      .get(orderId) as Record<string, any> | undefined;
+    if (!grpRow) {
+      return { status: 404, ok: false, message: `Unknown Group Booking order_id: ${orderId}` };
+    }
+    if (orderStatus.toLowerCase() === 'success') {
+      const expectedGroupInr = Math.round(Number(grpRow.total_payable_inr || 0));
+      if (paidAmountInr !== expectedGroupInr) {
+        return {
+          status: 400,
+          ok: false,
+          message: `Group Booking amount mismatch: expected ₹${expectedGroupInr}, received ₹${paidAmountInr}.`,
+          groupLinkToken: grpRow.link_token,
+          orderStatus: 'Failure',
+        };
+      }
+      const finalized = completeGroupBookingPayment(grpRow.id, trackingId);
+      return {
+        status: 200,
+        ok: true,
+        message: `Group Booking payment verified (Tracking ID: ${trackingId}).`,
+        groupLinkToken: finalized.link_token,
+        orderStatus: 'Success',
+      };
+    } else {
+      const mapped = orderStatus.toLowerCase() === 'aborted' ? 'UNPAID' : 'FAILED';
+      db.prepare('UPDATE GroupBookings SET payment_status = ? WHERE id = ?').run(mapped, grpRow.id);
+      return {
+        status: 200,
+        ok: false,
+        message: `Group Booking payment ${orderStatus}.`,
+        groupLinkToken: grpRow.link_token,
+        orderStatus,
+      };
+    }
+  }
+
   // 2. Idempotency check by unique gateway_event_id
   const existingEvent = db.prepare('SELECT * FROM WebhookEvents WHERE gateway_event_id = ?').get(eventId) as Record<string, any> | undefined;
   if (existingEvent) {
@@ -2040,7 +2214,7 @@ async function processCcavenueEncResponse(
   }
 
   const regRow = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(txRow.registration_id) as Record<string, any>;
-  const expectedInr = Math.round(Number(regRow.locked_fee_inr));
+  const expectedInr = Math.round(Number(txRow.amount_inr || regRow.locked_fee_inr));
 
   if (orderStatus.toLowerCase() === 'success') {
     // 3. Verify payment amount matches locked registration fee
@@ -2096,18 +2270,45 @@ async function processCcavenueEncResponse(
         tx_id: txRow.id,
       });
 
-      db.prepare(`
-        UPDATE Registrations
-        SET registration_status = 'CONFIRMED',
-            payment_status = 'PAID',
-            registration_number = @registration_number,
-            confirmed_at = COALESCE(confirmed_at, @now)
-        WHERE id = @reg_id
-      `).run({
-        registration_number: registrationNumber,
-        now,
-        reg_id: regRow.id,
-      });
+      if (orderId.startsWith('STAY-')) {
+        let stayMeta: { stayOption?: string; stayFeeInr?: number; stayGstInr?: number } = {};
+        try {
+          stayMeta = JSON.parse(String(txRow.gateway_response_json || '{}'));
+        } catch {
+          stayMeta = {};
+        }
+        const addStayFee = Math.round(Number(stayMeta.stayFeeInr || 0));
+        const addStayGst = Math.round(Number(stayMeta.stayGstInr || 0));
+        const addTotal = addStayFee + addStayGst;
+        db.prepare(`
+          UPDATE Registrations
+          SET stay_option = @stay_option,
+              stay_fee_inr = @stay_fee_inr,
+              subtotal_fee_inr = subtotal_fee_inr + @stay_fee_inr,
+              gst_amount_inr = gst_amount_inr + @stay_gst_inr,
+              locked_fee_inr = locked_fee_inr + @add_total
+          WHERE id = @reg_id
+        `).run({
+          stay_option: String(stayMeta.stayOption || 'NONE'),
+          stay_fee_inr: addStayFee,
+          stay_gst_inr: addStayGst,
+          add_total: addTotal,
+          reg_id: regRow.id,
+        });
+      } else {
+        db.prepare(`
+          UPDATE Registrations
+          SET registration_status = 'CONFIRMED',
+              payment_status = 'PAID',
+              registration_number = @registration_number,
+              confirmed_at = COALESCE(confirmed_at, @now)
+          WHERE id = @reg_id
+        `).run({
+          registration_number: registrationNumber,
+          now,
+          reg_id: regRow.id,
+        });
+      }
 
       db.prepare(`
         INSERT INTO WebhookEvents (
@@ -2350,27 +2551,56 @@ app.post('/ccavRequestHandler', (req: Request, res: Response) => {
 // Direct Auto-Submitting or Integrated System CCAvenue Checkout Endpoint by Order Reference ID
 const handleCcavenueSystemCheckout = (req: Request, res: Response) => {
   const referenceId = String(req.params.referenceId || '').trim();
-  const txRow = db
-    .prepare('SELECT * FROM PaymentTransactions WHERE reference_id = ?')
-    .get(referenceId) as Record<string, any> | undefined;
-
-  if (!txRow) {
-    res.status(404).send('Payment transaction reference not found.');
-    return;
-  }
-
-  const regRow = db
-    .prepare('SELECT * FROM Registrations WHERE id = ?')
-    .get(txRow.registration_id) as Record<string, any> | undefined;
-
-  if (!regRow) {
-    res.status(404).send('Registration not found.');
-    return;
-  }
-
   const gw = getGatewayCredentials();
   const appUrl = resolvePublicOrigin(req);
-  const bundle = buildCcavenueCheckoutBundle(regRow, referenceId, req);
+
+  let checkoutTarget: Record<string, any> | undefined;
+
+  if (referenceId.startsWith('GRP-')) {
+    const grpRow = db
+      .prepare('SELECT * FROM GroupBookings WHERE ccavenue_order_id = ?')
+      .get(referenceId) as Record<string, any> | undefined;
+    if (!grpRow) {
+      res.status(404).send('Group booking payment reference not found.');
+      return;
+    }
+    checkoutTarget = {
+      id: grpRow.id,
+      opaque_qr_token: grpRow.link_token,
+      full_name: grpRow.booker_name,
+      email: grpRow.booker_email,
+      phone: grpRow.booker_phone,
+      company: grpRow.group_name,
+      city: 'Pune',
+      state: 'Maharashtra',
+      category_name_snapshot: `Group Booking (${grpRow.member_count} Members)`,
+      locked_fee_inr: grpRow.total_payable_inr,
+    };
+  } else {
+    const txRow = db
+      .prepare('SELECT * FROM PaymentTransactions WHERE reference_id = ?')
+      .get(referenceId) as Record<string, any> | undefined;
+
+    if (!txRow) {
+      res.status(404).send('Payment transaction reference not found.');
+      return;
+    }
+
+    const regRow = db
+      .prepare('SELECT * FROM Registrations WHERE id = ?')
+      .get(txRow.registration_id) as Record<string, any> | undefined;
+
+    if (!regRow) {
+      res.status(404).send('Registration not found.');
+      return;
+    }
+    checkoutTarget = {
+      ...regRow,
+      locked_fee_inr: txRow.amount_inr || regRow.locked_fee_inr,
+    };
+  }
+
+  const bundle = buildCcavenueCheckoutBundle(checkoutTarget, referenceId, req);
 
   if (!gw.isConfigured) {
     res.status(503).send('CCAvenue Payment Gateway is not configured for live transactions. Please contact the administrator.');
@@ -2414,6 +2644,15 @@ const handleCcavenueCallback = async (req: Request, res: Response) => {
 
   if (acceptsJson) {
     res.status(result.status).json(result);
+    return;
+  }
+
+  if (result.groupLinkToken) {
+    res.redirect(
+      `/?group=${encodeURIComponent(result.groupLinkToken)}&payment_status=${encodeURIComponent(
+        result.orderStatus || (result.ok ? 'Success' : 'Failure')
+      )}`
+    );
     return;
   }
 
@@ -6174,7 +6413,7 @@ app.get('/api/integrations/sheet/members', (req: Request, res: Response) => {
               locked_fee_inr, registration_status, payment_status, created_at, confirmed_at
        FROM Registrations
        WHERE registration_status = 'CONFIRMED' AND payment_status = 'PAID'
-       ORDER BY created_at ASC`
+       ORDER BY created_at DESC`
     )
     .all() as Record<string, any>[];
   const registrations = allRegs.map((r) => ({
@@ -6447,6 +6686,607 @@ app.get(
     res.json({ referrals });
   }
 );
+
+// ----------------------------------------------------------------------------
+// GROUP BOOKING SYSTEM (ADMIN, PUBLIC CHECKOUT, PORTAL, DELEGATE STAY ADD-ON)
+// ----------------------------------------------------------------------------
+app.get(
+  '/api/admin/group-bookings',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const appUrl = resolvePublicOrigin(req);
+    const groups = db
+      .prepare('SELECT * FROM GroupBookings ORDER BY created_at DESC')
+      .all() as Record<string, any>[];
+    const regCounts = db
+      .prepare(
+        `SELECT group_booking_id, COUNT(*) as cnt
+         FROM Registrations
+         WHERE group_booking_id != '' AND registration_status != 'CANCELLED'
+         GROUP BY group_booking_id`
+      )
+      .all() as { group_booking_id: string; cnt: number }[];
+    const countMap = new Map(regCounts.map((r) => [r.group_booking_id, r.cnt]));
+
+    const enriched = groups.map((g) => ({
+      ...g,
+      registered_count: countMap.get(g.id) || 0,
+      share_url: `${appUrl}/?group=${encodeURIComponent(g.link_token)}`,
+    }));
+
+    res.json({ groupBookings: enriched });
+  }
+);
+
+app.post(
+  '/api/admin/group-bookings',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const { group_name, booker_name, booker_phone, booker_email } = req.body || {};
+    const cleanGroup = String(group_name || '').trim();
+    const cleanName = String(booker_name || '').trim();
+    const cleanPhone = String(booker_phone || '').trim();
+    const cleanEmail = String(booker_email || '').trim().toLowerCase();
+
+    if (!cleanGroup || !cleanName || !cleanPhone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      res.status(400).json({
+        error: 'Please enter Group Booking Name, Booker Name, Phone Number, and a valid Email.',
+      });
+      return;
+    }
+
+    const id = `grp_${crypto.randomUUID()}`;
+    const linkToken = crypto.randomBytes(12).toString('hex');
+    const now = new Date().toISOString();
+
+    db.prepare(`
+      INSERT INTO GroupBookings (
+        id, link_token, group_name, booker_name, booker_phone, booker_email, created_at
+      ) VALUES (
+        @id, @link_token, @group_name, @booker_name, @booker_phone, @booker_email, @created_at
+      )
+    `).run({
+      id,
+      link_token: linkToken,
+      group_name: cleanGroup,
+      booker_name: cleanName,
+      booker_phone: cleanPhone,
+      booker_email: cleanEmail,
+      created_at: now,
+    });
+
+    const appUrl = resolvePublicOrigin(req);
+    const created = db.prepare('SELECT * FROM GroupBookings WHERE id = ?').get(id) as Record<string, any>;
+    res.status(201).json({
+      groupBooking: {
+        ...created,
+        registered_count: 0,
+        share_url: `${appUrl}/?group=${encodeURIComponent(linkToken)}`,
+      },
+    });
+  }
+);
+
+app.delete(
+  '/api/admin/group-bookings/:id',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    const regCount = (
+      db
+        .prepare("SELECT COUNT(*) as c FROM Registrations WHERE group_booking_id = ? AND registration_status != 'CANCELLED'")
+        .get(id) as { c: number }
+    ).c;
+    if (regCount > 0) {
+      res.status(409).json({
+        error: `Cannot delete this group booking because ${regCount} delegate(s) are already registered under it.`,
+      });
+      return;
+    }
+    db.prepare('DELETE FROM GroupBookings WHERE id = ?').run(id);
+    res.json({ ok: true });
+  }
+);
+
+app.get('/api/public/group-bookings/:linkToken', (req: Request, res: Response) => {
+  const linkToken = String(req.params.linkToken || '').trim();
+  const grp = db
+    .prepare('SELECT * FROM GroupBookings WHERE link_token = ?')
+    .get(linkToken) as Record<string, any> | undefined;
+
+  if (!grp) {
+    res.status(404).json({ error: 'Group booking link is invalid or no longer active.' });
+    return;
+  }
+
+  const registeredCount = (
+    db
+      .prepare("SELECT COUNT(*) as c FROM Registrations WHERE group_booking_id = ? AND registration_status != 'CANCELLED'")
+      .get(grp.id) as { c: number }
+  ).c;
+
+  res.json({
+    id: grp.id,
+    link_token: grp.link_token,
+    group_name: grp.group_name,
+    booker_name: grp.booker_name,
+    member_count: grp.member_count,
+    base_per_member_inr: grp.base_per_member_inr,
+    discount_percent: grp.discount_percent,
+    slashed_per_member_inr: grp.slashed_per_member_inr,
+    subtotal_inr: grp.subtotal_inr,
+    gst_amount_inr: grp.gst_amount_inr,
+    total_payable_inr: grp.total_payable_inr,
+    payment_status: grp.payment_status,
+    registered_count: registeredCount,
+    portal_username: grp.payment_status === 'PAID' ? grp.portal_username : undefined,
+    portal_password: grp.payment_status === 'PAID' ? grp.portal_password : undefined,
+  });
+});
+
+app.post('/api/public/group-bookings/:linkToken/checkout', (req: Request, res: Response) => {
+  const linkToken = String(req.params.linkToken || '').trim();
+  const grp = db
+    .prepare('SELECT * FROM GroupBookings WHERE link_token = ?')
+    .get(linkToken) as Record<string, any> | undefined;
+
+  if (!grp) {
+    res.status(404).json({ error: 'Group booking link not found.' });
+    return;
+  }
+  if (grp.payment_status === 'PAID') {
+    res.status(409).json({ error: 'This group booking has already been paid.' });
+    return;
+  }
+
+  const count = Math.floor(Number(req.body?.memberCount || 0));
+  if (!Number.isFinite(count) || count < 2 || count > 500) {
+    res.status(400).json({ error: 'Please select between 2 and 500 members for a group booking.' });
+    return;
+  }
+
+  const pricing = calculateGroupPricing(count);
+  const orderId = `GRP-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+  db.prepare(`
+    UPDATE GroupBookings
+    SET member_count = @member_count,
+        base_per_member_inr = @base_per_member_inr,
+        discount_percent = @discount_percent,
+        slashed_per_member_inr = @slashed_per_member_inr,
+        subtotal_inr = @subtotal_inr,
+        gst_amount_inr = @gst_amount_inr,
+        total_payable_inr = @total_payable_inr,
+        ccavenue_order_id = @ccavenue_order_id,
+        payment_status = 'PENDING'
+    WHERE id = @id
+  `).run({
+    member_count: pricing.memberCount,
+    base_per_member_inr: pricing.basePerMember,
+    discount_percent: pricing.discountPercent,
+    slashed_per_member_inr: pricing.slashedPerMember,
+    subtotal_inr: pricing.subtotal,
+    gst_amount_inr: pricing.gstAmount,
+    total_payable_inr: pricing.totalPayable,
+    ccavenue_order_id: orderId,
+    id: grp.id,
+  });
+
+  const gw = getGatewayCredentials();
+  if (!gw.isConfigured) {
+    // Allow immediate test confirmation when live CCAvenue credentials are not configured
+    const finalized = completeGroupBookingPayment(grp.id, `TEST_${orderId}`, req);
+    res.json({
+      ok: true,
+      testConfirmed: true,
+      portal_username: finalized.portal_username,
+      portal_password: finalized.portal_password,
+      pricing,
+    });
+    return;
+  }
+
+  const updatedGrp = db.prepare('SELECT * FROM GroupBookings WHERE id = ?').get(grp.id) as Record<string, any>;
+  const bundle = buildCcavenueCheckoutBundle(
+    {
+      id: updatedGrp.id,
+      opaque_qr_token: updatedGrp.link_token,
+      full_name: updatedGrp.booker_name,
+      email: updatedGrp.booker_email,
+      phone: updatedGrp.booker_phone,
+      company: updatedGrp.group_name,
+      city: 'Pune',
+      state: 'Maharashtra',
+      category_name_snapshot: `Group Booking (${updatedGrp.member_count} Members)`,
+      locked_fee_inr: updatedGrp.total_payable_inr,
+    },
+    orderId,
+    req
+  );
+
+  res.json({
+    ok: true,
+    pricing,
+    ccavenue: bundle,
+  });
+});
+
+function getGroupMembersList(groupId: string) {
+  return db
+    .prepare(
+      `SELECT id, registration_number, opaque_qr_token, first_name, middle_name, last_name, full_name,
+              phone, email, company, designation, stay_option, stay_fee_inr, created_at
+       FROM Registrations
+       WHERE group_booking_id = ? AND registration_status != 'CANCELLED'
+       ORDER BY created_at DESC`
+    )
+    .all(groupId) as Record<string, any>[];
+}
+
+app.post('/api/group-portal/login', (req: Request, res: Response) => {
+  const username = String(req.body?.username || '').trim();
+  const password = String(req.body?.password || '').trim();
+  if (!username || !password) {
+    res.status(400).json({ error: 'Please enter both your Group Login ID and Password.' });
+    return;
+  }
+
+  const grp = db
+    .prepare(
+      "SELECT * FROM GroupBookings WHERE LOWER(portal_username) = LOWER(?) AND portal_password = ? AND payment_status = 'PAID' LIMIT 1"
+    )
+    .get(username, password) as Record<string, any> | undefined;
+
+  if (!grp) {
+    res.status(401).json({ error: 'Invalid Group Login ID or Password, or payment is not yet confirmed.' });
+    return;
+  }
+
+  const members = getGroupMembersList(grp.id);
+  res.json({
+    ok: true,
+    group: {
+      id: grp.id,
+      group_name: grp.group_name,
+      booker_name: grp.booker_name,
+      booker_email: grp.booker_email,
+      member_count: grp.member_count,
+      slashed_per_member_inr: grp.slashed_per_member_inr,
+      discount_percent: grp.discount_percent,
+      portal_username: grp.portal_username,
+    },
+    members,
+    remainingSeats: Math.max(0, Number(grp.member_count) - members.length),
+  });
+});
+
+app.post('/api/group-portal/members', (req: Request, res: Response) => {
+  const username = String(req.body?.username || '').trim();
+  const password = String(req.body?.password || '').trim();
+  const inputMembers = Array.isArray(req.body?.members) ? req.body.members : [];
+
+  const grp = db
+    .prepare(
+      "SELECT * FROM GroupBookings WHERE LOWER(portal_username) = LOWER(?) AND portal_password = ? AND payment_status = 'PAID' LIMIT 1"
+    )
+    .get(username, password) as Record<string, any> | undefined;
+
+  if (!grp) {
+    res.status(401).json({ error: 'Invalid Group Booking session. Please sign in again.' });
+    return;
+  }
+
+  if (inputMembers.length === 0) {
+    res.status(400).json({ error: 'Please provide at least one delegate to register.' });
+    return;
+  }
+
+  const existingMembers = getGroupMembersList(grp.id);
+  const remainingSeats = Math.max(0, Number(grp.member_count) - existingMembers.length);
+  if (inputMembers.length > remainingSeats) {
+    res.status(400).json({
+      error: `Only ${remainingSeats} seat(s) remaining in this group booking (attempted to add ${inputMembers.length}).`,
+    });
+    return;
+  }
+
+  // Validate all rows first
+  const seenEmails = new Set<string>();
+  const seenPhones = new Set<string>();
+  const normalizedRows: {
+    first_name: string;
+    middle_name: string;
+    last_name: string;
+    full_name: string;
+    phone: string;
+    email: string;
+    company: string;
+    designation: string;
+  }[] = [];
+
+  for (let idx = 0; idx < inputMembers.length; idx++) {
+    const row = inputMembers[idx] || {};
+    const first_name = String(row.first_name || '').trim();
+    const middle_name = String(row.middle_name || '').trim();
+    const last_name = String(row.last_name || '').trim();
+    const phone = String(row.phone || '').trim();
+    const email = String(row.email || '').trim().toLowerCase();
+    const company = String(row.company || '').trim();
+    const designation = String(row.designation || '').trim();
+    const rowLabel = `Row ${idx + 1}`;
+
+    if (!first_name || !last_name || !phone || !email || !company || !designation) {
+      res.status(400).json({
+        error: `${rowLabel}: First Name, Last Name, Phone, Email, Company, and Designation are all required.`,
+      });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: `${rowLabel}: Invalid email address (${email}).` });
+      return;
+    }
+    const phoneDigits = phone.replace(/[^\d]/g, '').slice(-10);
+    if (phoneDigits.length < 10) {
+      res.status(400).json({ error: `${rowLabel}: Please enter a valid 10-digit mobile number.` });
+      return;
+    }
+    if (seenEmails.has(email)) {
+      res.status(400).json({ error: `${rowLabel}: Duplicate email (${email}) in batch.` });
+      return;
+    }
+    if (seenPhones.has(phoneDigits)) {
+      res.status(400).json({ error: `${rowLabel}: Duplicate phone number (${phone}) in batch.` });
+      return;
+    }
+    seenEmails.add(email);
+    seenPhones.add(phoneDigits);
+
+    const dupEmail = db
+      .prepare("SELECT id FROM Registrations WHERE LOWER(email) = ? AND registration_status != 'CANCELLED' LIMIT 1")
+      .get(email);
+    if (dupEmail) {
+      res.status(409).json({ error: `${rowLabel}: Email ${email} is already registered.` });
+      return;
+    }
+
+    const dupPhone = db
+      .prepare(
+        "SELECT id FROM Registrations WHERE REPLACE(REPLACE(REPLACE(phone, ' ', ''), '+', ''), '-', '') LIKE ? AND registration_status != 'CANCELLED' LIMIT 1"
+      )
+      .get(`%${phoneDigits}`);
+    if (dupPhone) {
+      res.status(409).json({ error: `${rowLabel}: Mobile number ${phone} is already registered.` });
+      return;
+    }
+
+    const full_name = [first_name, middle_name, last_name].filter(Boolean).join(' ').trim();
+    normalizedRows.push({
+      first_name,
+      middle_name,
+      last_name,
+      full_name,
+      phone,
+      email,
+      company,
+      designation,
+    });
+  }
+
+  const now = new Date().toISOString();
+  const baseFeeInr = Math.round(Number(grp.slashed_per_member_inr || 6000));
+  const gstAmountInr = Math.round(baseFeeInr * 0.18);
+  const lockedFeeInr = baseFeeInr + gstAmountInr;
+  const createdDelegates: {
+    id: string;
+    registrationNumber: string;
+    opaqueQrToken: string;
+    email: string;
+    fullName: string;
+    company: string;
+    designation: string;
+    phone: string;
+  }[] = [];
+
+  const insertAll = db.transaction(() => {
+    const baseConfirmedCount = (
+      db.prepare('SELECT COUNT(*) as c FROM Registrations WHERE registration_number IS NOT NULL').get() as {
+        c: number;
+      }
+    ).c;
+
+    normalizedRows.forEach((m, i) => {
+      const id = `reg_${crypto.randomUUID()}`;
+      const opaqueQrToken = crypto.randomBytes(24).toString('hex');
+      const registrationNumber = `MIG27-${1001 + baseConfirmedCount + i}`;
+      const avatarSvg = buildInitialsAvatarSvg(m.full_name);
+
+      db.prepare(`
+        INSERT INTO Registrations (
+          id, registration_number, opaque_qr_token,
+          first_name, middle_name, last_name, full_name, email, phone,
+          company, gstin, wants_gst_invoice, billing_address,
+          is_mig_member, mig_member_number, interested_mig_national_membership,
+          referral_code, referral_member_name, designation, industry, city, state,
+          category_id, category_name_snapshot,
+          base_fee_inr, stay_option, stay_fee_inr, pickup_drop_option,
+          subtotal_fee_inr, gst_amount_inr, locked_fee_inr,
+          profile_image_data,
+          consent_processing, consent_terms, consent_public_profile, consent_public_photo,
+          marketing_preferences_json,
+          registration_status, payment_status, is_test_payment, group_booking_id,
+          created_at, confirmed_at
+        ) VALUES (
+          @id, @registration_number, @opaque_qr_token,
+          @first_name, @middle_name, @last_name, @full_name, @email, @phone,
+          @company, '', 0, '',
+          0, '', 0,
+          '', '', @designation, 'Other', 'Pune', 'Maharashtra',
+          'cat_non_member', 'Delegate',
+          @base_fee_inr, 'NONE', 0, 'NONE',
+          @subtotal_fee_inr, @gst_amount_inr, @locked_fee_inr,
+          @profile_image_data,
+          1, 1, 1, 1,
+          '{"email":true,"whatsapp":true,"sms":false,"partner_updates":true}',
+          'CONFIRMED', 'PAID', 0, @group_booking_id,
+          @created_at, @confirmed_at
+        )
+      `).run({
+        id,
+        registration_number: registrationNumber,
+        opaque_qr_token: opaqueQrToken,
+        first_name: m.first_name,
+        middle_name: m.middle_name,
+        last_name: m.last_name,
+        full_name: m.full_name,
+        email: m.email,
+        phone: m.phone,
+        company: m.company,
+        designation: m.designation,
+        base_fee_inr: baseFeeInr,
+        subtotal_fee_inr: baseFeeInr,
+        gst_amount_inr: gstAmountInr,
+        locked_fee_inr: lockedFeeInr,
+        profile_image_data: avatarSvg,
+        group_booking_id: grp.id,
+        created_at: now,
+        confirmed_at: now,
+      });
+
+      createdDelegates.push({
+        id,
+        registrationNumber,
+        opaqueQrToken,
+        email: m.email,
+        fullName: m.full_name,
+        company: m.company,
+        designation: m.designation,
+        phone: m.phone,
+      });
+    });
+  });
+
+  insertAll();
+
+  // Send standard registration email + Group Booking My Pass instructions to each newly added delegate
+  const appUrl = resolvePublicOrigin(req);
+  for (const del of createdDelegates) {
+    const ticketUrl = `${appUrl}/?ticket=${del.opaqueQrToken}`;
+    sendTransactionalEmail({
+      registrationId: del.id,
+      recipientEmail: del.email,
+      templateType: 'REGISTRATION_CONFIRMATION',
+      subject: `Confirmed [${del.registrationNumber}] — Your MIG BIZCON 2027 Delegate Pass (${grp.group_name})`,
+      heading: `You're Confirmed for MIG BIZCON 2027!`,
+      bodyLines: [
+        `Dear ${del.fullName},`,
+        `You have been registered as a Delegate under the <strong>${grp.group_name}</strong> group booking for <strong>MIG BIZCON 2027 — FUTURE FORWARD &gt;&gt;</strong>!`,
+        `<strong>Registration Number:</strong> <code>${del.registrationNumber}</code><br/><strong>Delegate:</strong> ${del.fullName} (${del.designation}, ${del.company})<br/><strong>Dates &amp; Venue:</strong> 08–09 January 2027 · FLAME University, Lavale, Pune`,
+        `<strong>How to View &amp; Complete Your Pass Details (Photo, City/State, Stay &amp; GST Invoice):</strong><br/>1. Visit <a href="${appUrl}" style="color:#00AEEF;">${appUrl}</a> and click <strong>My Pass</strong>.<br/>2. Enter your <strong>Email ID</strong> (<code>${del.email}</code>) along with your <strong>Registration Number</strong> (<code>${del.registrationNumber}</code>) or <strong>Phone Number</strong> — or use <strong>Sign in with Email OTP</strong>.<br/>3. Sign in to check/update your profile photo &amp; details, optionally book Stay, and download your <strong>GST Invoice</strong> and <strong>Pass PDF</strong>.`,
+      ],
+      ctaLabel: 'OPEN MY PASS & GST INVOICE',
+      ctaUrl: ticketUrl,
+    });
+  }
+
+  const updatedMembers = getGroupMembersList(grp.id);
+  res.status(201).json({
+    ok: true,
+    addedCount: createdDelegates.length,
+    members: updatedMembers,
+    remainingSeats: Math.max(0, Number(grp.member_count) - updatedMembers.length),
+  });
+});
+
+app.post('/api/tickets/:token/stay-checkout', (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db.prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?').get(token) as
+    | Record<string, any>
+    | undefined;
+
+  if (!reg) {
+    res.status(404).json({ error: 'Registration not found.' });
+    return;
+  }
+  if (reg.registration_status !== 'CONFIRMED' || reg.payment_status !== 'PAID') {
+    res.status(400).json({ error: 'Delegate pass must be confirmed before booking stay.' });
+    return;
+  }
+  if (reg.stay_option && reg.stay_option !== 'NONE') {
+    res.status(409).json({ error: 'A stay option is already booked on this registration.' });
+    return;
+  }
+
+  const requestedStayId = String(req.body?.stayOption || '').trim();
+  const settings = getParsedEventSettings();
+  const stayOpt = (settings.stay_options || []).find((s: any) => s.id === requestedStayId);
+  if (!stayOpt || stayOpt.id === 'NONE' || Number(stayOpt.price_inr || 0) <= 0) {
+    res.status(400).json({ error: 'Please select a valid stay option.' });
+    return;
+  }
+
+  const stayFeeInr = Math.round(Number(stayOpt.price_inr));
+  const stayGstInr = Math.round(stayFeeInr * 0.18);
+  const totalStayInr = stayFeeInr + stayGstInr;
+  const orderId = `STAY-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const now = new Date().toISOString();
+
+  const gw = getGatewayCredentials();
+  if (!gw.isConfigured) {
+    db.prepare(`
+      UPDATE Registrations
+      SET stay_option = @stay_option,
+          stay_fee_inr = @stay_fee_inr,
+          subtotal_fee_inr = subtotal_fee_inr + @stay_fee_inr,
+          gst_amount_inr = gst_amount_inr + @stay_gst_inr,
+          locked_fee_inr = locked_fee_inr + @add_total
+      WHERE id = @reg_id
+    `).run({
+      stay_option: stayOpt.id,
+      stay_fee_inr: stayFeeInr,
+      stay_gst_inr: stayGstInr,
+      add_total: totalStayInr,
+      reg_id: reg.id,
+    });
+    res.json({ ok: true, testConfirmed: true, stayOption: stayOpt.id, totalStayInr });
+    return;
+  }
+
+  db.prepare(`
+    INSERT INTO PaymentTransactions (
+      id, registration_id, gateway, mode, reference_id, amount_paise, amount_inr, currency, status, gateway_response_json, created_at, updated_at
+    ) VALUES (
+      @id, @registration_id, 'CCAVENUE', @mode, @reference_id, @amount_paise, @amount_inr, 'INR', 'PENDING', @gateway_response_json, @now, @now
+    )
+  `).run({
+    id: `tx_${crypto.randomUUID()}`,
+    registration_id: reg.id,
+    mode: gw.mode,
+    reference_id: orderId,
+    amount_paise: totalStayInr * 100,
+    amount_inr: totalStayInr,
+    gateway_response_json: JSON.stringify({
+      stayOption: stayOpt.id,
+      stayFeeInr,
+      stayGstInr,
+    }),
+    now,
+  });
+
+  const bundle = buildCcavenueCheckoutBundle(
+    {
+      ...reg,
+      locked_fee_inr: totalStayInr,
+    },
+    orderId,
+    req
+  );
+
+  res.json({
+    ok: true,
+    totalStayInr,
+    ccavenue: bundle,
+  });
+});
 
 // ============================================================================
 // 6. MOUNT VITE DEV SERVER OR STATIC PRODUCTION ASSETS
