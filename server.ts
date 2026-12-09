@@ -6190,7 +6190,7 @@ app.get('/api/integrations/sheet/members', (req: Request, res: Response) => {
               locked_fee_inr, registration_status, payment_status, created_at, confirmed_at
        FROM Registrations
        WHERE registration_status = 'CONFIRMED' AND payment_status = 'PAID'
-       ORDER BY created_at DESC`
+       ORDER BY created_at ASC`
     )
     .all() as Record<string, any>[];
   const registrations = allRegs.map((r) => ({
