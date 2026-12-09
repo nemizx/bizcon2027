@@ -4190,7 +4190,7 @@ app.post('/api/tickets/:token/send-pass-email', async (req: Request, res: Respon
     recipientEmail: reg.email,
     templateType: 'REGISTRATION_CONFIRMATION',
     subject: rendered.subject,
-    heading: `Delegation Confirmed — ${reg.registration_number}`,
+    heading: `Participation Confirmed — ${reg.registration_number}`,
     bodyLines: [],
     customHtml: rendered.html,
     pdfAttachment: pdfBase64
