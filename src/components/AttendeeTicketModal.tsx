@@ -85,11 +85,14 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   const [detailCompanyLegalName, setDetailCompanyLegalName] = useState<string>('');
   const [detailBillingAddress, setDetailBillingAddress] = useState<string>('');
 
-  // Direct Email Login State (wired to default email nladdad2003@gmail.com)
-  const [authMode, setAuthMode] = useState<'DIRECT' | 'LOOKUP'>('DIRECT');
-  const [loginEmail, setLoginEmail] = useState<string>('');
+  // Sign-In State: Email + Registration ID / Mobile (primary) or Email OTP via SMTP
+  const [authMode, setAuthMode] = useState<'LOOKUP' | 'OTP'>('LOOKUP');
+  const [otpEmail, setOtpEmail] = useState<string>('');
+  const [otpCode, setOtpCode] = useState<string>('');
+  const [otpSent, setOtpSent] = useState<boolean>(false);
+  const [sendingOtp, setSendingOtp] = useState<boolean>(false);
 
-  // Classic Lookup Fallback
+  // Primary Lookup State (Email + Registration Number or Mobile Phone)
   const [lookupEmail, setLookupEmail] = useState<string>('');
   const [lookupPhoneOrId, setLookupPhoneOrId] = useState<string>('');
 
@@ -271,33 +274,59 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleDirectEmailSignIn = async (e: React.FormEvent) => {
+  const handleRequestOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setStatusBanner('');
+    setSendingOtp(true);
+    try {
+      const res = await fetch('/api/user-auth/request-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: otpEmail.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || 'Unable to send OTP.');
+      } else {
+        setOtpSent(true);
+        setStatusBanner(data.message || `A 6-digit OTP has been sent to ${otpEmail.trim()}.`);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Failed to send OTP.');
+    } finally {
+      setSendingOtp(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setStatusBanner('');
     setLoading(true);
     try {
-      const res = await fetch('/api/user-auth/direct-login', {
+      const res = await fetch('/api/user-auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: loginEmail.trim() || DEFAULT_OTP_EMAIL,
+          email: otpEmail.trim(),
+          otp: otpCode.trim(),
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || 'Unable to sign in.');
+        setError(data.error || 'Invalid or expired OTP.');
       } else {
         setToken(data.opaqueQrToken);
         onUserAuthenticated?.(
           data.opaqueQrToken,
-          data.user?.email || loginEmail,
+          data.user?.email || otpEmail.trim(),
           data.user?.fullName || 'Delegate'
         );
         onDataUpdated();
       }
     } catch (err: any) {
-      setError(err?.message || 'Sign-in failed.');
+      setError(err?.message || 'OTP verification failed.');
     } finally {
       setLoading(false);
     }
@@ -778,39 +807,17 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   MY PASS · DELEGATE SIGN IN
                 </h3>
                 <p className="text-xs text-slate-300 mt-1">
-                  Enter your registered email address to access your delegate pass
+                  {authMode === 'LOOKUP'
+                    ? 'Enter your registered email and Registration Number (or Mobile Phone) to view your pass'
+                    : 'Sign in with a 6-digit One-Time Passcode sent to your registered email'}
                 </p>
               </div>
 
-              {authMode === 'DIRECT' ? (
-                <form onSubmit={handleDirectEmailSignIn} className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
-                      Email Address
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      placeholder="name@company.com"
-                      className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <KeyRound className="w-4 h-4" />
-                    OPEN MY PASS &gt;&gt;
-                  </button>
-                </form>
-              ) : (
+              {authMode === 'LOOKUP' ? (
                 <form onSubmit={handleLookupSubmit} className="space-y-4">
                   <div>
                     <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
-                      Registered Email
+                      Registered Email Address
                     </label>
                     <input
                       type="email"
@@ -823,22 +830,76 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   </div>
                   <div>
                     <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
-                      Mobile or Registration ID
+                      Registration Number or Mobile Phone
                     </label>
                     <input
                       type="text"
                       required
                       value={lookupPhoneOrId}
                       onChange={(e) => setLookupPhoneOrId(e.target.value)}
-                      placeholder="98220XXXXX or MIG27-1001"
+                      placeholder="MIG27-1001 or 9822012345"
                       className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
                     />
                   </div>
                   <button
                     type="submit"
-                    className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors cursor-pointer"
+                    className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
-                    FIND PASS &gt;&gt;
+                    <KeyRound className="w-4 h-4" />
+                    OPEN MY PASS &gt;&gt;
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={otpSent ? handleVerifyOtp : handleRequestOtp} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                      Registered Email Address
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={otpEmail}
+                      onChange={(e) => {
+                        setOtpEmail(e.target.value);
+                        if (otpSent) {
+                          setOtpSent(false);
+                          setOtpCode('');
+                        }
+                      }}
+                      placeholder="name@company.com"
+                      className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
+                    />
+                  </div>
+
+                  {otpSent && (
+                    <div>
+                      <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
+                        6-Digit Email OTP
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        required
+                        maxLength={6}
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                        placeholder="Enter 6-digit OTP"
+                        className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white font-mono tracking-widest focus:outline-none focus:border-[#00AEEF]"
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={sendingOtp}
+                    className="w-full py-3 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-60 text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Mail className="w-4 h-4" />
+                    {otpSent
+                      ? 'VERIFY OTP & OPEN PASS >>'
+                      : sendingOtp
+                      ? 'SENDING OTP...'
+                      : 'SEND OTP TO EMAIL >>'}
                   </button>
                 </form>
               )}
@@ -846,12 +907,16 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
               <div className="pt-2 border-t border-white/10 text-center">
                 <button
                   type="button"
-                  onClick={() => setAuthMode(authMode === 'DIRECT' ? 'LOOKUP' : 'DIRECT')}
-                  className="text-xs text-[#00AEEF] hover:underline"
+                  onClick={() => {
+                    setError('');
+                    setStatusBanner('');
+                    setAuthMode(authMode === 'LOOKUP' ? 'OTP' : 'LOOKUP');
+                  }}
+                  className="text-xs text-[#00AEEF] hover:underline cursor-pointer"
                 >
-                  {authMode === 'DIRECT'
-                    ? 'Or lookup by Email + Registration ID'
-                    : 'Back to Email Sign In'}
+                  {authMode === 'LOOKUP'
+                    ? 'Forgot Registration Number? Sign in with Email OTP'
+                    : 'Sign in with Email + Registration Number / Mobile'}
                 </button>
               </div>
             </div>

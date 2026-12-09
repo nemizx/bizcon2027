@@ -3624,6 +3624,9 @@ app.post('/api/public/lookup-ticket', (req: Request, res: Response) => {
     return;
   }
 
+  const digits = cleanQuery.replace(/[^\d]/g, '').slice(-10);
+  const phoneLike = digits.length >= 6 ? `%${digits}%` : '__NO_PHONE_MATCH__';
+
   const reg = db
     .prepare(
       `SELECT opaque_qr_token, full_name, registration_status, registration_number
@@ -3634,13 +3637,13 @@ app.post('/api/public/lookup-ticket', (req: Request, res: Response) => {
     )
     .get({
       email: cleanEmail,
-      phoneLike: `%${cleanQuery.replace(/[^\d]/g, '').slice(-10)}%`,
+      phoneLike,
       upperQuery: cleanQuery.toUpperCase(),
       rawQuery: cleanQuery,
     }) as Record<string, any> | undefined;
 
   if (!reg) {
-    res.status(404).json({ error: 'No matching registration found. Please verify your email and mobile number.' });
+    res.status(404).json({ error: 'No matching registration found. Please verify your email and registration number or mobile phone.' });
     return;
   }
 
@@ -4294,6 +4297,17 @@ app.post('/api/user-auth/request-otp', (req: Request, res: Response) => {
   }
   const cleanEmail = rawEmail;
 
+  const existingReg = db
+    .prepare('SELECT id, full_name FROM Registrations WHERE LOWER(email) = ? ORDER BY created_at DESC LIMIT 1')
+    .get(cleanEmail) as { id: string; full_name: string } | undefined;
+
+  if (!existingReg) {
+    res.status(404).json({
+      error: 'No registration found for this email address. Please register first.',
+    });
+    return;
+  }
+
   const existingOtp = activeUserOtps.get(cleanEmail);
   const otp =
     existingOtp && existingOtp.expiresAt > Date.now()
@@ -4305,19 +4319,14 @@ app.post('/api/user-auth/request-otp', (req: Request, res: Response) => {
     expiresAt: Date.now() + 10 * 60 * 1000,
   });
 
-  // Record OTP transactional email notification for both existing and new users
-  const existingReg = db
-    .prepare('SELECT id, full_name FROM Registrations WHERE LOWER(email) = ? ORDER BY created_at DESC LIMIT 1')
-    .get(cleanEmail) as { id: string; full_name: string } | undefined;
-
   sendTransactionalEmail({
-    registrationId: existingReg?.id || 'USER_PORTAL_OTP',
+    registrationId: existingReg.id,
     recipientEmail: cleanEmail,
     templateType: 'EVENT_REMINDER',
     subject: `${otp} is your MIG BIZCON 2027 Login OTP`,
     heading: `Your One-Time Passcode: ${otp}`,
     bodyLines: [
-      `Hello ${existingReg?.full_name || cleanEmail},`,
+      `Hello ${existingReg.full_name || cleanEmail},`,
       `Use OTP <strong>${otp}</strong> to sign in to your MIG BIZCON 2027 Delegate Portal. Valid for 10 minutes.`,
     ],
   });
@@ -4325,86 +4334,61 @@ app.post('/api/user-auth/request-otp', (req: Request, res: Response) => {
   res.json({
     ok: true,
     email: cleanEmail,
-    defaultWiredEmail: DEFAULT_USER_OTP_EMAIL,
-    otpPreview: otp,
-    message: `6-digit Email OTP (${otp}) generated for ${cleanEmail}.`,
+    message: `A 6-digit OTP has been sent via email to ${cleanEmail}.`,
   });
 });
 
-app.post(['/api/user-auth/direct-login', '/api/user-auth/verify-otp'], (req: Request, res: Response) => {
-  const rawEmail = String(req.body?.email || DEFAULT_USER_OTP_EMAIL).trim().toLowerCase();
-  const cleanEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : DEFAULT_USER_OTP_EMAIL;
+app.post(['/api/user-auth/verify-otp', '/api/user-auth/direct-login'], (req: Request, res: Response) => {
+  const rawEmail = String(req.body?.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+    res.status(400).json({ error: 'Please enter a valid registered email address.' });
+    return;
+  }
+  const cleanEmail = rawEmail;
+  const cleanOtp = String(req.body?.otp || '').trim();
+  const cleanPhoneOrRef = String(req.body?.phoneOrRef || '').trim();
 
-  activeUserOtps.delete(cleanEmail);
+  let reg: Record<string, any> | undefined;
 
-  // Look up existing registration for this email, or provision a confirmed pass for the wired default user
-  let reg = db
-    .prepare('SELECT * FROM Registrations WHERE LOWER(email) = ? ORDER BY created_at DESC LIMIT 1')
-    .get(cleanEmail) as Record<string, any> | undefined;
+  if (cleanOtp) {
+    const storedOtp = activeUserOtps.get(cleanEmail);
+    if (!storedOtp || storedOtp.expiresAt <= Date.now() || storedOtp.otp !== cleanOtp) {
+      res.status(401).json({ error: 'Invalid or expired OTP. Please request a new OTP.' });
+      return;
+    }
+    activeUserOtps.delete(cleanEmail);
+
+    reg = db
+      .prepare('SELECT * FROM Registrations WHERE LOWER(email) = ? ORDER BY created_at DESC LIMIT 1')
+      .get(cleanEmail) as Record<string, any> | undefined;
+  } else if (cleanPhoneOrRef) {
+    const digits = cleanPhoneOrRef.replace(/[^\d]/g, '').slice(-10);
+    const phoneLike = digits.length >= 6 ? `%${digits}%` : '__NO_PHONE_MATCH__';
+    reg = db
+      .prepare(
+        `SELECT * FROM Registrations
+         WHERE LOWER(email) = @email
+           AND (phone LIKE @phoneLike OR UPPER(registration_number) = @upperQuery OR opaque_qr_token = @rawQuery)
+         ORDER BY created_at DESC LIMIT 1`
+      )
+      .get({
+        email: cleanEmail,
+        phoneLike,
+        upperQuery: cleanPhoneOrRef.toUpperCase(),
+        rawQuery: cleanPhoneOrRef,
+      }) as Record<string, any> | undefined;
+  } else {
+    res.status(400).json({
+      error: 'Please enter your Registration Number / Mobile Phone, or sign in with an Email OTP.',
+    });
+    return;
+  }
 
   if (!reg) {
-    const now = new Date().toISOString();
-    const regId = `reg_${crypto.randomUUID()}`;
-    const opaqueToken = crypto.randomBytes(24).toString('hex');
-    const confirmedCount = (
-      db.prepare('SELECT COUNT(*) as c FROM Registrations WHERE registration_number IS NOT NULL').get() as {
-        c: number;
-      }
-    ).c;
-    const registrationNumber = `MIG27-${1001 + confirmedCount}`;
-    const localName = cleanEmail === DEFAULT_USER_OTP_EMAIL
-      ? 'Nikhil Laddad'
-      : cleanEmail
-          .split('@')[0]
-          .replace(/[._-]+/g, ' ')
-          .replace(/\b\w/g, (l) => l.toUpperCase());
-    const nameParts = localName.split(' ');
-    const firstName = nameParts[0] || 'MIG';
-    const lastName = nameParts.slice(1).join(' ') || 'Delegate';
-
-    const baseFee = 3000;
-    const gstFee = Math.round(baseFee * 0.18);
-    const totalFee = baseFee + gstFee;
-
-    db.prepare(`
-      INSERT INTO Registrations (
-        id, registration_number, opaque_qr_token,
-        first_name, middle_name, last_name, full_name, email, phone,
-        company, designation, industry, city, state,
-        category_id, category_name_snapshot,
-        base_fee_inr, stay_option, stay_fee_inr, pickup_drop_option, subtotal_fee_inr, gst_amount_inr, locked_fee_inr,
-        profile_image_data,
-        consent_processing, consent_terms, consent_public_profile, consent_public_photo,
-        marketing_preferences_json,
-        registration_status, payment_status, is_test_payment, created_at, confirmed_at
-      ) VALUES (
-        @id, @registration_number, @opaque_qr_token,
-        @first_name, '', @last_name, @full_name, @email, '+919822012345',
-        'Mahesh Industrial Group', 'Managing Director', 'Manufacturing & Engineering', 'Pune', 'Maharashtra',
-        'cat_member', 'MIG Member Pune',
-        @base_fee_inr, 'NONE', 0, 'NONE', @subtotal_fee_inr, @gst_amount_inr, @locked_fee_inr,
-        @profile_image_data,
-        1, 1, 1, 1,
-        '{"email":true,"whatsapp":true,"sms":false,"partner_updates":true}',
-        'CONFIRMED', 'PAID', 0, @now, @now
-      )
-    `).run({
-      id: regId,
-      registration_number: registrationNumber,
-      opaque_qr_token: opaqueToken,
-      first_name: firstName,
-      last_name: lastName,
-      full_name: localName,
-      email: cleanEmail,
-      base_fee_inr: baseFee,
-      subtotal_fee_inr: baseFee,
-      gst_amount_inr: gstFee,
-      locked_fee_inr: totalFee,
-      profile_image_data: DEFAULT_AVATAR_SVG,
-      now,
+    res.status(404).json({
+      error: 'No matching registration found. Please verify your details or register first.',
     });
-
-    reg = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(regId) as Record<string, any>;
+    return;
   }
 
   res.json({
