@@ -64,6 +64,10 @@ function syncMembers() {
 
 function syncRegistrations_(ss, regs, generatedAt) {
   const sheet = ss.getSheetByName(REG_TAB_NAME) || ss.insertSheet(REG_TAB_NAME);
+  // Always oldest-first, whatever order the server sends (server code can change; this cannot).
+  regs = regs.slice().sort(function (a, b) {
+    return String(a.registered_at).localeCompare(String(b.registered_at));
+  });
   const rows = regs.map(function (r) {
     return [
       r.registered_at, r.registration_no, r.full_name, r.country_code, "'" + r.phone, r.email, r.company, r.designation,
