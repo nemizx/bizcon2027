@@ -1553,6 +1553,13 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                   </div>
                 </div>
 
+                <div className="bg-[#120636] border border-[#00AEEF]/35 rounded-lg px-4 py-2.5 text-xs text-slate-200 flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-[#00AEEF] shrink-0" />
+                  <span>
+                    You can download a GST invoice in the name of your company immediately after payment or at anytime via My Pass.
+                  </span>
+                </div>
+
                 {/* Final Action Bar */}
                 <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4">
                   <button

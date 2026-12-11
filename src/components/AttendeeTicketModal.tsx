@@ -1694,6 +1694,9 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                       <h4 className="font-display text-2xl font-extrabold uppercase text-white mt-0.5">
                         Do you wish to input your GST details and get a GST invoice?
                       </h4>
+                      <p className="text-xs text-slate-300 mt-1">
+                        Add your company GST details now to generate and download your official GST Tax Invoice immediately, or enter them anytime via My Pass → My Details.
+                      </p>
                     </div>
 
                     {gstPromptMode === 'ASK' ? (
@@ -1701,15 +1704,15 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setGstPromptMode('ENTER_NOW')}
-                          className="px-5 py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                          className="px-5 py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer transition-colors"
                         >
-                          Enter Now
+                          Enter GST Details Now
                         </button>
                         <button
                           type="button"
                           disabled={savingDetails}
                           onClick={() => handleGstPromptChoice('ENTER_LATER')}
-                          className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                          className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer transition-colors"
                         >
                           Enter Later
                         </button>
@@ -1717,9 +1720,9 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                           type="button"
                           disabled={savingDetails}
                           onClick={() => handleGstPromptChoice('NO')}
-                          className="px-5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-display font-bold text-base uppercase tracking-wider rounded cursor-pointer"
+                          className="px-5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-display font-bold text-base uppercase tracking-wider rounded cursor-pointer transition-colors"
                         >
-                          No
+                          No, Skip
                         </button>
                       </div>
                     ) : (
@@ -1736,17 +1739,26 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                       >
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
-                            <label className="block font-bold uppercase text-slate-300 mb-1">
-                              GSTIN *
-                            </label>
+                            <div className="flex items-center justify-between mb-1">
+                              <label className="block font-bold uppercase text-slate-300">
+                                GSTIN *
+                              </label>
+                              <span
+                                className={`font-mono text-[11px] ${
+                                  detailGstin.trim().length === 15 ? 'text-[#22C55E]' : 'text-amber-300'
+                                }`}
+                              >
+                                {detailGstin.trim().length}/15
+                              </span>
+                            </div>
                             <input
                               type="text"
                               required
                               maxLength={15}
                               value={detailGstin}
-                              onChange={(e) => setDetailGstin(e.target.value.toUpperCase())}
+                              onChange={(e) => setDetailGstin(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
                               placeholder="e.g. 27AAAAA0000A1Z5"
-                              className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono uppercase"
+                              className="w-full bg-[#120636] border border-white/20 focus:border-[#00AEEF] focus:outline-none rounded px-3 py-2 text-white font-mono uppercase"
                             />
                           </div>
                           <div>
@@ -1758,7 +1770,8 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                               required
                               value={detailCompanyLegalName}
                               onChange={(e) => setDetailCompanyLegalName(e.target.value)}
-                              className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                              placeholder="Registered legal entity name"
+                              className="w-full bg-[#120636] border border-white/20 focus:border-[#00AEEF] focus:outline-none rounded px-3 py-2 text-white"
                             />
                           </div>
                         </div>
@@ -1771,16 +1784,26 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                             rows={2}
                             value={detailBillingAddress}
                             onChange={(e) => setDetailBillingAddress(e.target.value)}
-                            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                            placeholder="Complete company billing address with city, state & PIN code"
+                            className="w-full bg-[#120636] border border-white/20 focus:border-[#00AEEF] focus:outline-none rounded px-3 py-2 text-white"
                           />
+                        </div>
+                        <div className="bg-[#120636] border border-white/10 rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+                          <span>
+                            Delegate: <strong className="text-white">{ticket.full_name}</strong> ({ticket.city}, {ticket.state})
+                          </span>
+                          <span className="font-mono text-[#CCFF00]">
+                            Invoice Total: ₹{ticket.locked_fee_inr.toLocaleString('en-IN')} (incl. 18% GST)
+                          </span>
                         </div>
                         <div className="flex flex-wrap items-center gap-3">
                           <button
                             type="submit"
                             disabled={savingDetails}
-                            className="px-5 py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] disabled:opacity-60 text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer transition-colors"
                           >
-                            {savingDetails ? 'Generating...' : 'Submit & Download GST Receipt'}
+                            <FileText className="w-4 h-4" />
+                            {savingDetails ? 'Generating...' : 'Submit & Download GST Receipt (PDF)'}
                           </button>
                           <button
                             type="button"
