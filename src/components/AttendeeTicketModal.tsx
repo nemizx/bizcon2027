@@ -424,7 +424,10 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
           first_name: String(r['First Name'] || r['first_name'] || '').trim(),
           middle_name: String(r['Middle Name'] || r['middle_name'] || '').trim(),
           last_name: String(r['Last Name'] || r['last_name'] || '').trim(),
-          phone: String(r['Phone'] || r['Phone Number'] || r['Mobile'] || r['phone'] || '').trim(),
+          phone: (() => {
+            const d = String(r['Phone'] || r['Phone Number'] || r['Mobile'] || r['phone'] || '').replace(/\D/g, '');
+            return d.length >= 10 ? d.slice(-10) : d;
+          })(),
           email: String(r['Email'] || r['Email ID'] || r['email'] || '').trim(),
           company: String(r['Company'] || r['Company Name'] || r['company'] || '').trim(),
           designation: String(r['Designation'] || r['designation'] || '').trim(),
@@ -1247,17 +1250,31 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                                     }
                                     className="bg-[#190A47] border border-white/20 rounded px-2.5 py-2 text-white"
                                   />
-                                  <input
-                                    type="tel"
-                                    placeholder="Phone Number *"
-                                    value={row.phone}
-                                    onChange={(e) =>
-                                      setGroupDraftRows((prev) =>
-                                        prev.map((r, i) => (i === idx ? { ...r, phone: e.target.value } : r))
-                                      )
-                                    }
-                                    className="bg-[#190A47] border border-white/20 rounded px-2.5 py-2 text-white"
-                                  />
+                                  <div className="flex items-stretch bg-[#190A47] border border-white/20 rounded overflow-hidden">
+                                    <span className="px-2 py-2 bg-[#120636] border-r border-white/20 text-[#00AEEF] font-mono font-bold select-none flex items-center">
+                                      +91
+                                    </span>
+                                    <input
+                                      type="tel"
+                                      inputMode="numeric"
+                                      maxLength={10}
+                                      placeholder="9822012345 *"
+                                      value={row.phone}
+                                      onChange={(e) => {
+                                        const d = e.target.value.replace(/\D/g, '');
+                                        const clean =
+                                          d.length > 10 && d.startsWith('91')
+                                            ? d.slice(2, 12)
+                                            : d.length > 10 && d.startsWith('0')
+                                            ? d.slice(1, 11)
+                                            : d.slice(0, 10);
+                                        setGroupDraftRows((prev) =>
+                                          prev.map((r, i) => (i === idx ? { ...r, phone: clean } : r))
+                                        );
+                                      }}
+                                      className="w-full bg-transparent px-2.5 py-2 text-white font-mono focus:outline-none"
+                                    />
+                                  </div>
                                   <input
                                     type="email"
                                     placeholder="Email ID *"

@@ -3287,6 +3287,14 @@ function isRelaxedEmail(raw: unknown): boolean {
   return /^[^@]+@[^@]+\.[^@]+$/.test(cleaned);
 }
 
+function normalize10DigitPhone(raw: unknown): string {
+  const digits = String(raw || '').replace(/[^\d]/g, '');
+  if (digits.length >= 10) {
+    return digits.slice(-10);
+  }
+  return digits;
+}
+
 app.post('/api/otp/send-fallback', async (req: Request, res: Response) => {
   const rawIdentifier = String(req.body?.identifier || '').trim();
   const channel = String(req.body?.channel || '').trim();
@@ -3559,8 +3567,8 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       res.status(400).json({ error: 'Please enter a valid email address.' });
       return;
     }
-    const cleanPhone = String(phone || '').replace(/[^\d+]/g, '');
-    if (cleanPhone.length < 10) {
+    const cleanPhone = normalize10DigitPhone(phone);
+    if (cleanPhone.length !== 10) {
       res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
       return;
     }
@@ -6737,10 +6745,10 @@ app.post(
     const { group_name, booker_name, booker_phone, booker_email } = req.body || {};
     const cleanGroup = String(group_name || '').trim();
     const cleanName = String(booker_name || '').trim();
-    const cleanPhone = String(booker_phone || '').trim();
+    const cleanPhone = normalize10DigitPhone(booker_phone);
     const cleanEmail = sanitizeEmailInput(booker_email);
 
-    if (!cleanGroup || !cleanName || !cleanPhone || !isRelaxedEmail(cleanEmail)) {
+    if (!cleanGroup || !cleanName || cleanPhone.length !== 10 || !isRelaxedEmail(cleanEmail)) {
       res.status(400).json({
         error: 'Please enter Group Booking Name, Booker Name, Phone Number, and a valid Email.',
       });
@@ -7021,7 +7029,7 @@ app.post('/api/group-portal/members', (req: Request, res: Response) => {
     const first_name = String(row.first_name || '').trim();
     const middle_name = String(row.middle_name || '').trim();
     const last_name = String(row.last_name || '').trim();
-    const phone = String(row.phone || '').trim();
+    const phone = normalize10DigitPhone(row.phone);
     const email = sanitizeEmailInput(row.email);
     const company = String(row.company || '').trim();
     const designation = String(row.designation || '').trim();
@@ -7037,8 +7045,8 @@ app.post('/api/group-portal/members', (req: Request, res: Response) => {
       res.status(400).json({ error: `${rowLabel}: Invalid email address (${email}).` });
       return;
     }
-    const phoneDigits = phone.replace(/[^\d]/g, '').slice(-10);
-    if (phoneDigits.length < 10) {
+    const phoneDigits = phone;
+    if (phoneDigits.length !== 10) {
       res.status(400).json({ error: `${rowLabel}: Please enter a valid 10-digit mobile number.` });
       return;
     }

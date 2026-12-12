@@ -1784,14 +1784,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   placeholder="Booker Full Name *"
                   className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
                 />
-                <input
-                  type="tel"
-                  required
-                  value={gbBookerPhone}
-                  onChange={(e) => setGbBookerPhone(e.target.value)}
-                  placeholder="Booker Phone *"
-                  className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
-                />
+                <div className="flex items-stretch bg-[#120636] border border-white/20 rounded overflow-hidden">
+                  <span className="px-2.5 py-2 bg-[#190A47] border-r border-white/20 text-[#00AEEF] font-mono font-bold select-none flex items-center">
+                    +91
+                  </span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    required
+                    value={gbBookerPhone}
+                    onChange={(e) => {
+                      const d = e.target.value.replace(/\D/g, '');
+                      const clean =
+                        d.length > 10 && d.startsWith('91')
+                          ? d.slice(2, 12)
+                          : d.length > 10 && d.startsWith('0')
+                          ? d.slice(1, 11)
+                          : d.slice(0, 10);
+                      setGbBookerPhone(clean);
+                    }}
+                    placeholder="Booker Phone *"
+                    className="w-full bg-transparent px-3 py-2 text-white font-mono focus:outline-none"
+                  />
+                </div>
                 <input
                   type="email"
                   required

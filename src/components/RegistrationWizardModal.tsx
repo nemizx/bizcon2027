@@ -471,6 +471,17 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     return canvas.toDataURL('image/png');
   };
 
+  const normalizeIndianPhoneInput = (raw: string): string => {
+    const digits = raw.replace(/\D/g, '');
+    if (digits.length > 10 && digits.startsWith('91')) {
+      return digits.slice(2, 12);
+    }
+    if (digits.length > 10 && digits.startsWith('0')) {
+      return digits.slice(1, 11);
+    }
+    return digits.slice(0, 10);
+  };
+
   const validateStep2 = () => {
     if (firstName.trim().length < 1) {
       setError('Please enter your First Name.');
@@ -485,8 +496,8 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       setError('Please enter a valid email address.');
       return false;
     }
-    const digits = phone.replace(/[^\d]/g, '');
-    if (digits.length < 10) {
+    const digits = normalizeIndianPhoneInput(phone);
+    if (digits.length !== 10) {
       setError('Please enter a valid 10-digit mobile number.');
       return false;
     }
@@ -547,7 +558,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
           last_name: lastName.trim(),
           full_name: fullName,
           email: email.trim(),
-          phone: phone.trim(),
+          phone: normalizeIndianPhoneInput(phone),
           company: company.trim(),
           is_mig_member: isMigMember,
           mig_member_number: isMigMember ? migMemberNumber.trim() : '',
@@ -737,14 +748,21 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                     <label className="block text-xs font-bold uppercase text-slate-300 mb-1">
                       Mobile Number (10-digit) *
                     </label>
-                    <input
-                      type="tel"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+91 98220 XXXXX"
-                      className="w-full bg-[#190A47] border border-white/20 rounded px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#00AEEF]"
-                    />
+                    <div className="flex items-stretch bg-[#190A47] border border-white/20 rounded focus-within:border-[#00AEEF] overflow-hidden">
+                      <span className="px-3 py-2.5 bg-[#120636] border-r border-white/20 text-sm font-mono font-bold text-[#00AEEF] select-none flex items-center">
+                        +91
+                      </span>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        required
+                        value={phone}
+                        onChange={(e) => setPhone(normalizeIndianPhoneInput(e.target.value))}
+                        placeholder="9822012345"
+                        className="w-full bg-transparent px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none"
+                      />
+                    </div>
                   </div>
 
                   <div>
