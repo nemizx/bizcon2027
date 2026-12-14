@@ -78,8 +78,10 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   const bodyRef = useRef<HTMLDivElement>(null);
   const passEmailTriggeredRef = useRef<Set<string>>(new Set());
 
-  // Portal section tabs: PASS | DETAILS | CALENDAR | SECURITY
-  const [portalTab, setPortalTab] = useState<'PASS' | 'DETAILS' | 'CALENDAR' | 'SECURITY'>('PASS');
+  // Portal section tabs: PASS | DETAILS | ACCOMMODATION | CALENDAR | SECURITY
+  const [portalTab, setPortalTab] = useState<
+    'PASS' | 'DETAILS' | 'ACCOMMODATION' | 'CALENDAR' | 'SECURITY'
+  >('PASS');
   const [calendarDay, setCalendarDay] = useState<string>('2027-01-08');
 
   // Post-payment GST Prompt & My Details State
@@ -890,11 +892,11 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
           <div className="flex items-center gap-2">
             {ticket && (
               <>
-                <div className="inline-flex bg-[#130738] border border-[#00AEEF]/35 p-1 rounded">
+                <div className="inline-flex flex-wrap sm:flex-nowrap items-center bg-[#130738] border border-[#00AEEF]/35 p-1 rounded gap-1 max-w-full overflow-x-auto">
                   <button
                     type="button"
                     onClick={() => setPortalTab('PASS')}
-                    className={`px-3 py-1 text-xs font-bold uppercase rounded transition-colors cursor-pointer ${
+                    className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
                       portalTab === 'PASS'
                         ? 'bg-[#00AEEF] text-[#0B0426]'
                         : 'text-slate-300 hover:text-white'
@@ -905,7 +907,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setPortalTab('DETAILS')}
-                    className={`px-3 py-1 text-xs font-bold uppercase rounded transition-colors cursor-pointer ${
+                    className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
                       portalTab === 'DETAILS'
                         ? 'bg-[#00AEEF] text-[#0B0426]'
                         : 'text-slate-300 hover:text-white'
@@ -915,25 +917,36 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setPortalTab('ACCOMMODATION')}
+                    className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
+                      portalTab === 'ACCOMMODATION'
+                        ? 'bg-[#00AEEF] text-[#0B0426]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    My Accommodation
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setPortalTab('CALENDAR')}
-                    className={`px-3 py-1 text-xs font-bold uppercase rounded transition-colors ${
+                    className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
                       portalTab === 'CALENDAR'
                         ? 'bg-[#00AEEF] text-[#0B0426]'
                         : 'text-slate-300 hover:text-white'
                     }`}
                   >
-                    Workshop Preferences
+                    Workshops
                   </button>
                   <button
                     type="button"
                     onClick={() => setPortalTab('SECURITY')}
-                    className={`px-3 py-1 text-xs font-bold uppercase rounded transition-colors ${
+                    className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
                       portalTab === 'SECURITY'
                         ? 'bg-[#00AEEF] text-[#0B0426]'
                         : 'text-slate-300 hover:text-white'
                     }`}
                   >
-                    Security &amp; Marketing
+                    Security
                   </button>
                 </div>
 
@@ -2139,68 +2152,232 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                         )}
                       </div>
                     </div>
-
-                    {/* Optional Stay Add-On Checkout (for group delegates or NONE stay) */}
-                    {ticket.stay_option === 'NONE' && (settings.stay_options || []).some((s) => s.id !== 'NONE' && s.price_inr > 0) && (
-                      <div className="bg-[#170942] border border-[#00AEEF]/40 rounded-lg p-5 space-y-4">
-                        <div className="flex items-center gap-2 text-xs font-mono uppercase text-[#00AEEF]">
-                          <Building2 className="w-4 h-4" /> Book Accommodation (Dual Occupancy · +18% GST)
-                        </div>
-                        <div className="space-y-2">
-                          {(settings.stay_options || [])
-                            .filter((s) => s.id !== 'NONE' && s.price_inr > 0)
-                            .map((opt) => (
-                              <label
-                                key={opt.id}
-                                className={`flex items-center justify-between gap-3 p-3 rounded border text-xs cursor-pointer transition-colors ${
-                                  selectedAddOnStay === opt.id
-                                    ? 'bg-[#1D0D52] border-[#00AEEF] text-white'
-                                    : 'bg-[#120636] border-white/15 text-slate-300'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2.5">
-                                  <input
-                                    type="radio"
-                                    name="addonStay"
-                                    checked={selectedAddOnStay === opt.id}
-                                    onChange={() => setSelectedAddOnStay(opt.id)}
-                                  />
-                                  <div>
-                                    <div className="font-bold text-white">{opt.label}</div>
-                                    <div className="text-[11px] text-slate-400">{opt.subtitle}</div>
-                                  </div>
-                                </div>
-                                <div className="font-mono font-bold text-[#CCFF00] shrink-0">
-                                  ₹{opt.price_inr.toLocaleString('en-IN')} + GST
-                                </div>
-                              </label>
-                            ))}
-                        </div>
-                        {selectedAddOnStay && (() => {
-                          const opt = (settings.stay_options || []).find((s) => s.id === selectedAddOnStay);
-                          if (!opt) return null;
-                          const gst = Math.round(opt.price_inr * 0.18);
-                          const total = opt.price_inr + gst;
-                          return (
-                            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10">
-                              <div className="text-xs font-mono text-slate-200">
-                                Stay Total: <strong className="text-[#CCFF00]">₹{total.toLocaleString('en-IN')}</strong> (incl. ₹{gst.toLocaleString('en-IN')} GST)
-                              </div>
-                              <button
-                                type="button"
-                                disabled={payingAddOnStay}
-                                onClick={handleBookStayAddOn}
-                                className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-60 text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
-                              >
-                                {payingAddOnStay ? 'CONNECTING...' : `PAY ₹${total.toLocaleString('en-IN')} FOR STAY >>`}
-                              </button>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    )}
                   </div>
                 )}
+
+                {/* TAB: MY ACCOMMODATION (CHOSEN STAY DETAILS, GALLERY & ADD-ON BOOKING) */}
+                {portalTab === 'ACCOMMODATION' && (() => {
+                  const STAY_GALLERIES: Record<
+                    string,
+                    {
+                      title: string;
+                      badge: string;
+                      description: string;
+                      priceLabel: string;
+                      images: { src: string; alt: string }[];
+                    }
+                  > = {
+                    FLAME_UNIVERSITY: {
+                      title: 'FLAME University Campus Stay',
+                      badge: 'DUAL OCCUPANCY · ON-CAMPUS',
+                      description:
+                        'Twin-sharing residential campus rooms at FLAME University, Lavale, Pune (Night of 8 January 2027).',
+                      priceLabel: '+ ₹2,000 + 18% GST',
+                      images: [
+                        { src: '/assets/stay/flame-3.jpg', alt: 'FLAME University Accommodation Spaces' },
+                        { src: '/assets/stay/flame-1.jpg', alt: 'FLAME University Campus Spaces' },
+                        { src: '/assets/stay/flame-2.jpg', alt: 'FLAME University Campus Grounds' },
+                      ],
+                    },
+                    OXFORD_GOLF_CLUB: {
+                      title: 'Oxford Golf Club / Resort',
+                      badge: 'DUAL OCCUPANCY · RESORT STAY',
+                      description:
+                        'Dual-occupancy luxury resort suites & chalets at Oxford Golf Resort, Pune (Night of 8 January 2027).',
+                      priceLabel: '+ ₹5,000 + 18% GST',
+                      images: [
+                        { src: '/assets/stay/oxford-1.jpg', alt: 'Oxford Golf Resort Pune Room' },
+                        { src: '/assets/stay/oxford-2.jpg', alt: 'Oxford Golf Resort Luxury Suite' },
+                        { src: '/assets/stay/oxford-3.jpg', alt: 'Oxford Golf Resort Balcony View' },
+                      ],
+                    },
+                  };
+
+                  const bookedStay =
+                    ticket.stay_option && ticket.stay_option !== 'NONE'
+                      ? STAY_GALLERIES[ticket.stay_option]
+                      : null;
+
+                  return (
+                    <div className="max-w-3xl mx-auto space-y-6">
+                      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
+                        <div>
+                          <div className="text-xs font-mono uppercase text-[#00AEEF]">
+                            NIGHT OF 8 JANUARY 2027 · DUAL OCCUPANCY
+                          </div>
+                          <h3 className="font-display text-3xl font-extrabold uppercase text-white mt-0.5">
+                            MY ACCOMMODATION &gt;&gt;
+                          </h3>
+                        </div>
+                        <span
+                          className={`px-3 py-1 rounded font-mono text-xs font-bold uppercase ${
+                            bookedStay
+                              ? 'bg-[#22C55E]/20 text-[#22C55E] border border-[#22C55E]/40'
+                              : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                          }`}
+                        >
+                          {bookedStay ? 'Stay Confirmed' : 'No Stay Booked'}
+                        </span>
+                      </div>
+
+                      {bookedStay ? (
+                        <div className="bg-[#170942] border-2 border-[#00AEEF]/50 rounded-xl p-5 sm:p-6 space-y-5 shadow-xl">
+                          <div className="flex flex-wrap items-start justify-between gap-4">
+                            <div className="space-y-1.5">
+                              <span className="inline-block px-2.5 py-1 rounded bg-[#00AEEF]/20 text-[#00AEEF] font-mono text-[11px] font-bold uppercase">
+                                {bookedStay.badge}
+                              </span>
+                              <h4 className="font-display text-3xl font-extrabold uppercase text-white">
+                                {bookedStay.title}
+                              </h4>
+                              <p className="text-xs sm:text-sm text-slate-300 max-w-xl">
+                                {bookedStay.description}
+                              </p>
+                            </div>
+                            <div className="bg-[#120636] border border-white/15 rounded-lg px-4 py-2.5 text-right font-mono">
+                              <div className="text-[10px] uppercase text-slate-400">Stay Fee Paid</div>
+                              <div className="text-xl font-extrabold text-[#CCFF00]">
+                                ₹{Number(ticket.stay_fee_inr || 0).toLocaleString('en-IN')}
+                              </div>
+                              <div className="text-[10px] text-slate-400">+ 18% GST incl. in invoice</div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            {bookedStay.images.map((img) => (
+                              <a
+                                key={img.src}
+                                href={img.src}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="group aspect-[4/3] rounded-lg overflow-hidden bg-[#120636] border border-white/15 block"
+                              >
+                                <img
+                                  src={img.src}
+                                  alt={img.alt}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                />
+                              </a>
+                            ))}
+                          </div>
+
+                          <div className="bg-[#120636] border border-white/10 rounded-lg p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                            <div>
+                              <span className="text-slate-400 uppercase font-mono text-[10px] block">
+                                Stay Date
+                              </span>
+                              <span className="text-white font-bold">
+                                Night of 8 January 2027 (Dual Occupancy)
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 uppercase font-mono text-[10px] block">
+                                Pickup &amp; Drop Preference
+                              </span>
+                              <span className="text-white font-bold">
+                                {ticket.pickup_drop_option && ticket.pickup_drop_option !== 'NONE'
+                                  ? ticket.pickup_drop_option.replace(/_/g, ' ')
+                                  : 'Own Transport'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-5">
+                          <div className="bg-[#170942] border border-white/15 rounded-xl p-4 text-xs text-slate-300 flex items-start gap-3">
+                            <Building2 className="w-5 h-5 text-[#00AEEF] shrink-0 mt-0.5" />
+                            <div>
+                              <strong className="text-white">No accommodation is currently booked on your pass.</strong>{' '}
+                              Choose either option below to add dual-occupancy accommodation for the night of 8 January 2027.
+                            </div>
+                          </div>
+
+                          <div className="space-y-4">
+                            {Object.entries(STAY_GALLERIES).map(([stayId, info]) => {
+                              const optFromSettings = (settings.stay_options || []).find((s) => s.id === stayId);
+                              const priceInr = optFromSettings?.price_inr ?? (stayId === 'OXFORD_GOLF_CLUB' ? 5000 : 2000);
+                              const selected = selectedAddOnStay === stayId;
+                              return (
+                                <div
+                                  key={stayId}
+                                  onClick={() => setSelectedAddOnStay(stayId)}
+                                  className={`bg-[#170942] border-2 rounded-xl p-4 sm:p-5 space-y-4 cursor-pointer transition-colors ${
+                                    selected ? 'border-[#00AEEF] bg-[#1D0D52]' : 'border-white/15 hover:border-[#00AEEF]/50'
+                                  }`}
+                                >
+                                  <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div className="flex items-start gap-3">
+                                      <input
+                                        type="radio"
+                                        name="addonStayTab"
+                                        checked={selected}
+                                        onChange={() => setSelectedAddOnStay(stayId)}
+                                        className="mt-1.5"
+                                      />
+                                      <div>
+                                        <span className="inline-block px-2 py-0.5 rounded bg-[#00AEEF]/20 text-[#00AEEF] font-mono text-[10px] font-bold uppercase">
+                                          {info.badge}
+                                        </span>
+                                        <h4 className="font-display text-2xl font-extrabold uppercase text-white mt-1">
+                                          {info.title}
+                                        </h4>
+                                        <p className="text-xs text-slate-300 mt-0.5">{info.description}</p>
+                                      </div>
+                                    </div>
+                                    <div className="font-mono font-extrabold text-[#CCFF00] text-lg shrink-0">
+                                      + ₹{priceInr.toLocaleString('en-IN')}
+                                      <span className="block text-[10px] text-slate-300 font-normal text-right">
+                                        + 18% GST
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  <div className="grid grid-cols-3 gap-2">
+                                    {info.images.map((img) => (
+                                      <div
+                                        key={img.src}
+                                        className="aspect-[4/3] rounded-lg overflow-hidden bg-[#120636] border border-white/10"
+                                      >
+                                        <img
+                                          src={img.src}
+                                          alt={img.alt}
+                                          className="w-full h-full object-cover"
+                                        />
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {selectedAddOnStay && (() => {
+                            const opt = (settings.stay_options || []).find((s) => s.id === selectedAddOnStay);
+                            const priceInr = opt?.price_inr ?? (selectedAddOnStay === 'OXFORD_GOLF_CLUB' ? 5000 : 2000);
+                            const gst = Math.round(priceInr * 0.18);
+                            const total = priceInr + gst;
+                            return (
+                              <div className="bg-[#120636] border border-[#00AEEF]/50 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                                <div className="text-xs font-mono text-slate-200">
+                                  Total Payable: <strong className="text-[#CCFF00] text-base">₹{total.toLocaleString('en-IN')}</strong>{' '}
+                                  (incl. ₹{gst.toLocaleString('en-IN')} GST)
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={payingAddOnStay}
+                                  onClick={handleBookStayAddOn}
+                                  className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-60 text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                                >
+                                  {payingAddOnStay ? 'CONNECTING...' : `PAY ₹${total.toLocaleString('en-IN')} FOR STAY >>`}
+                                </button>
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* TAB 2: DYNAMIC CALENDAR & CONCURRENT SESSION PREFERENCES */}
                 {portalTab === 'CALENDAR' && (

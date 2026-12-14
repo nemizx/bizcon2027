@@ -27,7 +27,7 @@ export const HelpMeWidget: React.FC = () => {
       setErrorHint(msg);
       setNudge(true);
       if (nudgeTimer) window.clearTimeout(nudgeTimer);
-      nudgeTimer = window.setTimeout(() => setNudge(false), 3200);
+      nudgeTimer = window.setTimeout(() => setNudge(false), 5000);
     };
 
     window.addEventListener('bizcon:help-error', handleErrorEvent);
@@ -99,7 +99,7 @@ export const HelpMeWidget: React.FC = () => {
             className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-bold text-xs uppercase tracking-wide transition-colors"
           >
             <Phone className="w-4 h-4 shrink-0" />
-            <span>Call {HELP_PHONE_DISPLAY}</span>
+            <span>Call Now</span>
           </a>
 
           <a
