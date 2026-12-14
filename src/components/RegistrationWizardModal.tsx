@@ -11,6 +11,7 @@ import {
   INDUSTRIES_LIST,
 } from '../data/indiaGeoData';
 import { BizconLogoLockup, MigOfficialCrest } from './BrandGraphics';
+import { notifyHelpWidgetError } from './HelpMeWidget';
 import {
   X,
   Upload,
@@ -202,6 +203,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
 
   useEffect(() => {
     if (!isOpen || !error) return;
+    notifyHelpWidgetError(error);
     requestAnimationFrame(() => {
       bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     });
@@ -646,7 +648,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
         ) : (
           <div
             ref={bodyRef}
-            className="p-4 sm:p-8 max-h-[82vh] sm:max-h-[84vh] overflow-y-auto overscroll-contain"
+            className="p-4 pb-16 sm:p-8 sm:pb-8 max-h-[82vh] sm:max-h-[84vh] overflow-y-auto overscroll-contain"
           >
             {/* Step Progress Indicator (2-Step Flow: Profile -> Stay, Pickup & Payment) */}
             <div className="grid grid-cols-2 gap-2 mb-6">

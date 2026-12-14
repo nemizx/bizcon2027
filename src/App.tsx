@@ -29,6 +29,7 @@ import {
 } from './components/AwardsPage';
 import { CalendarPage } from './components/CalendarPage';
 import { GroupBookingCheckoutPage } from './components/GroupBookingCheckoutPage';
+import { HelpMeWidget } from './components/HelpMeWidget';
 import {
   MapPin,
   ExternalLink,
@@ -510,6 +511,7 @@ export default function App() {
             setLoggedInUser(null);
           }}
         />
+        <HelpMeWidget />
       </>
     );
   }
@@ -1765,6 +1767,7 @@ export default function App() {
           </div>
         </div>
       )}
+      <HelpMeWidget />
     </div>
   );
 }

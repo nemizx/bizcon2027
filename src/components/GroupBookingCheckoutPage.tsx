@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { EventSettings } from '../types/bizcon';
 import { BizconLogoLockup, MigOfficialCrest } from './BrandGraphics';
+import { notifyHelpWidgetError } from './HelpMeWidget';
 import { ArrowLeft, CheckCircle2, Copy, CreditCard, KeyRound, Users } from 'lucide-react';
 
 interface GroupBookingCheckoutPageProps {
@@ -47,6 +48,10 @@ export const GroupBookingCheckoutPage: React.FC<GroupBookingCheckoutPageProps> =
   useEffect(() => {
     fetchGroup();
   }, [linkToken]);
+
+  useEffect(() => {
+    if (error) notifyHelpWidgetError(error);
+  }, [error]);
 
   const safeCount = Math.max(2, Math.min(500, Math.floor(Number(memberCount) || 2)));
   const basePerMember = 6000;

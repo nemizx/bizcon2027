@@ -16,6 +16,7 @@ import {
   BizconLogoLockup,
   MigOfficialCrest,
 } from './BrandGraphics';
+import { notifyHelpWidgetError } from './HelpMeWidget';
 import {
   X,
   Download,
@@ -289,6 +290,11 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
       bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     });
   }, [isOpen, portalTab, ticket?.opaque_qr_token]);
+
+  useEffect(() => {
+    if (!isOpen || !error) return;
+    notifyHelpWidgetError(error);
+  }, [isOpen, error]);
 
   useEffect(() => {
     if (
@@ -963,7 +969,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
 
         <div
           ref={bodyRef}
-          className="p-4 sm:p-8 max-h-[82vh] sm:max-h-[84vh] overflow-y-auto overscroll-contain"
+          className="p-4 pb-16 sm:p-8 sm:pb-8 max-h-[82vh] sm:max-h-[84vh] overflow-y-auto overscroll-contain"
         >
           {error && (
             <div className="mb-4 bg-[#3B0A26] border border-[#E11D74] text-white px-4 py-2.5 rounded text-xs flex items-center justify-between">
