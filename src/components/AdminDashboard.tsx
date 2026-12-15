@@ -3809,6 +3809,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Admin Pass Downloads (PDF & PNG) for Confirmed & Paid Attendees */}
+              {selectedAttendee.registration_status === 'CONFIRMED' &&
+                selectedAttendee.payment_status === 'PAID' &&
+                selectedAttendee.opaque_qr_token && (
+                  <div className="bg-[#180A44] p-4 rounded-lg border border-[#00AEEF]/40 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="font-mono uppercase text-[#00AEEF] font-bold text-[11px]">
+                        DELEGATE ENTRY PASS ({selectedAttendee.registration_number})
+                      </div>
+                      <div className="text-slate-300 text-xs">
+                        Download the confirmed attendee&apos;s official pass with QR code.
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={`/api/tickets/${encodeURIComponent(selectedAttendee.opaque_qr_token)}/pass.pdf`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        download={`MIG_BIZCON_2027_${selectedAttendee.registration_number || 'Pass'}_Pass.pdf`}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-extrabold text-xs uppercase rounded transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Download Pass (PDF)
+                      </a>
+                      <a
+                        href={`/api/tickets/${encodeURIComponent(selectedAttendee.opaque_qr_token)}/pass.png`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        download={`MIG_BIZCON_2027_${selectedAttendee.registration_number || 'Pass'}_Pass.png`}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-extrabold text-xs uppercase rounded transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Download Pass (PNG)
+                      </a>
+                    </div>
+                  </div>
+                )}
             </div>
           </div>
         </div>
