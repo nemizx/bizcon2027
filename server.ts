@@ -5344,6 +5344,231 @@ app.post(
   }
 );
 
+// Super Admin Manual Payment Confirmation (bypasses CCAvenue when gateway glitches)
+app.post(
+  '/api/admin/registrations/:id/manual-confirm',
+  requireRole(['SUPER_ADMIN']),
+  async (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const regId = String(req.params.id || '').trim();
+    const reason = String(req.body?.reason || '').trim();
+
+    if (reason.length < 20) {
+      res.status(400).json({
+        error: 'Please provide a reason of at least 20 characters for manual confirmation.',
+      });
+      return;
+    }
+
+    const reg = db
+      .prepare('SELECT * FROM Registrations WHERE id = ?')
+      .get(regId) as Record<string, any> | undefined;
+
+    if (!reg) {
+      res.status(404).json({ error: 'Registration not found.' });
+      return;
+    }
+
+    if (reg.registration_status === 'CONFIRMED' && reg.payment_status === 'PAID') {
+      res.status(409).json({ error: 'This registration is already confirmed and paid.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    let registrationNumber = String(reg.registration_number || '').trim();
+    const manualTxId = `MANUAL_${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+    const eventId = `manual_confirm_${regId}_${Date.now()}`;
+
+    const confirmTx = db.transaction(() => {
+      if (!registrationNumber) {
+        const confirmedCount = (
+          db.prepare('SELECT COUNT(*) as c FROM Registrations WHERE registration_number IS NOT NULL').get() as {
+            c: number;
+          }
+        ).c;
+        registrationNumber = `MIG27-${1001 + confirmedCount}`;
+      }
+
+      // Confirm registration identically to CCAvenue (no public marker distinguishing manual vs CCAvenue)
+      db.prepare(`
+        UPDATE Registrations
+        SET registration_status = 'CONFIRMED',
+            payment_status = 'PAID',
+            registration_number = @registration_number,
+            confirmed_at = COALESCE(confirmed_at, @now)
+        WHERE id = @reg_id
+      `).run({
+        registration_number: registrationNumber,
+        now,
+        reg_id: regId,
+      });
+
+      const existingTx = db
+        .prepare('SELECT id FROM PaymentTransactions WHERE registration_id = ? ORDER BY created_at DESC LIMIT 1')
+        .get(regId) as { id: string } | undefined;
+
+      const metaJson = JSON.stringify({
+        manual_admin_confirm: true,
+        reason,
+        confirmed_by_id: session.userId,
+        confirmed_by_email: session.email,
+        confirmed_at: now,
+      });
+
+      if (existingTx) {
+        db.prepare(`
+          UPDATE PaymentTransactions
+          SET status = 'PAID',
+              gateway = 'MANUAL_ADMIN',
+              mode = 'MANUAL',
+              transaction_id = @transaction_id,
+              gateway_response_json = @gateway_response_json,
+              updated_at = @now
+          WHERE id = @tx_id
+        `).run({
+          transaction_id: manualTxId,
+          gateway_response_json: metaJson,
+          now,
+          tx_id: existingTx.id,
+        });
+      } else {
+        const amountInr = Math.round(Number(reg.locked_fee_inr || 0));
+        db.prepare(`
+          INSERT INTO PaymentTransactions (
+            id, registration_id, gateway, mode, reference_id, transaction_id,
+            amount_paise, amount_inr, currency, status, gateway_response_json, created_at, updated_at
+          ) VALUES (
+            @id, @registration_id, 'MANUAL_ADMIN', 'MANUAL', @reference_id, @transaction_id,
+            @amount_paise, @amount_inr, 'INR', 'PAID', @gateway_response_json, @now, @now
+          )
+        `).run({
+          id: `tx_${crypto.randomUUID()}`,
+          registration_id: regId,
+          reference_id: manualTxId,
+          transaction_id: manualTxId,
+          amount_paise: amountInr * 100,
+          amount_inr: amountInr,
+          gateway_response_json: metaJson,
+          now,
+        });
+      }
+
+      // Record in WebhookEvents log for complete admin visibility
+      db.prepare(`
+        INSERT INTO WebhookEvents (
+          id, gateway_event_id, event_type, signature_valid, processing_status, received_at, processing_result, payload_summary_json
+        ) VALUES (
+          @id, @gateway_event_id, 'admin.manual_confirm', 1, 'PROCESSED', @now, @result, @payload_summary_json
+        )
+      `).run({
+        id: `wh_${crypto.randomUUID()}`,
+        gateway_event_id: eventId,
+        now,
+        result: `MANUAL ADMIN CONFIRM by ${session.email}: Registration ${registrationNumber} (${reg.full_name}) confirmed without CCAvenue. Reason: ${reason}`,
+        payload_summary_json: JSON.stringify({
+          registrationId: regId,
+          registrationNumber,
+          manualTxId,
+          confirmedBy: session.email,
+          reason,
+          amountInr: reg.locked_fee_inr,
+        }),
+      });
+    });
+
+    confirmTx();
+
+    // Record in AuditLogs
+    recordAuditLog(session, 'MANUAL_CONFIRM_PAYMENT', `Registrations/${regId}`, {
+      source: 'MANUAL_ADMIN_WITHOUT_CCAVENUE',
+      registration_number: registrationNumber,
+      full_name: reg.full_name,
+      email: reg.email,
+      amount_inr: reg.locked_fee_inr,
+      manual_tx_id: manualTxId,
+      previous_registration_status: reg.registration_status,
+      previous_payment_status: reg.payment_status,
+      reason,
+    });
+
+    // Follow the exact same post-confirmation email & WhatsApp workflow (indistinguishable to delegate)
+    const updatedReg = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(regId) as Record<string, any>;
+    const settings = getParsedEventSettings();
+    const appUrl = resolvePublicOrigin(req);
+    const ticketUrl = `${appUrl}/?ticket=${updatedReg.opaque_qr_token}`;
+
+    let passPdfBase64 = '';
+    try {
+      passPdfBase64 = await buildPassPdfBase64(updatedReg);
+    } catch (err) {
+      console.error('Pass PDF generation failed on manual confirm:', err);
+    }
+
+    const renderedConfirmation = renderConfirmationEmailFromTemplate({
+      full_name: String(updatedReg.full_name || ''),
+      registration_number: String(registrationNumber),
+      category_name: String(updatedReg.category_name_snapshot || 'Delegate'),
+      company: String(updatedReg.company || ''),
+      designation: String(updatedReg.designation || ''),
+      dates_display: settings.dates_display || '08–09 JAN 2027',
+      venue_name: settings.venue_name || 'FLAME University, Pune',
+      ticket_url: ticketUrl,
+      organiser_name: settings.organiser_name || 'Mahesh Industrial Group (MIG)',
+      contact_email: settings.contact?.email || 'register@migindia.org',
+    });
+
+    sendTransactionalEmail({
+      registrationId: updatedReg.id,
+      recipientEmail: updatedReg.email,
+      templateType: 'PAYMENT_CONFIRMATION',
+      subject: `Payment Verified: ₹${Number(updatedReg.locked_fee_inr || 0).toLocaleString('en-IN')} for MIG BIZCON 2027`,
+      heading: 'Payment Successfully Verified',
+      bodyLines: [
+        `Dear ${updatedReg.full_name},`,
+        `We have verified your payment of <strong>₹${Number(updatedReg.locked_fee_inr || 0).toLocaleString('en-IN')}</strong>.`,
+        `Category: <strong>${updatedReg.category_name_snapshot}</strong>`,
+      ],
+      ctaLabel: 'VIEW TICKET & GST INVOICE',
+      ctaUrl: ticketUrl,
+    });
+
+    sendTransactionalEmail({
+      registrationId: updatedReg.id,
+      recipientEmail: updatedReg.email,
+      templateType: 'REGISTRATION_CONFIRMATION',
+      subject: renderedConfirmation.subject,
+      heading: `You're Confirmed for MIG BIZCON 2027!`,
+      bodyLines: [],
+      customHtml: renderedConfirmation.html,
+      pdfAttachment: passPdfBase64
+        ? {
+            filename: `MIG_BIZCON_2027_${registrationNumber}_Pass.pdf`,
+            base64: passPdfBase64,
+          }
+        : undefined,
+    });
+
+    if (passPdfBase64) {
+      db.prepare('UPDATE Registrations SET pass_email_sent = 1 WHERE id = ?').run(updatedReg.id);
+    }
+
+    void sendInteraktWhatsAppNotification({
+      phone: String(updatedReg.phone || ''),
+      fullName: String(updatedReg.full_name || ''),
+      registrationNumber: String(registrationNumber),
+      categoryName: String(updatedReg.category_name_snapshot || 'Delegate'),
+      ticketUrl,
+    });
+
+    res.json({
+      ok: true,
+      registrationNumber,
+      opaqueQrToken: updatedReg.opaque_qr_token,
+      message: `Registration ${registrationNumber} manually confirmed & pass dispatched.`,
+    });
+  }
+);
+
 // Refund execution / reconciliation (Super Admin only)
 app.post(
   '/api/admin/registrations/:id/refund',

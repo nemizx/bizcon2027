@@ -177,6 +177,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [gbBookerPhone, setGbBookerPhone] = useState<string>('');
   const [gbBookerEmail, setGbBookerEmail] = useState<string>('');
   const [creatingGroupBooking, setCreatingGroupBooking] = useState<boolean>(false);
+  const [manualConfirmTarget, setManualConfirmTarget] = useState<any>(null);
+  const [manualConfirmReason, setManualConfirmReason] = useState<string>('');
+  const [manualConfirming, setManualConfirming] = useState<boolean>(false);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [newUserName, setNewUserName] = useState<string>('');
   const [newUserEmail, setNewUserEmail] = useState<string>('');
@@ -1394,6 +1397,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
+
+                            {currentUser?.role === 'SUPER_ADMIN' &&
+                              (r.registration_status !== 'CONFIRMED' || r.payment_status !== 'PAID') && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setManualConfirmTarget(r);
+                                    setManualConfirmReason('');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#092E20] hover:bg-[#0f4531] text-[#22C55E] rounded border border-[#22C55E]/50 font-bold cursor-pointer"
+                                  title="Manually Confirm Payment (Super Admin Only)"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" /> Confirm Paid
+                                </button>
+                              )}
 
                             {r.registration_status === 'CONFIRMED' &&
                               r.payment_status === 'PAID' && (
@@ -3949,6 +3967,122 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   className="px-5 py-2 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] rounded font-extrabold uppercase cursor-pointer"
                 >
                   {savingParticipant ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Super Admin Manual Confirm Payment Modal */}
+      {manualConfirmTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div className="max-w-lg w-full bg-[#130738] border-2 border-[#22C55E] rounded-xl p-6 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
+              <div>
+                <div className="text-[11px] font-mono uppercase text-[#22C55E]">
+                  SUPER ADMIN · MANUAL CONFIRMATION
+                </div>
+                <h3 className="font-display text-2xl font-extrabold uppercase text-white mt-0.5">
+                  Confirm Ticket Without CCAvenue
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setManualConfirmTarget(null)}
+                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bg-[#1B0B4D] border border-white/15 rounded-lg p-3.5 text-xs space-y-1">
+              <div className="text-white font-bold text-sm">{manualConfirmTarget.full_name}</div>
+              <div className="text-slate-300 font-mono">{manualConfirmTarget.email} · {manualConfirmTarget.phone}</div>
+              <div className="text-[#CCFF00] font-mono font-bold">
+                ₹{Number(manualConfirmTarget.locked_fee_inr || 0).toLocaleString('en-IN')} · {manualConfirmTarget.category_name_snapshot}
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-300 leading-relaxed">
+              The delegate will receive the standard confirmation email, pass PDF, and WhatsApp notification — indistinguishable from a CCAvenue confirmation. This action and your reason will be permanently recorded in Audit Logs, Payment Transactions, and Webhook Logs.
+            </p>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const cleanReason = manualConfirmReason.trim();
+                if (cleanReason.length < 20) {
+                  showToast('Reason must be at least 20 characters.');
+                  return;
+                }
+                setManualConfirming(true);
+                try {
+                  const res = await fetch(
+                    `/api/admin/registrations/${encodeURIComponent(manualConfirmTarget.id)}/manual-confirm`,
+                    {
+                      method: 'POST',
+                      headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${authToken}`,
+                      },
+                      body: JSON.stringify({ reason: cleanReason }),
+                    }
+                  );
+                  const data = await res.json();
+                  if (!res.ok) {
+                    showToast(data.error || 'Manual confirmation failed.');
+                  } else {
+                    showToast(data.message || 'Ticket confirmed & logged.');
+                    setManualConfirmTarget(null);
+                    setManualConfirmReason('');
+                    await loadRegistrations();
+                    onPublicDataChanged();
+                  }
+                } finally {
+                  setManualConfirming(false);
+                }
+              }}
+              className="space-y-4 text-xs"
+            >
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold uppercase text-slate-300">
+                    Reason for Manual Confirmation *
+                  </label>
+                  <span
+                    className={`font-mono text-[11px] ${
+                      manualConfirmReason.trim().length >= 20 ? 'text-[#22C55E]' : 'text-amber-300'
+                    }`}
+                  >
+                    {manualConfirmReason.trim().length} / 20 min
+                  </span>
+                </div>
+                <textarea
+                  required
+                  minLength={20}
+                  rows={3}
+                  value={manualConfirmReason}
+                  onChange={(e) => setManualConfirmReason(e.target.value)}
+                  placeholder="e.g. Payment verified via bank statement/UTR while CCAvenue callback failed..."
+                  className="w-full bg-[#120636] border border-white/20 focus:border-[#22C55E] focus:outline-none rounded px-3 py-2 text-white"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={() => setManualConfirmTarget(null)}
+                  className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded font-bold uppercase cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={manualConfirming || manualConfirmReason.trim().length < 20}
+                  className="px-5 py-2 bg-[#22C55E] hover:bg-[#16A34A] disabled:opacity-50 text-[#0B0426] rounded font-extrabold uppercase cursor-pointer"
+                >
+                  {manualConfirming ? 'Confirming...' : 'Confirm Ticket & Send Pass'}
                 </button>
               </div>
             </form>
