@@ -1657,9 +1657,12 @@ export default function App() {
               migLogoUrl={settings.mig_logo_url}
             />
             <FlameUniversityLogo size="sm" />
-            <div className="border-l border-white/15 pl-4">
+            <div className="border-l border-white/15 pl-4 space-y-0.5">
               <div className="text-white font-bold">
-                {settings.organiser_name}
+                Mahesh Industrial Group
+              </div>
+              <div className="text-[11px] text-slate-300">
+                CTS No. 3201B, Bldg No. A Symphony, Range Hills Road, Ashok Nagar, Pune - 411020, Maharashtra, India
               </div>
               <div>
                 © {new Date().getFullYear()} MIG BIZCON 2027 · +91 849 898 0000 ·{' '}
@@ -1699,7 +1702,7 @@ export default function App() {
               onClick={() => setLegalModalOpen(true)}
               className="hover:text-white cursor-pointer"
             >
-              Terms &amp; Privacy
+              Terms, Refund &amp; Privacy
             </button>
           </div>
         </div>
@@ -1754,7 +1757,7 @@ export default function App() {
           <div className="max-w-2xl w-full bg-white text-[#14073A] border border-slate-200 rounded-2xl p-6 space-y-4 max-h-[80vh] overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="font-display text-2xl font-extrabold uppercase text-[#14073A]">
-                EVENT TERMS &amp; PRIVACY POLICY
+                ABOUT, CONTACT, TERMS &amp; POLICIES
               </h3>
               <button
                 type="button"
@@ -1764,19 +1767,60 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="space-y-3 text-xs text-slate-700">
-              <h4 className="font-bold text-[#0088CC] uppercase">
-                Terms &amp; Conditions
-              </h4>
-              <p className="whitespace-pre-line leading-relaxed">
-                {settings.terms_content}
-              </p>
-              <h4 className="font-bold text-[#0088CC] uppercase pt-2">
-                Data Security &amp; Privacy Policy
-              </h4>
-              <p className="whitespace-pre-line leading-relaxed">
-                {settings.privacy_content}
-              </p>
+            <div className="space-y-4 text-xs text-slate-700">
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-1">
+                <h4 className="font-bold text-[#0088CC] uppercase">
+                  About Us &amp; Contact Details
+                </h4>
+                <p>
+                  <strong>Legal Name:</strong> Mahesh Industrial Group
+                </p>
+                <p>
+                  <strong>Registered Address:</strong> CTS No. 3201B, Bldg No. A Symphony, Range Hills Road, Ashok Nagar, Pune - 411020, Maharashtra, India
+                </p>
+                <p>
+                  <strong>Email:</strong>{' '}
+                  <a href="mailto:register@migindia.org" className="text-[#0088CC] hover:underline">
+                    register@migindia.org
+                  </a>{' '}
+                  · <strong>Phone:</strong> +91 849 898 0000
+                </p>
+              </div>
+
+              <div>
+                <h4 className="font-bold text-[#0088CC] uppercase mb-1">
+                  Terms &amp; Conditions
+                </h4>
+                <p className="whitespace-pre-line leading-relaxed">
+                  {settings.terms_content}
+                </p>
+                <div className="mt-2.5 bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1">
+                  <div className="font-bold text-[#14073A] uppercase text-[11px]">
+                    Product / Service Listing &amp; INR Pricing
+                  </div>
+                  <div>• <strong>MIG Member Pass:</strong> ₹3,000 + 18% GST (₹3,540 total)</div>
+                  <div>• <strong>Non-Member (Delegate) Pass:</strong> ₹6,000 + 18% GST (₹7,080 total)</div>
+                  <div>• <strong>Optional Accommodation (Dual Occupancy, Night of 8 Jan 2027):</strong> FLAME University Campus ₹2,000 + 18% GST · Oxford Golf Club / Resort ₹5,000 + 18% GST</div>
+                </div>
+              </div>
+
+              <div>
+                <h4 className="font-bold text-[#0088CC] uppercase mb-1">
+                  Refund &amp; Cancellation Policy
+                </h4>
+                <p className="leading-relaxed font-semibold text-[#14073A]">
+                  Passes are non-transferrable and non-refundable.
+                </p>
+              </div>
+
+              <div>
+                <h4 className="font-bold text-[#0088CC] uppercase mb-1">
+                  Data Security &amp; Privacy Policy
+                </h4>
+                <p className="whitespace-pre-line leading-relaxed">
+                  {settings.privacy_content}
+                </p>
+              </div>
             </div>
           </div>
         </div>

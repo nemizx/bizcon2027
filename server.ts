@@ -522,7 +522,8 @@ const officialFaqs = [
 const officialContact = {
   email: 'register@migindia.org',
   phone: '+91 849 898 0000',
-  officeAddress: 'Mahesh Industrial Group (MIG) Secretariat, Pune, Maharashtra, India',
+  officeAddress: 'CTS No. 3201B, Bldg No. A Symphony, Range Hills Road, Ashok Nagar, Pune - 411020, Maharashtra, India',
+  legalName: 'Mahesh Industrial Group',
   website: 'https://migindia.org',
   helplineHours: 'Mon – Sat, 10:00 AM to 7:00 PM IST',
 };
@@ -695,7 +696,7 @@ if (!existingSettings) {
     target_audience_json: JSON.stringify(officialTargetAudience),
     faqs_json: JSON.stringify(officialFaqs),
     contact_json: JSON.stringify(officialContact),
-    terms_content: '1. Registration for MIG BIZCON 2027 is confirmed only upon verified payment confirmation (inclusive of 18% GST) via our official payment gateway.\n2. Optional stay add-ons (FLAME University Campus at ₹2,000 + 18% GST or Oxford Golf Club at ₹5,000 + 18% GST) cover the night of 8 January 2027.\n3. Complimentary Pickup & Drop from Pune Railway Station and Pune Airport is available upon request and as per availability after travel details are received from the attendee.\n4. Check-in at FLAME University, Pune requires presenting your unique opaque QR Registration Pass on 8 and 9 January 2027.',
+    terms_content: '1. Registration for MIG BIZCON 2027 is confirmed only upon verified payment confirmation (inclusive of 18% GST) via our official payment gateway.\n2. Optional stay add-ons (FLAME University Campus at ₹2,000 + 18% GST or Oxford Golf Club at ₹5,000 + 18% GST) cover the night of 8 January 2027.\n3. Complimentary Pickup & Drop from Pune Railway Station and Pune Airport is available upon request and as per availability after travel details are received from the attendee.\n4. Check-in at FLAME University, Pune requires presenting your unique opaque QR Registration Pass on 8 and 9 January 2027.\n5. Refund & Cancellation Policy: Passes are non-transferrable and non-refundable.\n6. Product / Service Listing & INR Pricing: MIG Member Pass — ₹3,000 (+ 18% GST); Non-Member (Delegate) Pass — ₹6,000 (+ 18% GST).',
     privacy_content: '1. Your mobile number, email address, and payment transaction references are strictly confidential and are never exposed on public map views, registration walls, or public API endpoints.\n2. Only delegates who explicitly opt in to Public Profile Visibility appear by name and company on the Live Registration Wall and City Map listings.\n3. Your uploaded photograph or selfie is displayed on the public wall only if you grant separate photograph display consent.\n4. Delegates who opt out of public visibility still contribute anonymously to city, state, and national participation counts, and may update their privacy preferences at any time.',
     mig_logo_url: OFFICIAL_MIG_LOGO_URL,
     bizcon_logo_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
@@ -705,19 +706,29 @@ if (!existingSettings) {
     sponsors_json: JSON.stringify(officialSponsors),
   });
 } else {
-  const hasPlaceholderSpeakers =
-    !existingSettings.speakers_json ||
-    existingSettings.speakers_json === '[]' ||
-    !String(existingSettings.speakers_json).includes('Suresh Sodhani') ||
-    !String(existingSettings.speakers_json).includes('Arun Maheshwari') ||
-    !String(existingSettings.speakers_json).includes('jayant-mundhra.jpg') ||
-    !String(existingSettings.speakers_json).includes('gauri-kirloskar.jpg') ||
-    ['Dr. Dishan Kamdar', 'Radhika Maheshwari', 'Siddharth Somani', 'CA Vallabh Rathi', 'Ananya Birla-Taparia'].some(
-      (placeholder) => String(existingSettings.speakers_json).includes(placeholder)
-    );
-  const currentSpeakers = hasPlaceholderSpeakers
-    ? JSON.stringify(officialSpeakers)
-    : existingSettings.speakers_json;
+  let currentSpeakers = existingSettings.speakers_json;
+  try {
+    const parsedExisting: any[] = JSON.parse(String(existingSettings.speakers_json || '[]'));
+    if (!Array.isArray(parsedExisting) || parsedExisting.length === 0) {
+      currentSpeakers = JSON.stringify(officialSpeakers);
+    } else {
+      // Preserve ALL existing speakers & customized images/labels; only append missing new speakers
+      const existingNames = new Set(
+        parsedExisting.map((s) => String(s?.name || '').trim().toLowerCase())
+      );
+      const speakersToAppend = officialSpeakers.filter(
+        (s) =>
+          (s.id === 'spk_11' || s.id === 'spk_12') &&
+          !existingNames.has(String(s.name || '').trim().toLowerCase())
+      );
+      currentSpeakers =
+        speakersToAppend.length > 0
+          ? JSON.stringify([...parsedExisting, ...speakersToAppend])
+          : existingSettings.speakers_json;
+    }
+  } catch {
+    currentSpeakers = existingSettings.speakers_json || JSON.stringify(officialSpeakers);
+  }
   const currentSponsors = existingSettings.sponsors_json && existingSettings.sponsors_json !== '[]'
     ? existingSettings.sponsors_json
     : JSON.stringify(officialSponsors);
@@ -755,7 +766,7 @@ if (!existingSettings) {
     target_audience_json: JSON.stringify(officialTargetAudience),
     faqs_json: JSON.stringify(officialFaqs),
     contact_json: JSON.stringify(officialContact),
-    terms_content: '1. Registration for MIG BIZCON 2027 is confirmed only upon verified payment confirmation (inclusive of 18% GST) via our official payment gateway.\n2. Optional stay add-ons (FLAME University Campus at ₹2,000 + 18% GST or Oxford Golf Club at ₹5,000 + 18% GST) cover the night of 8 January 2027.\n3. Complimentary Pickup & Drop from Pune Railway Station and Pune Airport is available upon request and as per availability after travel details are received from the attendee.\n4. Check-in at FLAME University, Pune requires presenting your unique opaque QR Registration Pass on 8 and 9 January 2027.',
+    terms_content: '1. Registration for MIG BIZCON 2027 is confirmed only upon verified payment confirmation (inclusive of 18% GST) via our official payment gateway.\n2. Optional stay add-ons (FLAME University Campus at ₹2,000 + 18% GST or Oxford Golf Club at ₹5,000 + 18% GST) cover the night of 8 January 2027.\n3. Complimentary Pickup & Drop from Pune Railway Station and Pune Airport is available upon request and as per availability after travel details are received from the attendee.\n4. Check-in at FLAME University, Pune requires presenting your unique opaque QR Registration Pass on 8 and 9 January 2027.\n5. Refund & Cancellation Policy: Passes are non-transferrable and non-refundable.\n6. Product / Service Listing & INR Pricing: MIG Member Pass — ₹3,000 (+ 18% GST); Non-Member (Delegate) Pass — ₹6,000 (+ 18% GST).',
     mig_logo_url: OFFICIAL_MIG_LOGO_URL,
     bizcon_logo_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
     speakers_json: currentSpeakers,
