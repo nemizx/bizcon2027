@@ -2031,6 +2031,43 @@ function generateGroupPortalPassword(): string {
   return out;
 }
 
+function sendAccommodationConfirmationEmail(params: {
+  reg: Record<string, any>;
+  stayOptionId: string;
+  stayFeeInr: number;
+  stayGstInr: number;
+  totalStayInr: number;
+  trackingId: string;
+  orderId: string;
+  appUrl: string;
+}) {
+  const settings = getParsedEventSettings();
+  const stayObj = (settings.stay_options || []).find((s: any) => s.id === params.stayOptionId);
+  const stayTitle =
+    stayObj?.label ||
+    (params.stayOptionId === 'OXFORD_GOLF_CLUB'
+      ? 'Oxford Golf Club / Resort (Dual Occupancy)'
+      : 'FLAME University Campus Stay (Dual Occupancy)');
+  const ticketUrl = `${params.appUrl}/?ticket=${params.reg.opaque_qr_token}`;
+  const updatedTotal = Number(params.reg.locked_fee_inr || 0);
+
+  sendTransactionalEmail({
+    registrationId: params.reg.id,
+    recipientEmail: params.reg.email,
+    templateType: 'PAYMENT_CONFIRMATION',
+    subject: `Accommodation Confirmed [${params.reg.registration_number || 'MIG BIZCON 2027'}] — ${stayTitle}`,
+    heading: 'Accommodation Booking Confirmed!',
+    bodyLines: [
+      `Dear ${params.reg.full_name},`,
+      `Your standalone accommodation payment of <strong>₹${params.totalStayInr.toLocaleString('en-IN')}</strong> (₹${params.stayFeeInr.toLocaleString('en-IN')} + ₹${params.stayGstInr.toLocaleString('en-IN')} GST) has been verified.`,
+      `<strong>Property:</strong> ${stayTitle}<br/><strong>Stay Night:</strong> Night of 8 January 2027 (Dual Occupancy)<br/><strong>Order ID:</strong> <code>${params.orderId}</code> · <strong>Tracking ID:</strong> <code>${params.trackingId}</code><br/><strong>Updated Total (Pass + Stay incl. GST):</strong> ₹${updatedTotal.toLocaleString('en-IN')}`,
+      `Your delegate pass, <strong>My Accommodation</strong> tab, and GST Tax Invoice on the portal have been updated automatically.`,
+    ],
+    ctaLabel: 'VIEW MY ACCOMMODATION & PASS',
+    ctaUrl: ticketUrl,
+  });
+}
+
 function completeGroupBookingPayment(
   groupId: string,
   trackingId: string,
@@ -2267,6 +2304,9 @@ async function processCcavenueEncResponse(
       registrationNumber = `MIG27-${1001 + confirmedCount}`;
     }
 
+    const isStayAddOn = orderId.startsWith('STAY-');
+    let stayMetaForEmail: { stayOption: string; stayFeeInr: number; stayGstInr: number; totalStayInr: number } | null = null;
+
     // 5. Commit payment transaction, registration confirmation, and webhook event atomically
     const confirmTx = db.transaction(() => {
       db.prepare(`
@@ -2286,7 +2326,7 @@ async function processCcavenueEncResponse(
         tx_id: txRow.id,
       });
 
-      if (orderId.startsWith('STAY-')) {
+      if (isStayAddOn) {
         let stayMeta: { stayOption?: string; stayFeeInr?: number; stayGstInr?: number } = {};
         try {
           stayMeta = JSON.parse(String(txRow.gateway_response_json || '{}'));
@@ -2296,6 +2336,13 @@ async function processCcavenueEncResponse(
         const addStayFee = Math.round(Number(stayMeta.stayFeeInr || 0));
         const addStayGst = Math.round(Number(stayMeta.stayGstInr || 0));
         const addTotal = addStayFee + addStayGst;
+        const stayOptionStr = String(stayMeta.stayOption || 'NONE');
+        stayMetaForEmail = {
+          stayOption: stayOptionStr,
+          stayFeeInr: addStayFee,
+          stayGstInr: addStayGst,
+          totalStayInr: addTotal,
+        };
         db.prepare(`
           UPDATE Registrations
           SET stay_option = @stay_option,
@@ -2305,7 +2352,7 @@ async function processCcavenueEncResponse(
               locked_fee_inr = locked_fee_inr + @add_total
           WHERE id = @reg_id
         `).run({
-          stay_option: String(stayMeta.stayOption || 'NONE'),
+          stay_option: stayOptionStr,
           stay_fee_inr: addStayFee,
           stay_gst_inr: addStayGst,
           add_total: addTotal,
@@ -2335,14 +2382,17 @@ async function processCcavenueEncResponse(
         gateway_event_id: eventId,
         event_type: eventType,
         now,
-        result: `CCAvenue Success: Confirmed registration ${registrationNumber} (${regRow.full_name}, Tracking ID: ${trackingId})`,
+        result: isStayAddOn
+          ? `CCAvenue Stay Add-On Success: ${stayMetaForEmail?.stayOption} added to ${registrationNumber} (${regRow.full_name}, Tracking ID: ${trackingId})`
+          : `CCAvenue Success: Confirmed registration ${registrationNumber} (${regRow.full_name}, Tracking ID: ${trackingId})`,
         payload_summary_json: JSON.stringify({
           orderId,
           trackingId,
           bankRefNo,
           registrationNumber,
-          amountInr: regRow.locked_fee_inr,
+          amountInr: expectedInr,
           orderStatus,
+          stayOption: stayMetaForEmail?.stayOption,
         }),
       });
 
@@ -2353,6 +2403,30 @@ async function processCcavenueEncResponse(
 
     const appUrl = process.env.APP_URL || `http://localhost:${PORT}`;
     const ticketUrl = `${appUrl}/?ticket=${regRow.opaque_qr_token}`;
+
+    if (isStayAddOn && stayMetaForEmail) {
+      const updatedRegForStay = db
+        .prepare('SELECT * FROM Registrations WHERE id = ?')
+        .get(regRow.id) as Record<string, any>;
+      sendAccommodationConfirmationEmail({
+        reg: updatedRegForStay,
+        stayOptionId: stayMetaForEmail.stayOption,
+        stayFeeInr: stayMetaForEmail.stayFeeInr,
+        stayGstInr: stayMetaForEmail.stayGstInr,
+        totalStayInr: stayMetaForEmail.totalStayInr,
+        trackingId,
+        orderId,
+        appUrl,
+      });
+      return {
+        status: 200,
+        ok: true,
+        message: `CCAvenue stay payment verified (Tracking ID: ${trackingId}) and accommodation added to ${registrationNumber}.`,
+        registrationNumber,
+        opaqueQrToken: regRow.opaque_qr_token,
+        orderStatus: 'Success',
+      };
+    }
 
     // 6. Send branded transactional emails
     sendTransactionalEmail({
@@ -7507,6 +7581,17 @@ app.post('/api/tickets/:token/stay-checkout', (req: Request, res: Response) => {
       stay_gst_inr: stayGstInr,
       add_total: totalStayInr,
       reg_id: reg.id,
+    });
+    const updatedReg = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(reg.id) as Record<string, any>;
+    sendAccommodationConfirmationEmail({
+      reg: updatedReg,
+      stayOptionId: stayOpt.id,
+      stayFeeInr,
+      stayGstInr,
+      totalStayInr,
+      trackingId: `TEST_${orderId}`,
+      orderId,
+      appUrl: resolvePublicOrigin(req),
     });
     res.json({ ok: true, testConfirmed: true, stayOption: stayOpt.id, totalStayInr });
     return;
