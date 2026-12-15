@@ -117,6 +117,20 @@ const DEFAULT_SPEAKERS_FALLBACK: SpeakerItem[] = [
     topic: 'Sat, 09 Jan · 3:15 PM · Keynote',
     image_url: '/assets/speakers/arun-maheshwari.jpg',
   },
+  {
+    id: 'spk_11',
+    name: 'Jayant Mundhra',
+    time_label: 'Author and Business Analyst',
+    topic: '',
+    image_url: '/assets/speakers/jayant-mundhra.jpg',
+  },
+  {
+    id: 'spk_12',
+    name: 'Gauri Kirloskar',
+    time_label: 'MD, Kirloskar Oil Engines',
+    topic: '',
+    image_url: '/assets/speakers/gauri-kirloskar.jpg',
+  },
 ];
 
 const DEFAULT_SPONSORS_FALLBACK: SponsorItem[] = [

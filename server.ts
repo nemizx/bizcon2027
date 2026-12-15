@@ -598,6 +598,20 @@ const officialSpeakers = [
     time_label: 'MD, JSW Infrastructure',
     topic: 'Sat, 09 Jan · 3:15 PM · Keynote',
   },
+  {
+    id: 'spk_11',
+    name: 'Jayant Mundhra',
+    image_url: '/assets/speakers/jayant-mundhra.jpg',
+    time_label: 'Author and Business Analyst',
+    topic: '',
+  },
+  {
+    id: 'spk_12',
+    name: 'Gauri Kirloskar',
+    image_url: '/assets/speakers/gauri-kirloskar.jpg',
+    time_label: 'MD, Kirloskar Oil Engines',
+    topic: '',
+  },
 ];
 
 const officialSponsors = [
@@ -696,6 +710,8 @@ if (!existingSettings) {
     existingSettings.speakers_json === '[]' ||
     !String(existingSettings.speakers_json).includes('Suresh Sodhani') ||
     !String(existingSettings.speakers_json).includes('Arun Maheshwari') ||
+    !String(existingSettings.speakers_json).includes('jayant-mundhra.jpg') ||
+    !String(existingSettings.speakers_json).includes('gauri-kirloskar.jpg') ||
     ['Dr. Dishan Kamdar', 'Radhika Maheshwari', 'Siddharth Somani', 'CA Vallabh Rathi', 'Ananya Birla-Taparia'].some(
       (placeholder) => String(existingSettings.speakers_json).includes(placeholder)
     );
