@@ -10,7 +10,10 @@ export const OFFICIAL_BIZCON_HORIZONTAL_ASSET =
   '/assets/aistudio/RR_Kabel_Bizcon_Horizontal.png';
 
 export const OFFICIAL_FLAME_LOGO_ASSET =
-  '/assets/aistudio/flame_885b0a8f.png';
+  '/assets/pass/flame-university-color.png';
+
+export const OFFICIAL_FUTURE_FORWARD_LOGO_ASSET =
+  '/assets/pass/future-forward-logo.png';
 
 interface BizconLockupProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -288,16 +291,13 @@ export const FutureForwardHeroHeadline: React.FC<{ className?: string }> = ({
   className = '',
 }) => {
   return (
-    <h1
-      className={`font-display font-black uppercase leading-[0.86] tracking-wide select-none ${className}`}
-      style={{ fontSize: 'clamp(4.4rem, 9.5vw, 8.2rem)' }}
-    >
-      <div className="block text-white">
-        <PixelDisplayText text="FUTURE" pixelCount={8} pixelSize={7} seed={101} />
-      </div>
-      <div className="block text-[#00AEEF]">
-        <PixelDisplayText text="FORWARD" pixelCount={9} pixelSize={7} seed={202} />
-      </div>
+    <h1 className={`select-none ${className}`}>
+      <span className="sr-only">FUTURE FORWARD</span>
+      <img
+        src={OFFICIAL_FUTURE_FORWARD_LOGO_ASSET}
+        alt="FUTURE FORWARD"
+        className="w-full max-w-[380px] sm:max-w-[490px] h-auto object-contain"
+      />
     </h1>
   );
 };

@@ -3360,8 +3360,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         {
                           id: `spn_${Date.now()}`,
                           name: 'New Sponsor Name',
-                          logo_url: '/assets/aistudio/flame_885b0a8f.png',
-                          image_url: '/assets/aistudio/flame_885b0a8f.png',
+                          logo_url: '/assets/pass/flame-university-color.png',
+                          image_url: '/assets/pass/flame-university-color.png',
                         },
                       ],
                     });

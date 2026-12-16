@@ -137,7 +137,7 @@ const DEFAULT_SPONSORS_FALLBACK: SponsorItem[] = [
   {
     id: 'spn_1',
     name: 'FLAME University Pune',
-    image_url: '/assets/aistudio/flame_885b0a8f.png',
+    image_url: '/assets/pass/flame-university-color.png',
   },
   {
     id: 'spn_2',
@@ -157,7 +157,7 @@ const DEFAULT_SPONSORS_FALLBACK: SponsorItem[] = [
   {
     id: 'spn_5',
     name: 'FLAME Centre for Entrepreneurship',
-    image_url: '/assets/aistudio/flame_885b0a8f.png',
+    image_url: '/assets/pass/flame-university-color.png',
   },
 ];
 

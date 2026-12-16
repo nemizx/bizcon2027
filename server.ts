@@ -624,7 +624,7 @@ const officialSponsors = [
   {
     id: 'spn_2',
     name: 'FLAME University, Pune',
-    logo_url: '/assets/aistudio/flame_885b0a8f.png',
+    logo_url: '/assets/pass/flame-university-color.png',
   },
   {
     id: 'spn_3',
@@ -639,7 +639,7 @@ const officialSponsors = [
   {
     id: 'spn_5',
     name: 'FLAME Campus Innovation Hub',
-    logo_url: '/assets/aistudio/flame_885b0a8f.png',
+    logo_url: '/assets/pass/flame-university-color.png',
   },
 ];
 

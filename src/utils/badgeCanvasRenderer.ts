@@ -789,23 +789,23 @@ export async function renderOfficialPassBadge(
   ctx.stroke();
   ctx.restore();
 
-  // 5. Bottom Row: FUTURE FORWARD + >>> Pixel Chevrons + QR Code (optional) + Powered By FLAME
-  ctx.save();
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.font = '900 92px "Big Shoulders Display", sans-serif';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillText('FUTURE', 52, 828);
-  ctx.fillStyle = '#00AEEF';
-  ctx.fillText('FORWARD', 52, 912);
-  // Subtle pixel accents on FUTURE FORWARD
-  ctx.fillStyle = '#CCFF00';
-  ctx.fillRect(108, 782, 8, 8);
-  ctx.fillStyle = '#00AEEF';
-  ctx.fillRect(212, 796, 8, 8);
-  ctx.fillStyle = '#E11D74';
-  ctx.fillRect(184, 868, 8, 8);
-  ctx.restore();
+  // 5. Bottom Row: FUTURE FORWARD Logo + >>> Pixel Chevrons + QR Code (optional) + Powered By FLAME (full color)
+  const ffImg = await loadImage('/assets/pass/future-forward-logo.png');
+  if (ffImg) {
+    const ffW = 325;
+    const ffH = (ffImg.height / Math.max(1, ffImg.width)) * ffW;
+    ctx.drawImage(ffImg, 52, 756, ffW, ffH);
+  } else {
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = '900 92px "Big Shoulders Display", sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText('FUTURE', 52, 828);
+    ctx.fillStyle = '#00AEEF';
+    ctx.fillText('FORWARD', 52, 912);
+    ctx.restore();
+  }
 
   // Triple Pixel Chevron (>>>)
   drawProceduralPixelChevrons(ctx, 405, 742, 295, 178, 0.92);
@@ -824,18 +824,21 @@ export async function renderOfficialPassBadge(
     }
   }
 
-  // Powered By FLAME University
-  const flameX = options.includeQr ? 900 : 815;
+  // Powered By FLAME University (Full-color logo on crisp white pill for navy text legibility)
+  const flameX = options.includeQr ? 892 : 805;
   ctx.save();
   ctx.fillStyle = '#00AEEF';
   ctx.font = '700 15px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('Powered By', flameX, 808);
-  const flameImg = await loadImage(options.flameLogoUrl || '/assets/flame-university-white.svg');
+  ctx.fillText('Powered By', flameX, 804);
+  const flameImg = await loadImage(options.flameLogoUrl || '/assets/pass/flame-university-color.png');
   if (flameImg) {
-    const fw = 136;
+    const fw = 148;
     const fh = (flameImg.height / Math.max(1, flameImg.width)) * fw;
-    ctx.drawImage(flameImg, flameX, 820, fw, fh);
+    drawRoundedRectPath(ctx, flameX - 6, 816, fw + 12, fh + 14, 10);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.drawImage(flameImg, flameX, 823, fw, fh);
   } else {
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '800 22px "Plus Jakarta Sans", sans-serif';
