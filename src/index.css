@@ -100,3 +100,50 @@
   animation-play-state: paused;
 }
 
+@keyframes bizconMetallicShimmer {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  100% {
+    transform: translateX(240%) skewX(-22deg);
+  }
+}
+
+.sponsor-shimmer-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.sponsor-shimmer-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.24) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  animation: bizconMetallicShimmer 3.2s ease-in-out infinite;
+}
+
+.sponsor-tier-title {
+  background: linear-gradient(145deg, #24126a 0%, #14083e 55%, #0e2f5c 100%);
+  border: 2px solid rgba(0, 174, 239, 0.85);
+  box-shadow: 0 0 24px rgba(0, 174, 239, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.sponsor-tier-platinum {
+  background: linear-gradient(145deg, #2a2452 0%, #19133a 55%, #2f3b59 100%);
+  border: 2px solid rgba(226, 232, 240, 0.85);
+  box-shadow: 0 0 22px rgba(226, 232, 240, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.sponsor-tier-gold {
+  background: linear-gradient(145deg, #33220a 0%, #1c103b 60%, #47300a 100%);
+  border: 2px solid rgba(250, 204, 21, 0.85);
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.26), inset 0 1px 0 rgba(254, 240, 138, 0.35);
+}
+

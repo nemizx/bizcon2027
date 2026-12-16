@@ -57,6 +57,7 @@ export interface SpeakerItem {
 export interface SponsorItem {
   id: string;
   name: string;
+  tier?: string;
   logo_url?: string;
   image_url?: string;
 }

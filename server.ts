@@ -618,28 +618,45 @@ const officialSpeakers = [
 const officialSponsors = [
   {
     id: 'spn_1',
-    name: 'RR Kābel',
+    name: 'RR KABEL',
+    tier: 'Title Sponsor',
     logo_url: '/assets/aistudio/RR_logo_cropped.jpeg',
   },
   {
     id: 'spn_2',
-    name: 'FLAME University, Pune',
-    logo_url: '/assets/pass/flame-university-color.png',
+    name: 'Supreme Industries',
+    tier: 'Platinum Sponsor',
+    logo_url: '/assets/sponsors/supreme-industries.svg',
   },
   {
     id: 'spn_3',
-    name: 'Mahesh Industrial Group (MIG)',
-    logo_url: '/assets/aistudio/MIG_Final_Logo_CDR_Approved_26ad45fb.png',
+    name: 'Majestic Group',
+    tier: 'Gold Sponsor',
+    logo_url: '/assets/sponsors/majestic-group.png',
   },
   {
     id: 'spn_4',
-    name: 'MIG BIZCON 2027 Initiative',
-    logo_url: '/assets/aistudio/RR_Kabel_Bizcon_7d5c3a0d.png',
+    name: 'Estofa Consco',
+    tier: 'Kit Sponsor',
+    logo_url: '/assets/sponsors/estofa-consco.png',
   },
   {
     id: 'spn_5',
-    name: 'FLAME Campus Innovation Hub',
-    logo_url: '/assets/pass/flame-university-color.png',
+    name: 'Century Enka',
+    tier: 'Silver Sponsor',
+    logo_url: '/assets/sponsors/century-enka.png',
+  },
+  {
+    id: 'spn_6',
+    name: 'Alchemist',
+    tier: 'Silver Sponsor',
+    logo_url: '/assets/sponsors/alchemist.png',
+  },
+  {
+    id: 'spn_7',
+    name: 'Lacma',
+    tier: 'Silver Sponsor',
+    logo_url: '/assets/sponsors/lacma.webp',
   },
 ];
 
@@ -729,9 +746,14 @@ if (!existingSettings) {
   } catch {
     currentSpeakers = existingSettings.speakers_json || JSON.stringify(officialSpeakers);
   }
-  const currentSponsors = existingSettings.sponsors_json && existingSettings.sponsors_json !== '[]'
-    ? existingSettings.sponsors_json
-    : JSON.stringify(officialSponsors);
+  const hasOldSponsors =
+    !existingSettings.sponsors_json ||
+    existingSettings.sponsors_json === '[]' ||
+    !String(existingSettings.sponsors_json).includes('Supreme Industries') ||
+    !String(existingSettings.sponsors_json).includes('Estofa Consco');
+  const currentSponsors = hasOldSponsors
+    ? JSON.stringify(officialSponsors)
+    : existingSettings.sponsors_json;
 
   db.prepare(`
     UPDATE EventSettings

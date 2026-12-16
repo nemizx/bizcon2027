@@ -136,28 +136,45 @@ const DEFAULT_SPEAKERS_FALLBACK: SpeakerItem[] = [
 const DEFAULT_SPONSORS_FALLBACK: SponsorItem[] = [
   {
     id: 'spn_1',
-    name: 'FLAME University Pune',
-    image_url: '/assets/pass/flame-university-color.png',
-  },
-  {
-    id: 'spn_2',
-    name: 'Mahesh Industrial Group (MIG)',
-    image_url: '/assets/aistudio/MIG_Final_Logo_CDR_Approved_26ad45fb.png',
-  },
-  {
-    id: 'spn_3',
-    name: 'RR Kābel',
+    name: 'RR KABEL',
+    tier: 'Title Sponsor',
     image_url: '/assets/aistudio/RR_logo_cropped.jpeg',
   },
   {
+    id: 'spn_2',
+    name: 'Supreme Industries',
+    tier: 'Platinum Sponsor',
+    image_url: '/assets/sponsors/supreme-industries.svg',
+  },
+  {
+    id: 'spn_3',
+    name: 'Majestic Group',
+    tier: 'Gold Sponsor',
+    image_url: '/assets/sponsors/majestic-group.png',
+  },
+  {
     id: 'spn_4',
-    name: 'Oxford Golf Resort Pune',
-    image_url: '/assets/aistudio/MIG_Final_Logo_CDR_Approved_26ad45fb.png',
+    name: 'Estofa Consco',
+    tier: 'Kit Sponsor',
+    image_url: '/assets/sponsors/estofa-consco.png',
   },
   {
     id: 'spn_5',
-    name: 'FLAME Centre for Entrepreneurship',
-    image_url: '/assets/pass/flame-university-color.png',
+    name: 'Century Enka',
+    tier: 'Silver Sponsor',
+    image_url: '/assets/sponsors/century-enka.png',
+  },
+  {
+    id: 'spn_6',
+    name: 'Alchemist',
+    tier: 'Silver Sponsor',
+    image_url: '/assets/sponsors/alchemist.png',
+  },
+  {
+    id: 'spn_7',
+    name: 'Lacma',
+    tier: 'Silver Sponsor',
+    image_url: '/assets/sponsors/lacma.webp',
   },
 ];
 
@@ -1008,20 +1025,52 @@ export default function App() {
 
           <div className="relative w-full overflow-hidden">
             <div className="bizcon-marquee-rl gap-5 px-2.5">
-              {marqueeSponsors.map((spn, idx) => (
-                <div
-                  key={`${spn.id}-${idx}`}
-                  className="w-64 shrink-0 bg-[#1B0B4E]/90 border border-white/15 rounded-xl p-4 shadow-lg flex flex-col items-center text-center gap-3"
-                >
-                  <SponsorLogoTile
-                    src={(spn.logo_url || spn.image_url) as string}
-                    alt={spn.name}
-                  />
-                  <div className="font-display text-xl font-extrabold uppercase text-white tracking-wide">
-                    {spn.name}
+              {marqueeSponsors.map((spn, idx) => {
+                const tierLabel = spn.tier || 'Official Sponsor';
+                const lowerTier = tierLabel.toLowerCase();
+                const isTitle = lowerTier.includes('title');
+                const isPlatinum = lowerTier.includes('platinum');
+                const isGold = lowerTier.includes('gold');
+                const isKit = lowerTier.includes('kit');
+
+                const cardClasses = isTitle
+                  ? 'sponsor-shimmer-card sponsor-tier-title'
+                  : isPlatinum
+                  ? 'sponsor-shimmer-card sponsor-tier-platinum'
+                  : isGold
+                  ? 'sponsor-shimmer-card sponsor-tier-gold'
+                  : 'bg-[#1B0B4E]/90 border border-white/15';
+
+                const badgeClasses = isTitle
+                  ? 'bg-[#00AEEF] text-[#0B0426]'
+                  : isPlatinum
+                  ? 'bg-gradient-to-r from-slate-200 via-white to-slate-300 text-[#0B0426]'
+                  : isGold
+                  ? 'bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-400 text-[#0B0426]'
+                  : isKit
+                  ? 'bg-[#CCFF00]/20 text-[#CCFF00] border border-[#CCFF00]/40'
+                  : 'bg-slate-400/15 text-slate-200 border border-slate-300/30';
+
+                return (
+                  <div
+                    key={`${spn.id}-${idx}`}
+                    className={`w-64 shrink-0 rounded-xl p-4 shadow-lg flex flex-col items-center text-center gap-2.5 ${cardClasses}`}
+                  >
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-extrabold uppercase tracking-wider ${badgeClasses}`}
+                    >
+                      {tierLabel}
+                    </span>
+                    <SponsorLogoTile
+                      src={(spn.logo_url || spn.image_url) as string}
+                      alt={spn.name}
+                    />
+                    <div className="font-display text-xl font-extrabold uppercase text-white tracking-wide">
+                      {spn.name}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
