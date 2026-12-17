@@ -383,6 +383,37 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS VmConfig (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    config_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS VmApplications (
+    id TEXT PRIMARY KEY,
+    application_ref TEXT UNIQUE NOT NULL,
+    section_key TEXT NOT NULL,
+    section_label TEXT NOT NULL,
+    full_name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    email TEXT NOT NULL,
+    city TEXT NOT NULL,
+    venture_name TEXT NOT NULL,
+    website_or_linkedin TEXT NOT NULL DEFAULT '',
+    current_role TEXT NOT NULL,
+    media_link TEXT NOT NULL DEFAULT '',
+    attachment_name TEXT NOT NULL DEFAULT '',
+    attachment_path TEXT NOT NULL DEFAULT '',
+    attachment_mime TEXT NOT NULL DEFAULT '',
+    answers_json TEXT NOT NULL,
+    screening_status TEXT NOT NULL DEFAULT 'SUBMITTED',
+    screening_notes TEXT NOT NULL DEFAULT '',
+    screened_by TEXT NOT NULL DEFAULT '',
+    screened_at TEXT NOT NULL DEFAULT '',
+    registration_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS MigMembers (
     id TEXT PRIMARY KEY,
     sr_no TEXT NOT NULL DEFAULT '',
@@ -2628,8 +2659,8 @@ app.set('trust proxy', 1);
 // Parse URL-encoded bodies (required for CCAvenue POST callbacks to /ccavResponseHandler and /ccavRequestHandler)
 app.use(express.urlencoded({ extended: true, limit: '12mb' }));
 
-// Standard JSON middleware for all API endpoints (with 12MB limit for profile photos and badge PNGs)
-app.use(express.json({ limit: '12mb' }));
+// Standard JSON middleware for all API endpoints (with 30MB limit for profile photos, badges & V&M video/doc uploads)
+app.use(express.json({ limit: '30mb' }));
 
 // CCAvenue Request Handler (Matches /Node JS/NodeJS_Integration_Kit/nonseamless/ccavRequestHandler.js)
 // Enforces redirect_url and cancel_url to this system's /ccavResponseHandler so CCAvenue never redirects to an external domain like migindia.org
@@ -7917,6 +7948,407 @@ app.post('/api/tickets/:token/stay-checkout', (req: Request, res: Response) => {
     ccavenue: bundle,
   });
 });
+
+// ----------------------------------------------------------------------------
+// VENTURES & MENTORS (V&M) — CONFIG, APPLICATIONS & ADMIN SCREENING
+// ----------------------------------------------------------------------------
+const VM_UPLOADS_DIR = path.resolve(path.dirname(DB_PATH), 'vm_uploads');
+const DEFAULT_VM_CONFIG = {
+  title: 'VENTURES & MENTORS',
+  subtitle: 'A platform to present business plans and new ideas.',
+  purpose:
+    'Ventures & Mentors will be part of MIG Bizcon 2027. It will give next-generation family-business leaders an opportunity to present their scale-up plans, and aspiring entrepreneurs a platform to present new business ideas.',
+  final_presentations_label: '9 January 2027 | 11:00 AM',
+  about_paragraphs: [
+    'Ventures & Mentors (V&M) will be conducted as part of MIG Bizcon 2027. The initiative will focus on two types of participants: next-generation members of family businesses who have a plan to scale up the business, and individuals who have a new business idea they want to develop.',
+    'The objective is to give participants a platform to explain their plans, receive questions and feedback from experienced MIG members, and bring their businesses or ideas into the spotlight. The initiative will include an application form, screening by a MIG jury and final presentations at MIG Bizcon.',
+  ],
+  sections: [
+    {
+      key: 'SCALE_UP',
+      name: '1. Next Gen Scale-up Plan',
+      who_can_apply:
+        'Next-generation members who are involved in an existing family business and want to lead its next phase of growth.',
+      what_they_present:
+        'A practical plan to scale, modernise, expand or strengthen the existing family business.',
+    },
+    {
+      key: 'NEW_IDEA',
+      name: '2. New Business Idea',
+      who_can_apply:
+        'Individuals who are planning to start a business and have an idea they want to develop.',
+      what_they_present:
+        'The business idea, the problem it addresses, its target customers and the proposed way forward.',
+    },
+  ],
+  process_steps: [
+    {
+      heading: 'A. Application form',
+      body: 'Applicants select one of the two V&M sections and complete the relevant set of 15 questions. The form should also capture basic contact details and any supporting material they wish to share.',
+    },
+    {
+      heading: 'B. Screening by MIG jury',
+      body: "The applications will be reviewed by a MIG jury. The jury will assess the clarity of the plan or idea, its potential and the applicant's understanding of the business opportunity. The jury will select nine participants for the final presentations, with three participants from each section.",
+    },
+    {
+      heading: 'C. Final presentations at MIG Bizcon',
+      body: 'The nine selected participants will present on 9 January 2027 at 11:00 AM. Each section will have three participants. Presentation duration and the time allowed for questions can be finalised by the organising team.',
+    },
+    {
+      heading: 'D. Winner announcement',
+      body: 'The winners will be announced during the closing ceremony of MIG Bizcon.',
+    },
+  ],
+  jury_members: [
+    { name: 'Rohit Somani', role: 'MIG Jury Member' },
+    { name: 'Rohit Toshniwal', role: 'MIG Jury Member' },
+    { name: 'Arvind Laddha', role: 'MIG Jury Member' },
+  ],
+  jury_note: 'The jury composition and availability should be confirmed before the application process begins.',
+  presentation_format_points: [
+    'Nine participants will be selected for the final presentations. The number of participants from each section should be confirmed by the organising team.',
+    'Final presentations are scheduled for 9 January 2027 at 11:00 AM.',
+    'Each participant should present the business plan or idea in a clear and concise format.',
+    'The jury may ask questions after each presentation.',
+    'The winners will be announced during the closing ceremony.',
+  ],
+  benefits: [
+    'An opportunity to present their family-business scale-up plan or new business idea at MIG Bizcon.',
+    'A chance to receive questions, feedback and guidance from experienced MIG members.',
+    'Visibility for their business or idea within the MIG Bizcon platform.',
+    'An opportunity to connect with other entrepreneurs and members of the business community.',
+    'Recognition for selected participants and winners.',
+  ],
+  scale_up_questions: [
+    'Please introduce your family business. What products or services does it offer, and which markets does it currently serve?',
+    'How long has the business been operating, and what are its major milestones so far?',
+    'What is your current role in the business, and what responsibilities do you handle?',
+    'What is the scale of the business today in terms of locations, team size, customer base or annual turnover? Please share whichever details you are comfortable disclosing.',
+    'What is the main opportunity you see for the business over the next three to five years?',
+    'What specific scale-up plan are you proposing? Please describe the key change, expansion or new initiative.',
+    'Which customer segment, geography or market do you want to target through this plan?',
+    'What customer need or market opportunity will this plan address?',
+    'What makes your proposed plan different from the way the business operates today or from what competitors are doing?',
+    'What investment, resources, technology or capabilities will be required to implement the plan?',
+    'What are the key steps and timelines for putting this plan into action?',
+    'How do you expect this plan to affect revenue, profitability, market reach or operational efficiency?',
+    'What are the biggest risks or challenges you expect while implementing the plan, and how will you address them?',
+    'How will you measure whether the scale-up plan is successful? Please mention the key outcomes or milestones you will track.',
+    'What guidance, connections or support would you like from the MIG network to take this plan forward?',
+  ],
+  new_idea_questions: [
+    'What is your business idea? Please explain it briefly and clearly.',
+    'What problem or unmet need have you identified?',
+    'Who are the people or businesses that would benefit from your proposed product or service?',
+    'How are these potential customers currently solving the problem?',
+    'What is your proposed solution, product or service, and how would it work?',
+    'What makes your idea different from the options that are already available?',
+    'Have you spoken to potential customers or carried out any research to understand whether they need this solution? Please share what you learned.',
+    'What is the current stage of your idea: concept, research, prototype, pilot or launched business?',
+    'If you have developed a prototype, sample or initial version, please describe it. If not, what would you need to build one?',
+    'How do you plan to reach your first customers?',
+    'How do you think the business will earn revenue? Please describe the possible business model or pricing approach.',
+    'Who would you need on your team to start and run this business? What skills or experience do you already have?',
+    'What resources or initial investment do you think you will need to get started?',
+    'What are the biggest challenges or risks you foresee, and how will you try to overcome them?',
+    'What are the next three steps you would take to turn this idea into a business, and what support or guidance would help you most?',
+  ],
+};
+
+function getParsedVmConfig() {
+  const row = db.prepare('SELECT config_json FROM VmConfig WHERE id = 1').get() as
+    | { config_json: string }
+    | undefined;
+  if (!row) {
+    db.prepare('INSERT INTO VmConfig (id, config_json, updated_at) VALUES (1, ?, ?)').run(
+      JSON.stringify(DEFAULT_VM_CONFIG),
+      new Date().toISOString()
+    );
+    return DEFAULT_VM_CONFIG;
+  }
+  try {
+    return { ...DEFAULT_VM_CONFIG, ...JSON.parse(row.config_json) };
+  } catch {
+    return DEFAULT_VM_CONFIG;
+  }
+}
+
+app.get('/api/public/vm-config', (_req: Request, res: Response) => {
+  res.json({ config: getParsedVmConfig() });
+});
+
+app.post('/api/public/vm-applications', (req: Request, res: Response) => {
+  const b = req.body || {};
+  const sectionKey = b.section_key === 'NEW_IDEA' ? 'NEW_IDEA' : b.section_key === 'SCALE_UP' ? 'SCALE_UP' : '';
+  if (!sectionKey) {
+    res.status(400).json({ error: 'Please select either Next Gen Scale-up Plan or New Business Idea.' });
+    return;
+  }
+
+  const fullName = String(b.full_name || '').trim();
+  const phone = normalize10DigitPhone(b.phone);
+  const email = sanitizeEmailInput(b.email);
+  const city = String(b.city || '').trim();
+  const ventureName = String(b.venture_name || '').trim();
+  const websiteOrLinkedin = String(b.website_or_linkedin || '').trim();
+  const currentRole = String(b.current_role || '').trim();
+  const mediaLink = String(b.media_link || '').trim();
+  const attachmentName = String(b.attachment_name || '').trim();
+  const attachmentDataUrl = String(b.attachment_data_url || '').trim();
+  const registrationId = String(b.registration_id || '').trim();
+  const answers = Array.isArray(b.answers) ? b.answers : [];
+
+  if (!fullName || phone.length !== 10 || !isRelaxedEmail(email) || !city || !ventureName || !currentRole) {
+    res.status(400).json({
+      error: 'Please complete all required applicant details (Full Name, 10-digit Mobile, Email, City, Business/Venture Name, and Current Role).',
+    });
+    return;
+  }
+
+  const vmConfig = getParsedVmConfig();
+  const expectedQuestions =
+    sectionKey === 'SCALE_UP' ? vmConfig.scale_up_questions : vmConfig.new_idea_questions;
+  const normalizedAnswers = expectedQuestions.map((q: string, idx: number) => ({
+    question: q,
+    answer: String(answers[idx]?.answer ?? answers[idx] ?? '').trim(),
+  }));
+  const missingIdx = normalizedAnswers.findIndex((a: { answer: string }) => !a.answer);
+  if (missingIdx !== -1) {
+    res.status(400).json({
+      error: `Please answer Question ${missingIdx + 1} before submitting your application.`,
+    });
+    return;
+  }
+
+  const id = `vma_${crypto.randomUUID()}`;
+  const count = (db.prepare('SELECT COUNT(*) as c FROM VmApplications').get() as { c: number }).c;
+  const applicationRef = `VM27-${1001 + count}`;
+  const sectionLabel = sectionKey === 'SCALE_UP' ? 'Next Gen Scale-up Plan' : 'New Business Idea';
+  const now = new Date().toISOString();
+
+  let attachmentPath = '';
+  let attachmentMime = '';
+  if (attachmentDataUrl.startsWith('data:') && attachmentDataUrl.includes(';base64,')) {
+    try {
+      fs.mkdirSync(VM_UPLOADS_DIR, { recursive: true });
+      const commaIdx = attachmentDataUrl.indexOf(',');
+      const meta = attachmentDataUrl.slice(5, commaIdx);
+      attachmentMime = meta.split(';')[0] || 'application/octet-stream';
+      const ext = (attachmentName.split('.').pop() || 'bin').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) || 'bin';
+      const safeFileName = `${applicationRef}_${Date.now()}.${ext}`;
+      const fullPath = path.join(VM_UPLOADS_DIR, safeFileName);
+      fs.writeFileSync(fullPath, Buffer.from(attachmentDataUrl.slice(commaIdx + 1), 'base64'));
+      attachmentPath = safeFileName;
+    } catch (err) {
+      console.error('V&M attachment save error:', err);
+    }
+  }
+
+  db.prepare(`
+    INSERT INTO VmApplications (
+      id, application_ref, section_key, section_label,
+      full_name, phone, email, city, venture_name, website_or_linkedin, current_role,
+      media_link, attachment_name, attachment_path, attachment_mime,
+      answers_json, screening_status, registration_id, created_at
+    ) VALUES (
+      @id, @application_ref, @section_key, @section_label,
+      @full_name, @phone, @email, @city, @venture_name, @website_or_linkedin, @current_role,
+      @media_link, @attachment_name, @attachment_path, @attachment_mime,
+      @answers_json, 'SUBMITTED', @registration_id, @created_at
+    )
+  `).run({
+    id,
+    application_ref: applicationRef,
+    section_key: sectionKey,
+    section_label: sectionLabel,
+    full_name: fullName,
+    phone,
+    email,
+    city,
+    venture_name: ventureName,
+    website_or_linkedin: websiteOrLinkedin,
+    current_role: currentRole,
+    media_link: mediaLink,
+    attachment_name: attachmentName,
+    attachment_path: attachmentPath,
+    attachment_mime: attachmentMime,
+    answers_json: JSON.stringify(normalizedAnswers),
+    registration_id: registrationId,
+    created_at: now,
+  });
+
+  const appUrl = resolvePublicOrigin(req);
+  sendTransactionalEmail({
+    registrationId: registrationId || `VM_${id}`,
+    recipientEmail: email,
+    templateType: 'REGISTRATION_CONFIRMATION',
+    subject: `V&M Application Received [${applicationRef}] — ${sectionLabel}`,
+    heading: `Ventures & Mentors Application Received`,
+    bodyLines: [
+      `Dear ${fullName},`,
+      `Thank you for applying to <strong>Ventures &amp; Mentors (V&amp;M)</strong> at <strong>MIG BIZCON 2027</strong>.`,
+      `<strong>Application Reference:</strong> <code>${applicationRef}</code><br/><strong>Section:</strong> ${sectionLabel}<br/><strong>Business / Venture:</strong> ${ventureName} (${city})`,
+      `Your application will be reviewed by the MIG jury for screening. Selected finalists will present on <strong>${vmConfig.final_presentations_label}</strong>.`,
+    ],
+    ctaLabel: 'VIEW VENTURES & MENTORS',
+    ctaUrl: `${appUrl}/ventures-mentors`,
+  });
+
+  res.status(201).json({
+    ok: true,
+    applicationRef,
+    sectionLabel,
+    message: `Your Ventures & Mentors application (${applicationRef}) for ${sectionLabel} has been submitted successfully. A confirmation email has been sent to ${email}.`,
+  });
+});
+
+app.get(
+  '/api/admin/vm-config',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (_req: Request, res: Response) => {
+    res.json({ config: getParsedVmConfig() });
+  }
+);
+
+app.put(
+  '/api/admin/vm-config',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const current = getParsedVmConfig();
+    const nextConfig = { ...current, ...(req.body?.config || req.body || {}) };
+    const now = new Date().toISOString();
+
+    db.prepare(`
+      INSERT INTO VmConfig (id, config_json, updated_at)
+      VALUES (1, @config_json, @updated_at)
+      ON CONFLICT(id) DO UPDATE SET config_json = @config_json, updated_at = @updated_at
+    `).run({
+      config_json: JSON.stringify(nextConfig),
+      updated_at: now,
+    });
+
+    recordAuditLog(session, 'UPDATE_VM_CONFIG', 'VmConfig/1', { updated_at: now });
+    res.json({ ok: true, config: nextConfig });
+  }
+);
+
+app.get(
+  '/api/admin/vm-applications',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const section = String(req.query.section || '').trim();
+    const status = String(req.query.status || '').trim();
+    let sql = 'SELECT * FROM VmApplications WHERE 1=1';
+    const params: any[] = [];
+    if (section === 'SCALE_UP' || section === 'NEW_IDEA') {
+      sql += ' AND section_key = ?';
+      params.push(section);
+    }
+    if (status) {
+      sql += ' AND screening_status = ?';
+      params.push(status);
+    }
+    sql += ' ORDER BY created_at DESC';
+
+    const rows = db.prepare(sql).all(...params) as Record<string, any>[];
+    const applications = rows.map((r) => {
+      let answers = [];
+      try {
+        answers = JSON.parse(r.answers_json || '[]');
+      } catch {
+        answers = [];
+      }
+      return {
+        ...r,
+        answers,
+        has_attachment: Boolean(r.attachment_path),
+      };
+    });
+    res.json({ applications });
+  }
+);
+
+app.get(
+  '/api/admin/vm-applications/:id/attachment',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    const appRow = db
+      .prepare('SELECT attachment_name, attachment_path, attachment_mime FROM VmApplications WHERE id = ?')
+      .get(id) as Record<string, any> | undefined;
+
+    if (!appRow || !appRow.attachment_path) {
+      res.status(404).json({ error: 'Attachment not found.' });
+      return;
+    }
+
+    const safeFile = path.basename(String(appRow.attachment_path));
+    const fullPath = path.join(VM_UPLOADS_DIR, safeFile);
+    if (!fs.existsSync(fullPath)) {
+      res.status(404).json({ error: 'Attachment file not found on disk.' });
+      return;
+    }
+
+    if (appRow.attachment_mime) {
+      res.setHeader('Content-Type', appRow.attachment_mime);
+    }
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${String(appRow.attachment_name || safeFile).replace(/"/g, '')}"`
+    );
+    res.sendFile(fullPath);
+  }
+);
+
+app.patch(
+  '/api/admin/vm-applications/:id/decision',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const id = String(req.params.id || '').trim();
+    const screeningStatus = String(req.body?.screening_status || '').trim();
+    const screeningNotes = String(req.body?.screening_notes || '').trim();
+
+    const validStatuses = ['SUBMITTED', 'SHORTLISTED', 'SELECTED_FINALIST', 'NOT_SELECTED'];
+    if (!validStatuses.includes(screeningStatus)) {
+      res.status(400).json({ error: 'Invalid screening decision status.' });
+      return;
+    }
+
+    const existing = db.prepare('SELECT * FROM VmApplications WHERE id = ?').get(id) as Record<string, any> | undefined;
+    if (!existing) {
+      res.status(404).json({ error: 'Application not found.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    db.prepare(`
+      UPDATE VmApplications
+      SET screening_status = @status,
+          screening_notes = @notes,
+          screened_by = @by,
+          screened_at = @at
+      WHERE id = @id
+    `).run({
+      status: screeningStatus,
+      notes: screeningNotes,
+      by: session.email,
+      at: now,
+      id,
+    });
+
+    recordAuditLog(session, 'VM_SCREENING_DECISION', `VmApplications/${id}`, {
+      application_ref: existing.application_ref,
+      applicant: existing.full_name,
+      section: existing.section_label,
+      screening_status: screeningStatus,
+      screening_notes: screeningNotes,
+    });
+
+    res.json({ ok: true });
+  }
+);
 
 // ============================================================================
 // 5B. 3-DAY AUTO-REMINDER JOB FOR UNPAID REGISTRATIONS

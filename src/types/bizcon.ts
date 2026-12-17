@@ -333,3 +333,48 @@ export interface MigMemberRecord {
   total_uses?: number;
   created_at: string;
 }
+
+export interface VmConfig {
+  title: string;
+  subtitle: string;
+  purpose: string;
+  final_presentations_label: string;
+  about_paragraphs: string[];
+  sections: {
+    key: 'SCALE_UP' | 'NEW_IDEA';
+    name: string;
+    who_can_apply: string;
+    what_they_present: string;
+  }[];
+  process_steps: { heading: string; body: string }[];
+  jury_members: { name: string; role: string }[];
+  jury_note: string;
+  presentation_format_points: string[];
+  benefits: string[];
+  scale_up_questions: string[];
+  new_idea_questions: string[];
+}
+
+export interface VmApplicationRecord {
+  id: string;
+  application_ref: string;
+  section_key: 'SCALE_UP' | 'NEW_IDEA';
+  section_label: string;
+  full_name: string;
+  phone: string;
+  email: string;
+  city: string;
+  venture_name: string;
+  website_or_linkedin: string;
+  current_role: string;
+  media_link: string;
+  attachment_name: string;
+  has_attachment?: boolean;
+  answers: { question: string; answer: string }[];
+  screening_status: 'SUBMITTED' | 'SHORTLISTED' | 'SELECTED_FINALIST' | 'NOT_SELECTED';
+  screening_notes: string;
+  screened_by: string;
+  screened_at: string;
+  registration_id: string;
+  created_at: string;
+}

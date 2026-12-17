@@ -4,7 +4,9 @@ import {
   EventSettings,
   MarketingPreferences,
   ProgramSession,
+  VmConfig,
 } from '../types/bizcon';
+import { VmApplicationForm } from './VmApplicationForm';
 import { renderOfficialPassBadge } from '../utils/badgeCanvasRenderer';
 import {
   badgeDataUrlToPdfBase64,
@@ -81,10 +83,11 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   const bodyRef = useRef<HTMLDivElement>(null);
   const passEmailTriggeredRef = useRef<Set<string>>(new Set());
 
-  // Portal section tabs: PASS | DETAILS | ACCOMMODATION | CALENDAR | SECURITY
+  // Portal section tabs: PASS | DETAILS | ACCOMMODATION | VM | CALENDAR | SECURITY
   const [portalTab, setPortalTab] = useState<
-    'PASS' | 'DETAILS' | 'ACCOMMODATION' | 'CALENDAR' | 'SECURITY'
+    'PASS' | 'DETAILS' | 'ACCOMMODATION' | 'VM' | 'CALENDAR' | 'SECURITY'
   >('PASS');
+  const [vmConfig, setVmConfig] = useState<VmConfig | null>(null);
   const [calendarDay, setCalendarDay] = useState<string>('2027-01-08');
 
   // Post-payment GST Prompt & My Details State
@@ -162,6 +165,17 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   useEffect(() => {
     setSessions(propSessions || []);
   }, [propSessions]);
+
+  useEffect(() => {
+    if (portalTab === 'VM' && !vmConfig) {
+      fetch('/api/public/vm-config')
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.config) setVmConfig(d.config);
+        })
+        .catch(() => {});
+    }
+  }, [portalTab, vmConfig]);
 
   useEffect(() => {
     if (isOpen && initialAuthMode) {
@@ -944,6 +958,17 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                     }`}
                   >
                     My Accommodation
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPortalTab('VM')}
+                    className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
+                      portalTab === 'VM'
+                        ? 'bg-[#CCFF00] text-[#0B0426]'
+                        : 'text-[#CCFF00] hover:text-white'
+                    }`}
+                  >
+                    Apply for V&amp;M
                   </button>
                   <button
                     type="button"
@@ -2411,6 +2436,39 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                     </div>
                   );
                 })()}
+
+                {/* TAB: APPLY FOR VENTURES & MENTORS (V&M) */}
+                {portalTab === 'VM' && (
+                  <div className="max-w-4xl mx-auto space-y-5">
+                    <div className="pb-3 border-b border-white/10">
+                      <div className="text-xs font-mono uppercase text-[#00AEEF]">
+                        MIG BIZCON 2027 · VENTURES &amp; MENTORS
+                      </div>
+                      <h3 className="font-display text-3xl font-extrabold uppercase text-white mt-0.5">
+                        APPLY FOR VENTURES &amp; MENTORS &gt;&gt;
+                      </h3>
+                    </div>
+
+                    {!vmConfig ? (
+                      <div className="py-12 text-center text-xs font-mono text-slate-300">
+                        Loading Ventures &amp; Mentors form...
+                      </div>
+                    ) : (
+                      <VmApplicationForm
+                        vmConfig={vmConfig}
+                        prefill={{
+                          full_name: ticket.full_name,
+                          phone: ticket.phone,
+                          email: ticket.email,
+                          city: ticket.city,
+                          venture_name: ticket.company,
+                          current_role: ticket.designation,
+                          registration_id: ticket.id,
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
 
                 {/* TAB 2: DYNAMIC CALENDAR & CONCURRENT SESSION PREFERENCES */}
                 {portalTab === 'CALENDAR' && (

@@ -7,6 +7,8 @@ import {
   ProgramSession,
   RegistrationCategory,
   SessionType,
+  VmApplicationRecord,
+  VmConfig,
 } from '../types/bizcon';
 import { INDIAN_STATES_LIST } from '../data/indiaGeoData';
 import { downloadExcelXlsx, parseSpreadsheetFile } from '../utils/xlsxExporter';
@@ -57,6 +59,7 @@ type AdminTab =
   | 'MIG_MEMBERS'
   | 'REFERRALS'
   | 'GROUP_BOOKINGS'
+  | 'VM'
   | 'CALENDAR_WORKSHOPS'
   | 'CATEGORIES'
   | 'CHECKIN_SCANNER'
@@ -187,6 +190,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [manualConfirmTarget, setManualConfirmTarget] = useState<any>(null);
   const [manualConfirmReason, setManualConfirmReason] = useState<string>('');
   const [manualConfirming, setManualConfirming] = useState<boolean>(false);
+  const [vmSubTab, setVmSubTab] = useState<'APPLICATIONS' | 'CONFIG'>('APPLICATIONS');
+  const [vmApps, setVmApps] = useState<VmApplicationRecord[]>([]);
+  const [vmSectionFilter, setVmSectionFilter] = useState<'ALL' | 'SCALE_UP' | 'NEW_IDEA'>('ALL');
+  const [vmStatusFilter, setVmStatusFilter] = useState<string>('ALL');
+  const [vmConfigDraft, setVmConfigDraft] = useState<VmConfig | null>(null);
+  const [selectedVmApp, setSelectedVmApp] = useState<VmApplicationRecord | null>(null);
+  const [vmDecisionStatus, setVmDecisionStatus] = useState<string>('SUBMITTED');
+  const [vmDecisionNotes, setVmDecisionNotes] = useState<string>('');
+  const [savingVm, setSavingVm] = useState<boolean>(false);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [newUserName, setNewUserName] = useState<string>('');
   const [newUserEmail, setNewUserEmail] = useState<string>('');
@@ -431,6 +443,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const loadVmData = useCallback(async () => {
+    if (!authToken || currentUser?.role === 'EVENT_STAFF') return;
+    const [appsRes, cfgRes] = await Promise.all([
+      fetch('/api/admin/vm-applications', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      }),
+      fetch('/api/admin/vm-config', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      }),
+    ]);
+    if (appsRes.ok) {
+      const d = await appsRes.json();
+      setVmApps(d.applications || []);
+    }
+    if (cfgRes.ok) {
+      const c = await cfgRes.json();
+      if (c.config) setVmConfigDraft(c.config);
+    }
+  }, [authToken, currentUser?.role]);
+
   useEffect(() => {
     if (!authToken) return;
     if (activeTab === 'ANALYTICS') loadAnalytics();
@@ -438,6 +470,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (activeTab === 'MIG_MEMBERS') loadMigMembers();
     if (activeTab === 'REFERRALS') loadReferrals();
     if (activeTab === 'GROUP_BOOKINGS') loadGroupBookings();
+    if (activeTab === 'VM') loadVmData();
     if (activeTab === 'PAYMENT_GATEWAY') loadPaymentGateway();
     if (activeTab === 'USERS_AUDIT') loadUsersAndAudit();
   }, [
@@ -448,6 +481,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     loadMigMembers,
     loadReferrals,
     loadGroupBookings,
+    loadVmData,
     loadPaymentGateway,
     loadUsersAndAudit,
   ]);
@@ -1020,6 +1054,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       id: 'GROUP_BOOKINGS',
       label: 'Group Booking',
       icon: <Users className="w-4 h-4" />,
+      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+    },
+    {
+      id: 'VM',
+      label: 'Ventures & Mentors',
+      icon: <FileText className="w-4 h-4" />,
       roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
     },
     {
@@ -2131,6 +2171,334 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         )}
+
+        {/* ================================================================= */}
+        {/* TAB 1E: VENTURES & MENTORS (APPLICATIONS SCREENING & CMS)         */}
+        {/* ================================================================= */}
+        {activeTab === 'VM' && (() => {
+          const filteredApps = vmApps
+            .filter((a) => (vmSectionFilter === 'ALL' ? true : a.section_key === vmSectionFilter))
+            .filter((a) => (vmStatusFilter === 'ALL' ? true : a.screening_status === vmStatusFilter))
+            .sort((a, b) => a.section_label.localeCompare(b.section_label) || b.created_at.localeCompare(a.created_at));
+
+          return (
+            <div className="space-y-6">
+              <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg p-5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-display text-3xl font-extrabold uppercase text-white">
+                    VENTURES &amp; MENTORS ({vmApps.length} APPLICATIONS)
+                  </h2>
+                  <p className="text-xs text-slate-300">
+                    Sort applications by section, record jury screening decisions, and edit V&amp;M details, jury &amp; 15-question sets.
+                  </p>
+                </div>
+                <div className="inline-flex bg-[#120636] border border-[#00AEEF]/40 p-1 rounded gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setVmSubTab('APPLICATIONS')}
+                    className={`px-4 py-2 text-xs font-extrabold uppercase rounded cursor-pointer ${
+                      vmSubTab === 'APPLICATIONS' ? 'bg-[#00AEEF] text-[#0B0426]' : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Applications &amp; Screening
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVmSubTab('CONFIG')}
+                    className={`px-4 py-2 text-xs font-extrabold uppercase rounded cursor-pointer ${
+                      vmSubTab === 'CONFIG' ? 'bg-[#CCFF00] text-[#0B0426]' : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Edit Jury, Details &amp; Questions
+                  </button>
+                </div>
+              </div>
+
+              {vmSubTab === 'APPLICATIONS' ? (
+                <div className="space-y-4">
+                  <div className="bg-[#160840] border border-white/15 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <select
+                      value={vmSectionFilter}
+                      onChange={(e) => setVmSectionFilter(e.target.value as any)}
+                      className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                    >
+                      <option value="ALL">All Sections (Sorted by Section)</option>
+                      <option value="SCALE_UP">Next Gen Scale-up Plan</option>
+                      <option value="NEW_IDEA">New Business Idea</option>
+                    </select>
+                    <select
+                      value={vmStatusFilter}
+                      onChange={(e) => setVmStatusFilter(e.target.value)}
+                      className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                    >
+                      <option value="ALL">All Screening Statuses</option>
+                      <option value="SUBMITTED">Submitted</option>
+                      <option value="SHORTLISTED">Shortlisted</option>
+                      <option value="SELECTED_FINALIST">Selected Finalist</option>
+                      <option value="NOT_SELECTED">Not Selected</option>
+                    </select>
+                  </div>
+
+                  <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#1C0B50] text-slate-300 font-mono uppercase">
+                        <tr>
+                          <th className="py-3 px-4">Ref</th>
+                          <th className="py-3 px-4">Section</th>
+                          <th className="py-3 px-4">Applicant &amp; Venture</th>
+                          <th className="py-3 px-4">City</th>
+                          <th className="py-3 px-4">Screening</th>
+                          <th className="py-3 px-4 text-right">Review</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/10">
+                        {filteredApps.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="py-10 text-center text-slate-400">
+                              No V&amp;M applications found for the selected filter.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredApps.map((app) => (
+                            <tr key={app.id} className="hover:bg-[#1D0D52]/60">
+                              <td className="py-3 px-4 font-mono font-bold text-[#CCFF00]">
+                                {app.application_ref}
+                              </td>
+                              <td className="py-3 px-4 font-bold text-[#00AEEF]">
+                                {app.section_label}
+                              </td>
+                              <td className="py-3 px-4">
+                                <div className="font-bold text-white">{app.full_name}</div>
+                                <div className="text-slate-300">
+                                  {app.venture_name} · {app.current_role}
+                                </div>
+                                <div className="text-[11px] font-mono text-slate-400">
+                                  {app.phone} · {app.email}
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 text-slate-200">{app.city}</td>
+                              <td className="py-3 px-4">
+                                <span
+                                  className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
+                                    app.screening_status === 'SELECTED_FINALIST'
+                                      ? 'bg-[#22C55E]/20 text-[#22C55E]'
+                                      : app.screening_status === 'SHORTLISTED'
+                                      ? 'bg-[#00AEEF]/20 text-[#00AEEF]'
+                                      : app.screening_status === 'NOT_SELECTED'
+                                      ? 'bg-rose-500/20 text-rose-300'
+                                      : 'bg-amber-500/20 text-amber-300'
+                                  }`}
+                                >
+                                  {app.screening_status}
+                                </span>
+                              </td>
+                              <td className="py-3 px-4 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedVmApp(app);
+                                    setVmDecisionStatus(app.screening_status);
+                                    setVmDecisionNotes(app.screening_notes || '');
+                                  }}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#231060] hover:bg-[#311682] text-[#00AEEF] rounded border border-[#00AEEF]/40 font-bold cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" /> Screen
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : vmConfigDraft ? (
+                <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg p-6 space-y-6 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+                    <div className="font-display text-2xl font-extrabold uppercase text-white">
+                      EDIT V&amp;M CONTENT, JURY &amp; 15-QUESTION SETS
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingVm}
+                      onClick={async () => {
+                        setSavingVm(true);
+                        try {
+                          const res = await fetch('/api/admin/vm-config', {
+                            method: 'PUT',
+                            headers: {
+                              'Content-Type': 'application/json',
+                              Authorization: `Bearer ${authToken}`,
+                            },
+                            body: JSON.stringify({ config: vmConfigDraft }),
+                          });
+                          if (res.ok) {
+                            showToast('Ventures & Mentors settings saved!');
+                            await loadVmData();
+                          } else {
+                            showToast('Failed to save V&M settings.');
+                          }
+                        } finally {
+                          setSavingVm(false);
+                        }
+                      }}
+                      className="px-5 py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-extrabold uppercase rounded cursor-pointer"
+                    >
+                      {savingVm ? 'Saving...' : 'Save V&M Changes >>'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-bold uppercase text-slate-300 mb-1">Title</label>
+                      <input
+                        type="text"
+                        value={vmConfigDraft.title}
+                        onChange={(e) => setVmConfigDraft({ ...vmConfigDraft, title: e.target.value })}
+                        className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold uppercase text-slate-300 mb-1">
+                        Final Presentations Schedule
+                      </label>
+                      <input
+                        type="text"
+                        value={vmConfigDraft.final_presentations_label}
+                        onChange={(e) =>
+                          setVmConfigDraft({ ...vmConfigDraft, final_presentations_label: e.target.value })
+                        }
+                        className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-bold uppercase text-slate-300 mb-1">Purpose</label>
+                    <textarea
+                      rows={2}
+                      value={vmConfigDraft.purpose}
+                      onChange={(e) => setVmConfigDraft({ ...vmConfigDraft, purpose: e.target.value })}
+                      className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                    />
+                  </div>
+
+                  {/* Jury Members Editor */}
+                  <div className="space-y-2 border-t border-white/10 pt-4">
+                    <div className="flex items-center justify-between">
+                      <label className="font-bold uppercase text-[#00AEEF]">MIG Jury Members</label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVmConfigDraft({
+                            ...vmConfigDraft,
+                            jury_members: [
+                              ...vmConfigDraft.jury_members,
+                              { name: 'New Jury Member', role: 'MIG Jury Member' },
+                            ],
+                          })
+                        }
+                        className="px-3 py-1 bg-[#00AEEF] text-[#0B0426] font-bold uppercase rounded cursor-pointer"
+                      >
+                        + Add Jury Member
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {vmConfigDraft.jury_members.map((j, idx) => (
+                        <div key={idx} className="bg-[#120636] border border-white/15 rounded p-3 space-y-2">
+                          <input
+                            type="text"
+                            value={j.name}
+                            onChange={(e) => {
+                              const next = [...vmConfigDraft.jury_members];
+                              next[idx] = { ...next[idx], name: e.target.value };
+                              setVmConfigDraft({ ...vmConfigDraft, jury_members: next });
+                            }}
+                            placeholder="Jury Name"
+                            className="w-full bg-[#190A47] border border-white/20 rounded px-2.5 py-1.5 text-white font-bold"
+                          />
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={j.role}
+                              onChange={(e) => {
+                                const next = [...vmConfigDraft.jury_members];
+                                next[idx] = { ...next[idx], role: e.target.value };
+                                setVmConfigDraft({ ...vmConfigDraft, jury_members: next });
+                              }}
+                              placeholder="Role"
+                              className="flex-1 bg-[#190A47] border border-white/20 rounded px-2.5 py-1 text-slate-300"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVmConfigDraft({
+                                  ...vmConfigDraft,
+                                  jury_members: vmConfigDraft.jury_members.filter((_, i) => i !== idx),
+                                })
+                              }
+                              className="px-2 py-1 bg-rose-900/60 text-rose-200 rounded cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Section 1 Questions */}
+                  <div className="space-y-2 border-t border-white/10 pt-4">
+                    <label className="font-bold uppercase text-[#CCFF00]">
+                      Section 1 – Next Gen Scale-up Plan (15 Questions)
+                    </label>
+                    <div className="space-y-2">
+                      {vmConfigDraft.scale_up_questions.map((q, idx) => (
+                        <div key={idx} className="flex items-center gap-2">
+                          <span className="font-mono text-[#00AEEF] w-6 shrink-0">{idx + 1}.</span>
+                          <input
+                            type="text"
+                            value={q}
+                            onChange={(e) => {
+                              const next = [...vmConfigDraft.scale_up_questions];
+                              next[idx] = e.target.value;
+                              setVmConfigDraft({ ...vmConfigDraft, scale_up_questions: next });
+                            }}
+                            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-1.5 text-white"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Section 2 Questions */}
+                  <div className="space-y-2 border-t border-white/10 pt-4">
+                    <label className="font-bold uppercase text-[#CCFF00]">
+                      Section 2 – New Business Idea (15 Questions)
+                    </label>
+                    <div className="space-y-2">
+                      {vmConfigDraft.new_idea_questions.map((q, idx) => (
+                        <div key={idx} className="flex items-center gap-2">
+                          <span className="font-mono text-[#00AEEF] w-6 shrink-0">{idx + 1}.</span>
+                          <input
+                            type="text"
+                            value={q}
+                            onChange={(e) => {
+                              const next = [...vmConfigDraft.new_idea_questions];
+                              next[idx] = e.target.value;
+                              setVmConfigDraft({ ...vmConfigDraft, new_idea_questions: next });
+                            }}
+                            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-1.5 text-white"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          );
+        })()}
 
         {/* ================================================================= */}
         {/* TAB 2: DYNAMIC CALENDAR & CONCURRENT WORKSHOPS CURATION           */}
@@ -4358,6 +4726,154 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* V&M Application Review & Screening Modal */}
+      {selectedVmApp && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="max-w-3xl w-full bg-[#130738] border-2 border-[#00AEEF] rounded-xl p-6 space-y-5 max-h-[88vh] overflow-y-auto shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
+              <div>
+                <div className="text-[11px] font-mono uppercase text-[#00AEEF]">
+                  {selectedVmApp.application_ref} · {selectedVmApp.section_label}
+                </div>
+                <h3 className="font-display text-2xl font-extrabold uppercase text-white">
+                  {selectedVmApp.full_name} — {selectedVmApp.venture_name}
+                </h3>
+                <div className="text-xs text-slate-300 font-mono">
+                  {selectedVmApp.current_role} · {selectedVmApp.city} · {selectedVmApp.phone} · {selectedVmApp.email}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedVmApp(null)}
+                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-3 text-xs">
+              {selectedVmApp.website_or_linkedin && (
+                <a
+                  href={selectedVmApp.website_or_linkedin}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 bg-[#1C0B50] border border-[#00AEEF]/40 text-[#00AEEF] rounded font-bold"
+                >
+                  Website / LinkedIn
+                </a>
+              )}
+              {selectedVmApp.media_link && (
+                <a
+                  href={selectedVmApp.media_link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 bg-[#1C0B50] border border-[#00AEEF]/40 text-[#00AEEF] rounded font-bold"
+                >
+                  Supporting Video / Link
+                </a>
+              )}
+              {selectedVmApp.has_attachment && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await fetch(`/api/admin/vm-applications/${selectedVmApp.id}/attachment`, {
+                      headers: { Authorization: `Bearer ${authToken}` },
+                    });
+                    if (res.ok) {
+                      const blob = await res.blob();
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = selectedVmApp.attachment_name || `${selectedVmApp.application_ref}_attachment`;
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                      setTimeout(() => URL.revokeObjectURL(url), 4000);
+                    }
+                  }}
+                  className="px-3 py-1.5 bg-[#CCFF00] text-[#0B0426] rounded font-bold cursor-pointer"
+                >
+                  Download Uploaded File ({selectedVmApp.attachment_name})
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-3 text-xs max-h-80 overflow-y-auto pr-1">
+              {(selectedVmApp.answers || []).map((qa, idx) => (
+                <div key={idx} className="bg-[#120636] border border-white/10 rounded p-3 space-y-1">
+                  <div className="font-bold text-[#00AEEF]">
+                    {idx + 1}. {qa.question}
+                  </div>
+                  <div className="text-slate-100 whitespace-pre-line">{qa.answer}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="bg-[#1B0A4E] border border-[#00AEEF]/40 rounded-lg p-4 space-y-3 text-xs">
+              <div className="font-bold uppercase text-[#CCFF00]">Record Screening Decision</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <select
+                  value={vmDecisionStatus}
+                  onChange={(e) => setVmDecisionStatus(e.target.value)}
+                  className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-bold"
+                >
+                  <option value="SUBMITTED">Submitted</option>
+                  <option value="SHORTLISTED">Shortlisted</option>
+                  <option value="SELECTED_FINALIST">Selected Finalist</option>
+                  <option value="NOT_SELECTED">Not Selected</option>
+                </select>
+                <input
+                  type="text"
+                  value={vmDecisionNotes}
+                  onChange={(e) => setVmDecisionNotes(e.target.value)}
+                  placeholder="Jury / screening notes..."
+                  className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedVmApp(null)}
+                  className="px-4 py-2 bg-white/10 text-white rounded font-bold uppercase cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  disabled={savingVm}
+                  onClick={async () => {
+                    setSavingVm(true);
+                    try {
+                      const res = await fetch(`/api/admin/vm-applications/${selectedVmApp.id}/decision`, {
+                        method: 'PATCH',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          Authorization: `Bearer ${authToken}`,
+                        },
+                        body: JSON.stringify({
+                          screening_status: vmDecisionStatus,
+                          screening_notes: vmDecisionNotes,
+                        }),
+                      });
+                      if (res.ok) {
+                        showToast('Screening decision saved.');
+                        setSelectedVmApp(null);
+                        await loadVmData();
+                      }
+                    } finally {
+                      setSavingVm(false);
+                    }
+                  }}
+                  className="px-5 py-2 bg-[#22C55E] hover:bg-[#16A34A] text-[#0B0426] rounded font-extrabold uppercase cursor-pointer"
+                >
+                  {savingVm ? 'Saving...' : 'Save Decision'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

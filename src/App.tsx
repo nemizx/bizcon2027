@@ -30,6 +30,7 @@ import {
 import { CalendarPage } from './components/CalendarPage';
 import { GroupBookingCheckoutPage } from './components/GroupBookingCheckoutPage';
 import { HelpMeWidget } from './components/HelpMeWidget';
+import { VenturesMentorsPage } from './components/VenturesMentorsPage';
 import {
   MapPin,
   ExternalLink,
@@ -250,14 +251,15 @@ export default function App() {
     INITIAL_BADGE_TEMPLATE
   );
 
-  // Navigation & Modal States (supports /awards, /calendar, and /mypass URL routes)
-  const [viewMode, setViewMode] = useState<'PUBLIC' | 'AWARDS' | 'CALENDAR' | 'MYPASS' | 'ADMIN'>(() => {
+  // Navigation & Modal States (supports /awards, /calendar, /ventures-mentors, and /mypass URL routes)
+  const [viewMode, setViewMode] = useState<'PUBLIC' | 'AWARDS' | 'CALENDAR' | 'VM' | 'MYPASS' | 'ADMIN'>(() => {
     if (typeof window !== 'undefined') {
       const path = window.location.pathname.toLowerCase();
       const params = new URLSearchParams(window.location.search);
       const pageParam = params.get('page');
       if (path.startsWith('/awards') || pageParam === 'awards') return 'AWARDS';
       if (path.startsWith('/calendar') || pageParam === 'calendar') return 'CALENDAR';
+      if (path.startsWith('/ventures-mentors') || path.startsWith('/vm') || pageParam === 'vm') return 'VM';
       if (path.startsWith('/mypass') || pageParam === 'mypass' || params.get('ticket')) return 'MYPASS';
     }
     return 'PUBLIC';
@@ -371,6 +373,17 @@ export default function App() {
     []
   );
 
+  const navigateToVm = useCallback(() => {
+    if (typeof window !== 'undefined' && !window.location.pathname.toLowerCase().startsWith('/ventures-mentors')) {
+      window.history.pushState({}, '', '/ventures-mentors');
+    }
+    setViewMode('VM');
+    setMobileMenuOpen(false);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
   const navigateToHome = useCallback((hash?: string) => {
     if (typeof window !== 'undefined') {
       const nextUrl = hash ? `/${hash}` : '/';
@@ -415,6 +428,12 @@ export default function App() {
     ) {
       setViewMode('CALENDAR');
     } else if (
+      window.location.pathname.toLowerCase().startsWith('/ventures-mentors') ||
+      window.location.pathname.toLowerCase().startsWith('/vm') ||
+      params.get('page') === 'vm'
+    ) {
+      setViewMode('VM');
+    } else if (
       window.location.pathname.toLowerCase().startsWith('/mypass') ||
       params.get('page') === 'mypass' ||
       urlTicket
@@ -429,6 +448,8 @@ export default function App() {
         setViewMode('AWARDS');
       } else if (path.startsWith('/calendar')) {
         setViewMode('CALENDAR');
+      } else if (path.startsWith('/ventures-mentors') || path.startsWith('/vm')) {
+        setViewMode('VM');
       } else if (path.startsWith('/mypass') || popParams.get('ticket')) {
         setViewMode('MYPASS');
       } else {
@@ -693,6 +714,20 @@ export default function App() {
               Awards
             </a>
             <a
+              href="/ventures-mentors"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToVm();
+              }}
+              className={`inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                viewMode === 'VM'
+                  ? 'text-[#00AEEF]'
+                  : 'text-white hover:text-[#00AEEF]'
+              }`}
+            >
+              V&amp;M
+            </a>
+            <a
               href="/mypass"
               onClick={(e) => {
                 e.preventDefault();
@@ -797,6 +832,16 @@ export default function App() {
               MIG Awards 2027
             </a>
             <a
+              href="/ventures-mentors"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToVm();
+              }}
+              className="block text-white hover:text-[#00AEEF] font-bold"
+            >
+              Ventures &amp; Mentors
+            </a>
+            <a
               href="/mypass"
               onClick={(e) => {
                 e.preventDefault();
@@ -824,6 +869,11 @@ export default function App() {
           onNavigateToPasses={() => navigateToHome('#stay-options')}
           onNavigateToAwards={navigateToAwards}
           onOpenRegistration={() => openRegistrationWithCategory()}
+        />
+      ) : viewMode === 'VM' ? (
+        <VenturesMentorsPage
+          settings={settings}
+          onBackToConclave={() => navigateToHome()}
         />
       ) : viewMode === 'MYPASS' ? (
         <AttendeeTicketModal
@@ -1793,6 +1843,16 @@ export default function App() {
               className="text-[#00AEEF] hover:text-white cursor-pointer"
             >
               MIG Awards 2027
+            </a>
+            <a
+              href="/ventures-mentors"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToVm();
+              }}
+              className="text-[#00AEEF] hover:text-white cursor-pointer"
+            >
+              Ventures &amp; Mentors
             </a>
             <button
               type="button"
