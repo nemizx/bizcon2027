@@ -3226,17 +3226,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <button
                 type="button"
                 onClick={async () => {
-                  const res = await fetch('/api/admin/settings', {
-                    method: 'PUT',
-                    headers: {
-                      'Content-Type': 'application/json',
-                      Authorization: `Bearer ${authToken}`,
-                    },
-                    body: JSON.stringify(cmsDraft),
-                  });
-                  if (res.ok) {
+                  try {
+                    const res = await fetch('/api/admin/settings', {
+                      method: 'PUT',
+                      headers: {
+                        'Content-Type': 'application/json',
+                        Authorization: `Bearer ${authToken}`,
+                      },
+                      body: JSON.stringify(cmsDraft),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                      showToast(data.error || `Failed to save site content (${res.status}).`);
+                      return;
+                    }
+                    if (data.settings) setCmsDraft(data.settings);
                     onPublicDataChanged();
-                    showToast('Site content saved.');
+                    showToast('Site content, speakers & sponsors saved!');
+                  } catch {
+                    showToast('Network error while saving site content.');
                   }
                 }}
                 className="px-6 py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
@@ -3525,27 +3533,61 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Curate sponsor logos and sponsor names displayed on the homepage scroller.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const current = cmsDraft.sponsors || [];
-                    setCmsDraft({
-                      ...cmsDraft,
-                      sponsors: [
-                        ...current,
-                        {
-                          id: `spn_${Date.now()}`,
-                          name: 'New Sponsor Name',
-                          logo_url: '/assets/pass/flame-university-color.png',
-                          image_url: '/assets/pass/flame-university-color.png',
-                        },
-                      ],
-                    });
-                  }}
-                  className="px-3.5 py-2 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-extrabold text-xs uppercase rounded cursor-pointer"
-                >
-                  + Add Sponsor
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const current = cmsDraft.sponsors || [];
+                      setCmsDraft({
+                        ...cmsDraft,
+                        sponsors: [
+                          ...current,
+                          {
+                            id: `spn_${Date.now()}`,
+                            name: 'New Sponsor Name',
+                            tier: 'Silver Sponsor',
+                            logo_url: '/assets/pass/flame-university-color.png',
+                            image_url: '/assets/pass/flame-university-color.png',
+                          },
+                        ],
+                      });
+                    }}
+                    className="px-3.5 py-2 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-extrabold text-xs uppercase rounded cursor-pointer"
+                  >
+                    + Add Sponsor
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const res = await fetch('/api/admin/settings', {
+                          method: 'PUT',
+                          headers: {
+                            'Content-Type': 'application/json',
+                            Authorization: `Bearer ${authToken}`,
+                          },
+                          body: JSON.stringify({
+                            ...cmsDraft,
+                            sponsors: cmsDraft.sponsors || [],
+                          }),
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok) {
+                          showToast(data.error || `Failed to save sponsors (${res.status}).`);
+                          return;
+                        }
+                        if (data.settings) setCmsDraft(data.settings);
+                        onPublicDataChanged();
+                        showToast('Sponsors saved & updated on website!');
+                      } catch {
+                        showToast('Network error while saving sponsors.');
+                      }
+                    }}
+                    className="px-4 py-2 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-extrabold text-xs uppercase rounded cursor-pointer"
+                  >
+                    Save Sponsors &gt;&gt;
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -3563,17 +3605,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       />
                     </div>
                     <div className="flex-1 space-y-2 min-w-0">
-                      <input
-                        type="text"
-                        value={spn.name}
-                        placeholder="Sponsor Name"
-                        onChange={(e) => {
-                          const next = [...(cmsDraft.sponsors || [])];
-                          next[idx] = { ...next[idx], name: e.target.value };
-                          setCmsDraft({ ...cmsDraft, sponsors: next });
-                        }}
-                        className="w-full bg-[#1B0A4E] border border-white/20 rounded px-2.5 py-1.5 text-white font-bold"
-                      />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={spn.name}
+                          placeholder="Sponsor Name"
+                          onChange={(e) => {
+                            const next = [...(cmsDraft.sponsors || [])];
+                            next[idx] = { ...next[idx], name: e.target.value };
+                            setCmsDraft({ ...cmsDraft, sponsors: next });
+                          }}
+                          className="w-full bg-[#1B0A4E] border border-white/20 rounded px-2.5 py-1.5 text-white font-bold"
+                        />
+                        <select
+                          value={spn.tier || 'Official Sponsor'}
+                          onChange={(e) => {
+                            const next = [...(cmsDraft.sponsors || [])];
+                            next[idx] = { ...next[idx], tier: e.target.value };
+                            setCmsDraft({ ...cmsDraft, sponsors: next });
+                          }}
+                          className="w-full bg-[#1B0A4E] border border-white/20 rounded px-2.5 py-1.5 text-[#CCFF00] font-mono text-[11px] font-bold"
+                        >
+                          <option value="Title Sponsor">Title Sponsor</option>
+                          <option value="Platinum Sponsor">Platinum Sponsor</option>
+                          <option value="Gold Sponsor">Gold Sponsor</option>
+                          <option value="Kit Sponsor">Kit Sponsor</option>
+                          <option value="Silver Sponsor">Silver Sponsor</option>
+                          <option value="Official Sponsor">Official Sponsor</option>
+                        </select>
+                      </div>
                       <div className="flex items-center gap-2">
                         <input
                           type="text"

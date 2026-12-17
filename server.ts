@@ -756,14 +756,10 @@ if (!existingSettings) {
   } catch {
     currentSpeakers = existingSettings.speakers_json || JSON.stringify(officialSpeakers);
   }
-  const hasOldSponsors =
-    !existingSettings.sponsors_json ||
-    existingSettings.sponsors_json === '[]' ||
-    !String(existingSettings.sponsors_json).includes('Supreme Industries') ||
-    !String(existingSettings.sponsors_json).includes('Estofa Consco');
-  const currentSponsors = hasOldSponsors
-    ? JSON.stringify(officialSponsors)
-    : existingSettings.sponsors_json;
+  const currentSponsors =
+    existingSettings.sponsors_json && existingSettings.sponsors_json !== '[]'
+      ? existingSettings.sponsors_json
+      : JSON.stringify(officialSponsors);
 
   db.prepare(`
     UPDATE EventSettings
