@@ -2316,7 +2316,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg p-6 space-y-6 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
                     <div className="font-display text-2xl font-extrabold uppercase text-white">
-                      EDIT V&amp;M CONTENT, JURY &amp; 15-QUESTION SETS
+                      EDIT V&amp;M CONTENT, JURY &amp; QUESTIONNAIRE SETS
                     </div>
                     <button
                       type="button"
@@ -2450,7 +2450,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {/* Section 1 Questions */}
                   <div className="space-y-2 border-t border-white/10 pt-4">
                     <label className="font-bold uppercase text-[#CCFF00]">
-                      Section 1 – Next Gen Scale-up Plan (15 Questions)
+                      Section 1 – Next Gen Scale-up Plan ({vmConfigDraft.scale_up_questions.length} Questions)
                     </label>
                     <div className="space-y-2">
                       {vmConfigDraft.scale_up_questions.map((q, idx) => (
@@ -2474,7 +2474,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   {/* Section 2 Questions */}
                   <div className="space-y-2 border-t border-white/10 pt-4">
                     <label className="font-bold uppercase text-[#CCFF00]">
-                      Section 2 – New Business Idea (15 Questions)
+                      Section 2 – New Business Idea ({vmConfigDraft.new_idea_questions.length} Questions)
                     </label>
                     <div className="space-y-2">
                       {vmConfigDraft.new_idea_questions.map((q, idx) => (

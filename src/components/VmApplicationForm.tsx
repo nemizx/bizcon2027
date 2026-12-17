@@ -34,7 +34,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
   const [mediaLink, setMediaLink] = useState<string>('');
   const [attachmentName, setAttachmentName] = useState<string>('');
   const [attachmentDataUrl, setAttachmentDataUrl] = useState<string>('');
-  const [answers, setAnswers] = useState<string[]>(Array(15).fill(''));
+  const [answers, setAnswers] = useState<string[]>(Array(10).fill(''));
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
   const [confirmation, setConfirmation] = useState<{
@@ -135,7 +135,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
           onClick={() => {
             setConfirmation(null);
             setSectionKey('');
-            setAnswers(Array(15).fill(''));
+            setAnswers(Array(10).fill(''));
             setAttachmentName('');
             setAttachmentDataUrl('');
           }}
@@ -178,8 +178,12 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
               key={opt.key}
               type="button"
               onClick={() => {
+                const len =
+                  opt.key === 'SCALE_UP'
+                    ? vmConfig.scale_up_questions.length
+                    : vmConfig.new_idea_questions.length;
                 setSectionKey(opt.key);
-                setAnswers(Array(15).fill(''));
+                setAnswers(Array(len).fill(''));
                 setError('');
               }}
               className={`text-left p-4 rounded-lg border-2 transition-colors cursor-pointer ${
@@ -349,8 +353,8 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
         <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-xl p-5 space-y-4">
           <div className="text-xs font-mono uppercase text-[#CCFF00] font-bold">
             {sectionKey === 'SCALE_UP'
-              ? 'Section 1 – Next Gen Scale-up Plan (15 Questions)'
-              : 'Section 2 – New Business Idea (15 Questions)'}
+              ? `Section 1 – Next Gen Scale-up Plan (${activeQuestions.length} Questions)`
+              : `Section 2 – New Business Idea (${activeQuestions.length} Questions)`}
           </div>
 
           <div className="space-y-4 text-xs">

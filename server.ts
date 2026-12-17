@@ -2656,6 +2656,53 @@ async function processCcavenueEncResponse(
 const app = express();
 app.set('trust proxy', 1);
 
+// OWASP Security Headers Middleware
+app.use((req: Request, res: Response, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-XSS-Protection', '1; mode=block');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+  if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
+// In-Memory Sliding-Window Rate Limiter for Sensitive Public & Auth Routes
+function createRateLimiter(maxRequests: number, windowMs: number) {
+  const hits = new Map<string, number[]>();
+  return (req: Request, res: Response, next: () => void) => {
+    const ip = String(req.ip || req.socket.remoteAddress || 'unknown');
+    const now = Date.now();
+    const recent = (hits.get(ip) || []).filter((ts) => now - ts < windowMs);
+    if (recent.length >= maxRequests) {
+      res.status(429).json({
+        error: 'Too many requests from this IP. Please wait a few minutes and try again.',
+      });
+      return;
+    }
+    recent.push(now);
+    hits.set(ip, recent);
+    if (hits.size > 5000) {
+      for (const [k, list] of hits.entries()) {
+        if (list.every((ts) => now - ts >= windowMs)) hits.delete(k);
+      }
+    }
+    next();
+  };
+}
+
+const authRateLimiter = createRateLimiter(12, 15 * 60 * 1000);
+const otpRateLimiter = createRateLimiter(10, 10 * 60 * 1000);
+const lookupRateLimiter = createRateLimiter(20, 10 * 60 * 1000);
+const submissionRateLimiter = createRateLimiter(25, 15 * 60 * 1000);
+
+app.use(['/api/auth/login', '/api/auth/claim-super-admin'], authRateLimiter);
+app.use(['/api/user-auth/request-otp', '/api/user-auth/verify-otp', '/api/user-auth/direct-login'], otpRateLimiter);
+app.use(['/api/public/lookup-ticket', '/api/group-portal/login'], lookupRateLimiter);
+app.use(['/api/registrations', '/api/public/vm-applications'], submissionRateLimiter);
+
 // Parse URL-encoded bodies (required for CCAvenue POST callbacks to /ccavResponseHandler and /ccavRequestHandler)
 app.use(express.urlencoded({ extended: true, limit: '12mb' }));
 
@@ -7984,7 +8031,7 @@ const DEFAULT_VM_CONFIG = {
   process_steps: [
     {
       heading: 'A. Application form',
-      body: 'Applicants select one of the two V&M sections and complete the relevant set of 15 questions. The form should also capture basic contact details and any supporting material they wish to share.',
+      body: 'Applicants select one of the two V&M sections and complete the relevant set of 10 questions. The form should also capture basic contact details and any supporting material they wish to share.',
     },
     {
       heading: 'B. Screening by MIG jury',
@@ -8020,38 +8067,28 @@ const DEFAULT_VM_CONFIG = {
     'Recognition for selected participants and winners.',
   ],
   scale_up_questions: [
-    'Please introduce your family business. What products or services does it offer, and which markets does it currently serve?',
-    'How long has the business been operating, and what are its major milestones so far?',
-    'What is your current role in the business, and what responsibilities do you handle?',
-    'What is the scale of the business today in terms of locations, team size, customer base or annual turnover? Please share whichever details you are comfortable disclosing.',
-    'What is the main opportunity you see for the business over the next three to five years?',
-    'What specific scale-up plan are you proposing? Please describe the key change, expansion or new initiative.',
-    'Which customer segment, geography or market do you want to target through this plan?',
-    'What customer need or market opportunity will this plan address?',
-    'What makes your proposed plan different from the way the business operates today or from what competitors are doing?',
-    'What investment, resources, technology or capabilities will be required to implement the plan?',
-    'What are the key steps and timelines for putting this plan into action?',
-    'How do you expect this plan to affect revenue, profitability, market reach or operational efficiency?',
-    'What are the biggest risks or challenges you expect while implementing the plan, and how will you address them?',
-    'How will you measure whether the scale-up plan is successful? Please mention the key outcomes or milestones you will track.',
-    'What guidance, connections or support would you like from the MIG network to take this plan forward?',
+    'Briefly introduce your family business — core products or services, years in operation, and current markets served.',
+    'What is your current role, and which key functions or growth initiatives do you personally lead?',
+    'Share your present scale (locations, team size, customer base, or approximate turnover range you are comfortable disclosing).',
+    'What specific scale-up, modernisation, or expansion plan are you proposing for the next 3–5 years?',
+    'Which customer segment or geography does this plan target, and what gives you a competitive edge?',
+    'What are your key implementation steps and milestones over the next 12–24 months?',
+    'What capital, technology, talent, or operational capabilities are required to execute this plan?',
+    'How will this plan impact revenue, profitability, or market reach, and which KPIs will you track?',
+    'What are the biggest execution or market risks you foresee, and how will you mitigate them?',
+    'What specific mentorship, industry connections, or guidance are you seeking from the MIG jury and network?',
   ],
   new_idea_questions: [
-    'What is your business idea? Please explain it briefly and clearly.',
-    'What problem or unmet need have you identified?',
-    'Who are the people or businesses that would benefit from your proposed product or service?',
-    'How are these potential customers currently solving the problem?',
-    'What is your proposed solution, product or service, and how would it work?',
-    'What makes your idea different from the options that are already available?',
-    'Have you spoken to potential customers or carried out any research to understand whether they need this solution? Please share what you learned.',
-    'What is the current stage of your idea: concept, research, prototype, pilot or launched business?',
-    'If you have developed a prototype, sample or initial version, please describe it. If not, what would you need to build one?',
-    'How do you plan to reach your first customers?',
-    'How do you think the business will earn revenue? Please describe the possible business model or pricing approach.',
-    'Who would you need on your team to start and run this business? What skills or experience do you already have?',
-    'What resources or initial investment do you think you will need to get started?',
-    'What are the biggest challenges or risks you foresee, and how will you try to overcome them?',
-    'What are the next three steps you would take to turn this idea into a business, and what support or guidance would help you most?',
+    'Describe your business idea in 2–3 sentences — what are you building and for whom?',
+    'What specific problem or unmet need are you solving, and how are target customers coping today?',
+    'How does your product or service work, and what makes it meaningfully better than existing alternatives?',
+    'What customer research, interviews, or early market validation confirm real demand for this?',
+    'What stage is your venture at today (concept, prototype, pilot, or early revenue), and what have you built so far?',
+    'How will you acquire your first 50–100 paying customers?',
+    'How will the venture earn revenue (pricing, unit economics, and key revenue drivers)?',
+    'What relevant skills or domain experience do you bring, and what key team roles do you need to fill?',
+    'How much initial capital do you need to reach your next milestone, and what are the biggest risks to overcome?',
+    'What are your immediate next three milestones, and what mentorship or connections from MIG would accelerate your launch?',
   ],
 };
 
@@ -8067,7 +8104,23 @@ function getParsedVmConfig() {
     return DEFAULT_VM_CONFIG;
   }
   try {
-    return { ...DEFAULT_VM_CONFIG, ...JSON.parse(row.config_json) };
+    const parsed = JSON.parse(row.config_json);
+    const merged = { ...DEFAULT_VM_CONFIG, ...parsed };
+    // Auto-upgrade legacy 15-question default set to the refined 10-question set
+    if (
+      Array.isArray(parsed.scale_up_questions) &&
+      parsed.scale_up_questions.length === 15 &&
+      String(parsed.scale_up_questions[0] || '').startsWith('Please introduce your family business.')
+    ) {
+      merged.scale_up_questions = DEFAULT_VM_CONFIG.scale_up_questions;
+      merged.new_idea_questions = DEFAULT_VM_CONFIG.new_idea_questions;
+      merged.process_steps = DEFAULT_VM_CONFIG.process_steps;
+      db.prepare('UPDATE VmConfig SET config_json = ?, updated_at = ? WHERE id = 1').run(
+        JSON.stringify(merged),
+        new Date().toISOString()
+      );
+    }
+    return merged;
   } catch {
     return DEFAULT_VM_CONFIG;
   }
