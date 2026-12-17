@@ -319,6 +319,7 @@ const alterColumns: [string, string][] = [
   ['gst_prompt_answered', 'INTEGER NOT NULL DEFAULT 0'],
   ['gst_invoice_downloaded', 'INTEGER NOT NULL DEFAULT 0'],
   ['pass_email_sent', 'INTEGER NOT NULL DEFAULT 0'],
+  ['last_payment_reminder_at', "TEXT NOT NULL DEFAULT ''"],
   ['group_booking_id', "TEXT NOT NULL DEFAULT ''"],
   ['is_mig_member', 'INTEGER NOT NULL DEFAULT 0'],
   ['interested_mig_national_membership', 'INTEGER NOT NULL DEFAULT 0'],
@@ -2787,7 +2788,7 @@ const handleCcavenueCallback = async (req: Request, res: Response) => {
 
   if (result.opaqueQrToken) {
     res.redirect(
-      `/?ticket=${encodeURIComponent(result.opaqueQrToken)}&payment_status=${encodeURIComponent(
+      `/mypass?ticket=${encodeURIComponent(result.opaqueQrToken)}&payment_status=${encodeURIComponent(
         result.orderStatus || (result.ok ? 'Success' : 'Failure')
       )}`
     );
@@ -4105,6 +4106,74 @@ app.post('/api/public/lookup-ticket', (req: Request, res: Response) => {
 });
 
 // Get Attendee Ticket, Payment Status, QR Code & Badge Template by Opaque Token
+app.get('/api/tickets/:token/pay-now', (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db
+    .prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?')
+    .get(token) as Record<string, any> | undefined;
+
+  if (!reg) {
+    res.status(404).send('Registration not found.');
+    return;
+  }
+  if (reg.registration_status === 'CONFIRMED' && reg.payment_status === 'PAID') {
+    res.redirect(`/mypass?ticket=${encodeURIComponent(token)}`);
+    return;
+  }
+  if (reg.registration_status === 'CANCELLED') {
+    res.status(410).send('This registration has been cancelled.');
+    return;
+  }
+
+  const gw = getGatewayCredentials();
+  if (!gw.isConfigured) {
+    res.redirect(`/mypass?ticket=${encodeURIComponent(token)}`);
+    return;
+  }
+
+  const orderId = `ORD-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const amountInr = Math.round(Number(reg.locked_fee_inr || 0));
+  const now = new Date().toISOString();
+
+  db.prepare(`
+    INSERT INTO PaymentTransactions (
+      id, registration_id, gateway, mode, reference_id, amount_paise, amount_inr, currency, status, created_at, updated_at
+    ) VALUES (
+      @id, @registration_id, 'CCAVENUE', @mode, @reference_id, @amount_paise, @amount_inr, 'INR', 'PENDING', @now, @now
+    )
+  `).run({
+    id: `tx_${crypto.randomUUID()}`,
+    registration_id: reg.id,
+    mode: gw.mode,
+    reference_id: orderId,
+    amount_paise: amountInr * 100,
+    amount_inr: amountInr,
+    now,
+  });
+
+  const bundle = buildCcavenueCheckoutBundle(reg, orderId, req);
+  const formHtml = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Redirecting to CCAvenue Payment...</title>
+</head>
+<body style="background:#0E052A;color:#FFFFFF;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+  <div style="text-align:center;">
+    <div style="font-size:18px;font-weight:bold;color:#00AEEF;">Connecting to CCAvenue Secure Payment Gateway...</div>
+    <div style="font-size:13px;color:#CBD5E1;margin-top:8px;">Amount: ₹${amountInr.toLocaleString('en-IN')} · Order: ${bundle.orderId}</div>
+    <form id="nonseamless" method="post" name="redirect" action="${bundle.actionUrl}">
+      <input type="hidden" name="encRequest" value="${bundle.encRequest}" />
+      <input type="hidden" name="access_code" value="${bundle.accessCode}" />
+      <script type="text/javascript">document.redirect.submit();</script>
+    </form>
+  </div>
+</body>
+</html>`;
+
+  res.status(200).setHeader('Content-Type', 'text/html').send(formHtml);
+});
+
 // Entry pass as image / PDF (only after payment is confirmed)
 app.get('/api/tickets/:token/pass.png', async (req: Request, res: Response) => {
   const token = String(req.params.token || '').trim();
@@ -7850,6 +7919,66 @@ app.post('/api/tickets/:token/stay-checkout', (req: Request, res: Response) => {
 });
 
 // ============================================================================
+// 5B. 3-DAY AUTO-REMINDER JOB FOR UNPAID REGISTRATIONS
+// ============================================================================
+const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
+
+function runUnpaidPaymentReminders() {
+  try {
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const appUrl = (process.env.APP_URL || 'https://migindia.org').replace(/\/+$/, '');
+
+    const pendingRegs = db
+      .prepare(
+        `SELECT * FROM Registrations
+         WHERE registration_status != 'CONFIRMED'
+           AND payment_status != 'PAID'
+           AND registration_status != 'CANCELLED'
+           AND email != ''`
+      )
+      .all() as Record<string, any>[];
+
+    let sentCount = 0;
+    for (const reg of pendingRegs) {
+      const baselineStr = String(reg.last_payment_reminder_at || reg.created_at || '').trim();
+      const baselineMs = Date.parse(baselineStr);
+      if (!Number.isFinite(baselineMs)) continue;
+      if (nowMs - baselineMs < THREE_DAYS_MS) continue;
+
+      const payNowUrl = `${appUrl}/api/tickets/${encodeURIComponent(reg.opaque_qr_token)}/pay-now`;
+      const myPassUrl = `${appUrl}/mypass?ticket=${encodeURIComponent(reg.opaque_qr_token)}`;
+      const amountInr = Number(reg.locked_fee_inr || 0).toLocaleString('en-IN');
+
+      sendTransactionalEmail({
+        registrationId: reg.id,
+        recipientEmail: reg.email,
+        templateType: 'PAYMENT_REMINDER',
+        subject: `Reminder: Complete Your MIG BIZCON 2027 Registration Payment (₹${amountInr})`,
+        heading: 'Complete Your MIG BIZCON 2027 Registration',
+        bodyLines: [
+          `Dear ${reg.full_name},`,
+          `Your registration for <strong>MIG BIZCON 2027 — FUTURE FORWARD &gt;&gt;</strong> (${reg.category_name_snapshot}) is currently awaiting payment of <strong>₹${amountInr}</strong> (incl. 18% GST).`,
+          `Click the button below to proceed directly to <strong>CCAvenue Secure Payment</strong> and instantly unlock your Delegate Pass, QR Code, and GST Invoice.`,
+          `You can also manage your registration anytime at <a href="${myPassUrl}" style="color:#00AEEF;">${myPassUrl}</a>.`,
+        ],
+        ctaLabel: 'PAY NOW VIA CCAVENUE >>',
+        ctaUrl: payNowUrl,
+      });
+
+      db.prepare('UPDATE Registrations SET last_payment_reminder_at = ? WHERE id = ?').run(nowIso, reg.id);
+      sentCount++;
+    }
+
+    if (sentCount > 0) {
+      console.log(`[Payment Reminder] Dispatched ${sentCount} 3-day payment reminder email(s).`);
+    }
+  } catch (err) {
+    console.error('[Payment Reminder] Job error:', err);
+  }
+}
+
+// ============================================================================
 // 6. MOUNT VITE DEV SERVER OR STATIC PRODUCTION ASSETS
 // ============================================================================
 async function startServer() {
@@ -7872,6 +8001,8 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`MIG BIZCON 2027 Server running on http://0.0.0.0:${PORT}`);
+    setTimeout(runUnpaidPaymentReminders, 15000);
+    setInterval(runUnpaidPaymentReminders, 6 * 60 * 60 * 1000);
   });
 }
 

@@ -40,11 +40,13 @@ import {
   Plus,
   Trash2,
   Building2,
+  ArrowLeft,
 } from 'lucide-react';
 
 interface AttendeeTicketModalProps {
   isOpen: boolean;
   onClose: () => void;
+  asPage?: boolean;
   initialToken: string | null;
   initialAuthMode?: 'LOOKUP' | 'OTP' | 'GROUP';
   settings: EventSettings;
@@ -60,6 +62,7 @@ const DEFAULT_OTP_EMAIL = 'nladdad2003@gmail.com';
 export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   isOpen,
   onClose,
+  asPage = false,
   initialToken,
   initialAuthMode,
   settings,
@@ -289,9 +292,13 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     requestAnimationFrame(() => {
-      bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      if (asPage) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     });
-  }, [isOpen, portalTab, ticket?.opaque_qr_token]);
+  }, [isOpen, asPage, portalTab, ticket?.opaque_qr_token]);
 
   useEffect(() => {
     if (!isOpen || !error) return;
@@ -869,10 +876,22 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-6 overflow-y-auto">
+    <div
+      className={
+        asPage
+          ? 'w-full min-h-[calc(100vh-5rem)] bizcon-scanlines py-6 sm:py-10 px-3 sm:px-6'
+          : 'fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-6 overflow-y-auto'
+      }
+    >
       <canvas ref={badgeCanvasRef} className="hidden" />
 
-      <div className="relative w-full max-w-4xl bg-[#130738] border-2 border-[#00AEEF] rounded-lg shadow-2xl overflow-hidden my-auto">
+      <div
+        className={
+          asPage
+            ? 'relative w-full max-w-5xl mx-auto bg-[#130738] border-2 border-[#00AEEF] rounded-xl shadow-2xl overflow-hidden'
+            : 'relative w-full max-w-4xl bg-[#130738] border-2 border-[#00AEEF] rounded-lg shadow-2xl overflow-hidden my-auto'
+        }
+      >
         {/* Top Header */}
         <div className="bg-[#1C0B50] px-6 py-4 border-b border-[#00AEEF]/30 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-4">
@@ -969,20 +988,34 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
 
             <MigOfficialCrest size="sm" migLogoUrl={settings.mig_logo_url} className="hidden sm:block" />
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 text-slate-300 hover:text-white rounded bg-white/5"
-              aria-label="Close portal"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            {asPage ? (
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-bold uppercase text-[#00AEEF] hover:text-white bg-white/5 rounded cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> Back to Site
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-1.5 text-slate-300 hover:text-white rounded bg-white/5"
+                aria-label="Close portal"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            )}
           </div>
         </div>
 
         <div
           ref={bodyRef}
-          className="p-4 pb-16 sm:p-8 sm:pb-8 max-h-[82vh] sm:max-h-[84vh] overflow-y-auto overscroll-contain"
+          className={
+            asPage
+              ? 'p-4 pb-16 sm:p-8'
+              : 'p-4 pb-16 sm:p-8 sm:pb-8 max-h-[82vh] sm:max-h-[84vh] overflow-y-auto overscroll-contain'
+          }
         >
           {error && (
             <div className="mb-4 bg-[#3B0A26] border border-[#E11D74] text-white px-4 py-2.5 rounded text-xs flex items-center justify-between">

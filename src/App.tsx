@@ -250,13 +250,15 @@ export default function App() {
     INITIAL_BADGE_TEMPLATE
   );
 
-  // Navigation & Modal States (supports /awards and /calendar URL routes)
-  const [viewMode, setViewMode] = useState<'PUBLIC' | 'AWARDS' | 'CALENDAR' | 'ADMIN'>(() => {
+  // Navigation & Modal States (supports /awards, /calendar, and /mypass URL routes)
+  const [viewMode, setViewMode] = useState<'PUBLIC' | 'AWARDS' | 'CALENDAR' | 'MYPASS' | 'ADMIN'>(() => {
     if (typeof window !== 'undefined') {
       const path = window.location.pathname.toLowerCase();
-      const pageParam = new URLSearchParams(window.location.search).get('page');
+      const params = new URLSearchParams(window.location.search);
+      const pageParam = params.get('page');
       if (path.startsWith('/awards') || pageParam === 'awards') return 'AWARDS';
       if (path.startsWith('/calendar') || pageParam === 'calendar') return 'CALENDAR';
+      if (path.startsWith('/mypass') || pageParam === 'mypass' || params.get('ticket')) return 'MYPASS';
     }
     return 'PUBLIC';
   });
@@ -352,6 +354,23 @@ export default function App() {
     }
   }, []);
 
+  const navigateToMyPass = useCallback(
+    (token?: string | null, authMode: 'LOOKUP' | 'OTP' | 'GROUP' = 'LOOKUP') => {
+      if (token !== undefined) {
+        setActiveTicketToken(token);
+      }
+      setTicketInitialAuthMode(authMode);
+      if (typeof window !== 'undefined') {
+        const nextUrl = token ? `/mypass?ticket=${encodeURIComponent(token)}` : '/mypass';
+        window.history.pushState({}, '', nextUrl);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      setViewMode('MYPASS');
+      setMobileMenuOpen(false);
+    },
+    []
+  );
+
   const navigateToHome = useCallback((hash?: string) => {
     if (typeof window !== 'undefined') {
       const nextUrl = hash ? `/${hash}` : '/';
@@ -381,7 +400,7 @@ export default function App() {
     const urlTicket = params.get('ticket');
     if (urlTicket) {
       setActiveTicketToken(urlTicket);
-      setTicketModalOpen(true);
+      setViewMode('MYPASS');
     }
     if (params.get('admin') === '1') {
       setViewMode('ADMIN');
@@ -395,14 +414,23 @@ export default function App() {
       params.get('page') === 'calendar'
     ) {
       setViewMode('CALENDAR');
+    } else if (
+      window.location.pathname.toLowerCase().startsWith('/mypass') ||
+      params.get('page') === 'mypass' ||
+      urlTicket
+    ) {
+      setViewMode('MYPASS');
     }
 
     const handlePopState = () => {
       const path = window.location.pathname.toLowerCase();
+      const popParams = new URLSearchParams(window.location.search);
       if (path.startsWith('/awards')) {
         setViewMode('AWARDS');
       } else if (path.startsWith('/calendar')) {
         setViewMode('CALENDAR');
+      } else if (path.startsWith('/mypass') || popParams.get('ticket')) {
+        setViewMode('MYPASS');
       } else {
         setViewMode('PUBLIC');
       }
@@ -512,10 +540,7 @@ export default function App() {
           }}
           onOpenGroupPortalInMyPass={() => {
             setGroupLinkToken(null);
-            window.history.pushState({}, '', '/');
-            setActiveTicketToken(null);
-            setTicketInitialAuthMode('GROUP');
-            setTicketModalOpen(true);
+            navigateToMyPass(null, 'GROUP');
           }}
         />
         <AttendeeTicketModal
@@ -560,9 +585,7 @@ export default function App() {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onSwitchToUserLogin={() => {
-          setViewMode('PUBLIC');
-          setActiveTicketToken(null);
-          setTicketModalOpen(true);
+          navigateToMyPass(null, 'LOOKUP');
         }}
         onPublicDataChanged={fetchBootstrap}
       />
@@ -669,17 +692,21 @@ export default function App() {
               <Award className="w-4 h-4 text-[#00AEEF]" />
               Awards
             </a>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTicketToken(loggedInUser?.token || null);
-                setTicketModalOpen(true);
+            <a
+              href="/mypass"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToMyPass(loggedInUser?.token || null, 'LOOKUP');
               }}
-              className="inline-flex items-center gap-1.5 text-[#CCFF00] hover:text-[#00AEEF] transition-colors uppercase whitespace-nowrap shrink-0 cursor-pointer"
+              className={`inline-flex items-center gap-1.5 transition-colors uppercase whitespace-nowrap shrink-0 cursor-pointer ${
+                viewMode === 'MYPASS'
+                  ? 'text-[#00AEEF]'
+                  : 'text-[#CCFF00] hover:text-[#00AEEF]'
+              }`}
             >
               <UserCheck className="w-4 h-4" />
               My Pass
-            </button>
+            </a>
           </nav>
 
           {/* Zone 3: Official MIG Crest (Desktop) + Primary Conversion CTA */}
@@ -769,17 +796,16 @@ export default function App() {
             >
               MIG Awards 2027
             </a>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                setActiveTicketToken(loggedInUser?.token || null);
-                setTicketModalOpen(true);
+            <a
+              href="/mypass"
+              onClick={(e) => {
+                e.preventDefault();
+                navigateToMyPass(loggedInUser?.token || null, 'LOOKUP');
               }}
               className="block text-left text-[#CCFF00] font-bold uppercase"
             >
               My Pass
-            </button>
+            </a>
           </div>
         )}
       </header>
@@ -798,6 +824,28 @@ export default function App() {
           onNavigateToPasses={() => navigateToHome('#stay-options')}
           onNavigateToAwards={navigateToAwards}
           onOpenRegistration={() => openRegistrationWithCategory()}
+        />
+      ) : viewMode === 'MYPASS' ? (
+        <AttendeeTicketModal
+          asPage
+          isOpen={true}
+          onClose={() => navigateToHome()}
+          initialToken={activeTicketToken}
+          initialAuthMode={ticketInitialAuthMode}
+          settings={settings}
+          sessions={sessions}
+          onDataUpdated={() => {
+            fetchBootstrap();
+          }}
+          onSwitchToAdminLogin={() => {
+            setViewMode('ADMIN');
+          }}
+          onUserAuthenticated={(token, email, name) => {
+            setLoggedInUser({ token, email, name });
+          }}
+          onUserLogout={() => {
+            setLoggedInUser(null);
+          }}
         />
       ) : (
         <>
@@ -1768,8 +1816,7 @@ export default function App() {
         initialCategoryId={preselectedCategoryId}
         onRegistrationCreated={(opaqueToken) => {
           setRegModalOpen(false);
-          setActiveTicketToken(opaqueToken);
-          setTicketModalOpen(true);
+          navigateToMyPass(opaqueToken, 'LOOKUP');
           fetchBootstrap();
         }}
       />
