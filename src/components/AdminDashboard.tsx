@@ -171,6 +171,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [referralsList, setReferralsList] = useState<any[]>([]);
   const [referralSearch, setReferralSearch] = useState<string>('');
   const [referralCityFilter, setReferralCityFilter] = useState<string>('');
+  const [orgReferralCodes, setOrgReferralCodes] = useState<any[]>([]);
+  const [refCodeName, setRefCodeName] = useState<string>('');
+  const [refCodeValue, setRefCodeValue] = useState<string>('');
+  const [refCodeMaxRedemptions, setRefCodeMaxRedemptions] = useState<string>('10');
+  const [refCodeDiscountPct, setRefCodeDiscountPct] = useState<string>('');
+  const [refCodeDiscountAmt, setRefCodeDiscountAmt] = useState<string>('');
+  const [creatingRefCode, setCreatingRefCode] = useState<boolean>(false);
   const [groupBookingsList, setGroupBookingsList] = useState<any[]>([]);
   const [gbGroupName, setGbGroupName] = useState<string>('');
   const [gbBookerName, setGbBookerName] = useState<string>('');
@@ -361,12 +368,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const loadReferrals = useCallback(async () => {
     if (!authToken || currentUser?.role === 'EVENT_STAFF') return;
-    const res = await fetch('/api/admin/referrals', {
-      headers: { Authorization: `Bearer ${authToken}` },
-    });
+    const [res, codesRes] = await Promise.all([
+      fetch('/api/admin/referrals', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      }),
+      fetch('/api/admin/referral-codes', {
+        headers: { Authorization: `Bearer ${authToken}` },
+      }),
+    ]);
     if (res.ok) {
       const data = await res.json();
       setReferralsList(data.referrals || []);
+    }
+    if (codesRes.ok) {
+      const cdata = await codesRes.json();
+      setOrgReferralCodes(cdata.referralCodes || []);
     }
   }, [authToken, currentUser?.role]);
 
@@ -1692,7 +1708,167 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             );
           });
           return (
-            <div className="space-y-5">
+            <div className="space-y-6">
+              {/* Organisation Referral Codes Management */}
+              <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg p-5 space-y-4">
+                <div>
+                  <h2 className="font-display text-3xl font-extrabold uppercase text-white">
+                    ORGANISATION REFERRAL CODES ({orgReferralCodes.length})
+                  </h2>
+                  <p className="text-xs text-slate-300">
+                    Create custom referral codes for partner organisations. Enter either Discount % OR Discount Amount (₹).
+                  </p>
+                </div>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!authToken) return;
+                    setCreatingRefCode(true);
+                    try {
+                      const res = await fetch('/api/admin/referral-codes', {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          Authorization: `Bearer ${authToken}`,
+                        },
+                        body: JSON.stringify({
+                          name: refCodeName.trim(),
+                          code: refCodeValue.trim(),
+                          max_redemptions: Number(refCodeMaxRedemptions || 0),
+                          discount_percent: refCodeDiscountPct ? Number(refCodeDiscountPct) : 0,
+                          discount_amount_inr: refCodeDiscountAmt ? Number(refCodeDiscountAmt) : 0,
+                        }),
+                      });
+                      const data = await res.json();
+                      if (!res.ok) {
+                        showToast(data.error || 'Failed to create referral code.');
+                      } else {
+                        setRefCodeName('');
+                        setRefCodeValue('');
+                        setRefCodeMaxRedemptions('10');
+                        setRefCodeDiscountPct('');
+                        setRefCodeDiscountAmt('');
+                        showToast('Organisation referral code created!');
+                        await loadReferrals();
+                      }
+                    } finally {
+                      setCreatingRefCode(false);
+                    }
+                  }}
+                  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={refCodeName}
+                    onChange={(e) => setRefCodeName(e.target.value)}
+                    placeholder="Organisation Name *"
+                    className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+                  />
+                  <input
+                    type="text"
+                    required
+                    value={refCodeValue}
+                    onChange={(e) => setRefCodeValue(e.target.value.toUpperCase())}
+                    placeholder="Code (e.g. FICCI25) *"
+                    className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono uppercase"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={refCodeMaxRedemptions}
+                    onChange={(e) => setRefCodeMaxRedemptions(e.target.value)}
+                    placeholder="Max. Redemptions *"
+                    className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    step="0.5"
+                    value={refCodeDiscountPct}
+                    onChange={(e) => {
+                      setRefCodeDiscountPct(e.target.value);
+                      if (e.target.value) setRefCodeDiscountAmt('');
+                    }}
+                    placeholder="Discount % (or Amt)"
+                    className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={6000}
+                    value={refCodeDiscountAmt}
+                    onChange={(e) => {
+                      setRefCodeDiscountAmt(e.target.value);
+                      if (e.target.value) setRefCodeDiscountPct('');
+                    }}
+                    placeholder="Discount ₹ (or %)"
+                    className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-mono"
+                  />
+                  <button
+                    type="submit"
+                    disabled={creatingRefCode}
+                    className="px-4 py-2 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-extrabold uppercase rounded cursor-pointer disabled:opacity-60"
+                  >
+                    {creatingRefCode ? 'Saving...' : '+ Add Code'}
+                  </button>
+                </form>
+
+                {orgReferralCodes.length > 0 && (
+                  <div className="overflow-x-auto border border-white/10 rounded">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#1C0B50] text-slate-300 font-mono uppercase">
+                        <tr>
+                          <th className="py-2.5 px-3">Name</th>
+                          <th className="py-2.5 px-3">Code</th>
+                          <th className="py-2.5 px-3">Discount</th>
+                          <th className="py-2.5 px-3">Redemptions</th>
+                          <th className="py-2.5 px-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/10">
+                        {orgReferralCodes.map((oc) => (
+                          <tr key={oc.id} className="hover:bg-[#1D0D52]/60">
+                            <td className="py-2.5 px-3 font-bold text-white">{oc.name}</td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-[#00AEEF]">{oc.code}</td>
+                            <td className="py-2.5 px-3 font-mono text-[#CCFF00]">
+                              {Number(oc.discount_percent) > 0
+                                ? `${oc.discount_percent}% OFF`
+                                : `₹${Number(oc.discount_amount_inr || 0).toLocaleString('en-IN')} OFF`}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-white">
+                              {oc.used_count} / {oc.max_redemptions}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const res = await fetch(`/api/admin/referral-codes/${oc.id}`, {
+                                    method: 'DELETE',
+                                    headers: { Authorization: `Bearer ${authToken}` },
+                                  });
+                                  if (res.ok) {
+                                    showToast('Referral code deleted.');
+                                    await loadReferrals();
+                                  }
+                                }}
+                                className="p-1 text-rose-400 hover:text-rose-300 cursor-pointer"
+                                title="Delete referral code"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
               <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <h2 className="font-display text-3xl font-extrabold uppercase text-white">
@@ -1759,7 +1935,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </td>
                           <td className="py-3 px-4 text-white">{r.referral_member_name || '—'}</td>
                           <td className="py-3 px-4 font-mono font-bold text-[#CCFF00]">
-                            {r.no_of_referrals} / 4
+                            {r.no_of_referrals} / {r.max_redemptions || 4}
                           </td>
                         </tr>
                       ))

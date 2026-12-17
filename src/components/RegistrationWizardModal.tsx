@@ -118,6 +118,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     message?: string;
     memberName?: string;
     remainingUses?: number;
+    discountedFeeInr?: number;
   } | null>(null);
 
   const [openVisibilityAccordion, setOpenVisibilityAccordion] = useState<boolean>(false);
@@ -372,7 +373,12 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     (isMigMember && Boolean(migMemberVerifyStatus?.valid)) ||
     (!isMigMember && Boolean(referralVerifyStatus?.valid));
 
-  const basePassFeeInr = hasDiscountedPass ? 3000 : 6000;
+  const basePassFeeInr =
+    isMigMember && migMemberVerifyStatus?.valid
+      ? 3000
+      : !isMigMember && referralVerifyStatus?.valid
+      ? Number(referralVerifyStatus.discountedFeeInr ?? 3000)
+      : 6000;
   const resolvedCategoryName = isMigMember ? 'MIG Member' : 'Delegate';
   const selectedStayObj =
     STAY_OPTIONS.find((s) => s.id === stayOption) || STAY_OPTIONS[0];
@@ -1145,7 +1151,11 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                       </button>
                       <button
                         type="button"
-                        onClick={() => setIsMigMember(true)}
+                        onClick={() => {
+                          setIsMigMember(true);
+                          setReferralCode('');
+                          setReferralVerifyStatus(null);
+                        }}
                         className={`px-4 py-1.5 rounded text-xs font-bold uppercase cursor-pointer ${
                           isMigMember ? 'bg-[#CCFF00] text-[#0B0426]' : 'text-slate-300 hover:text-white'
                         }`}
@@ -1225,6 +1235,61 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                       </button>
                     </div>
                   </div>
+                  {/* REFERRAL CODE ENTRY (Shifted to Step 2 under MIG Member questions; disabled if MIG Member = Yes) */}
+                  <div className="pt-3 border-t border-white/10 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="block text-xs font-bold uppercase text-[#00AEEF]">
+                        Referral Code (MIG Member or Organisation Code — Optional)
+                      </label>
+                      {!isMigMember && referralVerifyStatus?.valid && (
+                        <span className="text-[11px] font-mono font-bold text-[#CCFF00]">
+                          Pass: ₹{basePassFeeInr.toLocaleString('en-IN')} + 18% GST
+                        </span>
+                      )}
+                    </div>
+                    {isMigMember ? (
+                      <div className="text-[11px] text-slate-400 bg-[#190A47]/60 border border-white/10 rounded px-3 py-2">
+                        Referral code is not applicable when registering with an MIG Membership Number.
+                      </div>
+                    ) : (
+                      <>
+                        <div className="relative">
+                          <input
+                            type="text"
+                            value={referralCode}
+                            onChange={(e) => setReferralCode(e.target.value)}
+                            placeholder="Enter MIG Membership No. or Organisation Referral Code"
+                            className="w-full bg-[#190A47] border border-white/25 rounded px-3.5 py-2.5 pr-10 text-sm font-mono text-white focus:outline-none focus:border-[#00AEEF]"
+                          />
+                          {referralVerifying && (
+                            <RefreshCw className="w-4 h-4 text-[#00AEEF] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+                          )}
+                        </div>
+                        {referralVerifyStatus && !referralVerifying && (
+                          <div
+                            className={`text-xs font-semibold flex items-center gap-1.5 ${
+                              referralVerifyStatus.valid ? 'text-[#22C55E]' : 'text-[#FDA4AF]'
+                            }`}
+                          >
+                            {referralVerifyStatus.valid ? (
+                              <>
+                                <Check className="w-4 h-4 shrink-0" />
+                                <span>
+                                  Referral Verified ({referralVerifyStatus.memberName}) — Pass fee updated to ₹
+                                  {Number(referralVerifyStatus.discountedFeeInr ?? 3000).toLocaleString('en-IN')} + 18% GST
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <AlertCircle className="w-4 h-4 shrink-0" />
+                                <span>{referralVerifyStatus.message}</span>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {/* Bottom Center Price Display + Continue */}
@@ -1237,7 +1302,9 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                       {hasDiscountedPass ? (
                         <>
                           <span className="line-through text-slate-400 text-lg">₹6,000</span>
-                          <span className="text-[#CCFF00]">₹3,000</span>
+                          <span className="text-[#CCFF00]">
+                            ₹{basePassFeeInr.toLocaleString('en-IN')}
+                          </span>
                         </>
                       ) : (
                         <span className="text-[#CCFF00]">₹6,000</span>
@@ -1377,55 +1444,6 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                     </select>
                   </div>
                 </div>
-
-                {/* REFERRAL CODE ENTRY SYSTEM (Up to 4 uses across site) */}
-                {!isMigMember && (
-                  <div className="bg-[#170942] border border-[#00AEEF]/35 rounded p-4 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-mono uppercase text-[#00AEEF] font-bold">
-                        Referral MIG Membership Number (Optional)
-                      </label>
-                      {referralVerifyStatus?.valid && (
-                        <span className="text-[11px] font-mono font-bold text-[#CCFF00]">
-                          Pass: ₹3,000 + 18% GST
-                        </span>
-                      )}
-                    </div>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        value={referralCode}
-                        onChange={(e) => setReferralCode(e.target.value)}
-                        placeholder="Enter Referral MIG Membership No."
-                        className="w-full bg-[#190A47] border border-white/25 rounded px-3.5 py-2.5 pr-10 text-sm font-mono text-white focus:outline-none focus:border-[#00AEEF]"
-                      />
-                      {referralVerifying && (
-                        <RefreshCw className="w-4 h-4 text-[#00AEEF] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
-                      )}
-                    </div>
-                    {referralVerifyStatus && !referralVerifying && (
-                      <div
-                        className={`text-xs font-semibold flex items-center gap-1.5 ${
-                          referralVerifyStatus.valid ? 'text-[#22C55E]' : 'text-[#FDA4AF]'
-                        }`}
-                      >
-                        {referralVerifyStatus.valid ? (
-                          <>
-                            <Check className="w-4 h-4 shrink-0" />
-                            <span>
-                              Referral Verified ({referralVerifyStatus.memberName}) — Pass slashed to ₹3,000 + 18% GST
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <AlertCircle className="w-4 h-4 shrink-0" />
-                            <span>{referralVerifyStatus.message}</span>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
 
                 {/* Collapsible Accordion 1: OPTIONAL PUBLIC VISIBILITY PREFERENCES */}
                 <div className="bg-[#170942] border border-white/15 rounded overflow-hidden">

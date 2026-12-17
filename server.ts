@@ -372,6 +372,16 @@ db.exec(`
     paid_at TEXT NOT NULL DEFAULT ''
   );
 
+  CREATE TABLE IF NOT EXISTS ReferralCodes (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    code TEXT UNIQUE NOT NULL,
+    max_redemptions INTEGER NOT NULL DEFAULT 10,
+    discount_percent REAL NOT NULL DEFAULT 0,
+    discount_amount_inr INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS MigMembers (
     id TEXT PRIMARY KEY,
     sr_no TEXT NOT NULL DEFAULT '',
@@ -2802,7 +2812,62 @@ app.post('/api/webhooks/razorpay', handleCcavenueCallback);
 function verifyMigMembershipCode(rawCode: string, mode: 'member' | 'referral') {
   const code = String(rawCode || '').trim();
   if (!code) {
-    return { valid: false, reason: 'EMPTY', message: 'Please enter a membership number.' };
+    return {
+      valid: false,
+      reason: 'EMPTY',
+      message: mode === 'member' ? 'Please enter a membership number.' : 'Please enter a referral code.',
+    };
+  }
+
+  // Check Organisation / Custom Referral Codes first when verifying in referral mode
+  if (mode === 'referral') {
+    const orgCode = db
+      .prepare('SELECT * FROM ReferralCodes WHERE LOWER(TRIM(code)) = LOWER(?)')
+      .get(code) as Record<string, any> | undefined;
+
+    if (orgCode) {
+      const usedCount = (
+        db
+          .prepare(
+            `SELECT COUNT(*) as c FROM Registrations
+             WHERE LOWER(TRIM(referral_code)) = LOWER(?)
+               AND registration_status != 'CANCELLED'
+               AND payment_status NOT IN ('FAILED', 'REFUNDED')`
+          )
+          .get(orgCode.code) as { c: number }
+      ).c;
+
+      const maxRedemptions = Math.max(1, Number(orgCode.max_redemptions || 1));
+      if (usedCount >= maxRedemptions) {
+        return {
+          valid: false,
+          reason: 'MAX_REDEMPTIONS',
+          message: `This referral code has reached the maximum number of redemptions (${maxRedemptions}).`,
+        };
+      }
+
+      const discPct = Number(orgCode.discount_percent || 0);
+      const discAmt = Math.round(Number(orgCode.discount_amount_inr || 0));
+      const discountedFeeInr =
+        discPct > 0
+          ? Math.max(0, Math.round((6000 * (100 - discPct)) / 100))
+          : Math.max(0, 6000 - discAmt);
+
+      return {
+        valid: true,
+        isOrgCode: true,
+        membershipNo: orgCode.code,
+        memberName: orgCode.name,
+        discountedFeeInr,
+        discountPercent: discPct,
+        discountAmountInr: discAmt,
+        usedAsMember: 0,
+        usedAsReferral: usedCount,
+        totalUses: usedCount,
+        maxRedemptions,
+        remainingUses: Math.max(0, maxRedemptions - usedCount),
+      };
+    }
   }
 
   const member = db
@@ -2813,7 +2878,10 @@ function verifyMigMembershipCode(rawCode: string, mode: 'member' | 'referral') {
     return {
       valid: false,
       reason: 'NOT_FOUND',
-      message: 'Membership number not found. Please input a valid MIG Membership Number.',
+      message:
+        mode === 'member'
+          ? 'Membership number not found. Please input a valid MIG Membership Number.'
+          : 'Referral code not found. Please enter a valid MIG Membership Number or Organisation Referral Code.',
     };
   }
 
@@ -2856,11 +2924,14 @@ function verifyMigMembershipCode(rawCode: string, mode: 'member' | 'referral') {
   const memberName = [member.first_name, member.last_name].filter(Boolean).join(' ').trim();
   return {
     valid: true,
+    isOrgCode: false,
     membershipNo: member.membership_no,
     memberName,
+    discountedFeeInr: 3000,
     usedAsMember,
     usedAsReferral,
     totalUses,
+    maxRedemptions: 4,
     remainingUses: Math.max(0, 4 - totalUses),
   };
 }
@@ -3785,7 +3856,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       }
       resolvedCategoryId = 'cat_non_member';
       resolvedCategoryName = 'Delegate';
-      baseFeeInr = 3000;
+      baseFeeInr = Math.max(0, Number(check.discountedFeeInr ?? 3000));
       verifiedReferralCode = check.membershipNo!;
       verifiedReferralMemberName = check.memberName || '';
     }
@@ -7037,21 +7108,136 @@ app.get(
       countMap.set(c.code, (countMap.get(c.code) || 0) + c.cnt);
     }
 
+    const orgCodes = db
+      .prepare('SELECT code, name, max_redemptions FROM ReferralCodes')
+      .all() as { code: string; name: string; max_redemptions: number }[];
+    const orgCodeMap = new Map(
+      orgCodes.map((o) => [String(o.code || '').trim().toLowerCase(), o])
+    );
+
     const referrals = rows.map((r) => {
       const usedCode = String(r.referral_code || r.mig_member_number || '').trim();
       const key = usedCode.toLowerCase();
+      const orgInfo = orgCodeMap.get(key);
       const resolvedMemberName =
-        String(r.referral_member_name || '').trim() || memberNameMap.get(key) || '';
+        String(r.referral_member_name || '').trim() || memberNameMap.get(key) || orgInfo?.name || '';
       return {
         ...r,
         referral_code: usedCode,
         referral_member_name: resolvedMemberName,
-        usage_type: r.referral_code ? 'Referral Code' : 'MIG Member',
+        usage_type: orgInfo ? 'Organisation Referral' : r.referral_code ? 'Referral Code' : 'MIG Member',
         no_of_referrals: countMap.get(key) || 0,
+        max_redemptions: orgInfo ? orgInfo.max_redemptions : 4,
       };
     });
 
     res.json({ referrals });
+  }
+);
+
+app.get(
+  '/api/admin/referral-codes',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (_req: Request, res: Response) => {
+    const codes = db
+      .prepare('SELECT * FROM ReferralCodes ORDER BY created_at DESC')
+      .all() as Record<string, any>[];
+    const refCounts = db
+      .prepare(
+        `SELECT LOWER(TRIM(referral_code)) as code, COUNT(*) as cnt
+         FROM Registrations
+         WHERE referral_code != '' AND registration_status != 'CANCELLED' AND payment_status NOT IN ('FAILED', 'REFUNDED')
+         GROUP BY LOWER(TRIM(referral_code))`
+      )
+      .all() as { code: string; cnt: number }[];
+    const countMap = new Map(refCounts.map((c) => [c.code, c.cnt]));
+
+    const enriched = codes.map((c) => ({
+      ...c,
+      used_count: countMap.get(String(c.code || '').trim().toLowerCase()) || 0,
+    }));
+
+    res.json({ referralCodes: enriched });
+  }
+);
+
+app.post(
+  '/api/admin/referral-codes',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const { name, code, max_redemptions, discount_percent, discount_amount_inr } = req.body || {};
+    const cleanName = String(name || '').trim();
+    const cleanCode = String(code || '').trim().toUpperCase();
+    const maxRedemptions = Math.floor(Number(max_redemptions || 0));
+    const discPct = Number(discount_percent || 0);
+    const discAmt = Math.floor(Number(discount_amount_inr || 0));
+
+    if (!cleanName || !cleanCode) {
+      res.status(400).json({ error: 'Organisation/Partner Name and Referral Code are required.' });
+      return;
+    }
+    if (!Number.isFinite(maxRedemptions) || maxRedemptions < 1) {
+      res.status(400).json({ error: 'Max. Redemptions must be at least 1.' });
+      return;
+    }
+    const hasPct = discPct > 0;
+    const hasAmt = discAmt > 0;
+    if ((hasPct && hasAmt) || (!hasPct && !hasAmt)) {
+      res.status(400).json({
+        error: 'Please enter either Discount % OR Discount Amount (₹), not both.',
+      });
+      return;
+    }
+    if (hasPct && (discPct <= 0 || discPct > 100)) {
+      res.status(400).json({ error: 'Discount % must be between 1 and 100.' });
+      return;
+    }
+    if (hasAmt && (discAmt <= 0 || discAmt > 6000)) {
+      res.status(400).json({ error: 'Discount Amount must be between ₹1 and ₹6,000.' });
+      return;
+    }
+
+    const existingOrg = db
+      .prepare('SELECT id FROM ReferralCodes WHERE LOWER(TRIM(code)) = LOWER(?)')
+      .get(cleanCode);
+    const existingMember = db
+      .prepare('SELECT id FROM MigMembers WHERE LOWER(TRIM(membership_no)) = LOWER(?)')
+      .get(cleanCode);
+    if (existingOrg || existingMember) {
+      res.status(409).json({ error: `Code "${cleanCode}" already exists.` });
+      return;
+    }
+
+    const id = `refc_${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO ReferralCodes (
+        id, name, code, max_redemptions, discount_percent, discount_amount_inr, created_at
+      ) VALUES (
+        @id, @name, @code, @max_redemptions, @discount_percent, @discount_amount_inr, @created_at
+      )
+    `).run({
+      id,
+      name: cleanName,
+      code: cleanCode,
+      max_redemptions: maxRedemptions,
+      discount_percent: hasPct ? discPct : 0,
+      discount_amount_inr: hasAmt ? discAmt : 0,
+      created_at: now,
+    });
+
+    const created = db.prepare('SELECT * FROM ReferralCodes WHERE id = ?').get(id) as Record<string, any>;
+    res.status(201).json({ referralCode: { ...created, used_count: 0 } });
+  }
+);
+
+app.delete(
+  '/api/admin/referral-codes/:id',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    db.prepare('DELETE FROM ReferralCodes WHERE id = ?').run(id);
+    res.json({ ok: true });
   }
 );
 
