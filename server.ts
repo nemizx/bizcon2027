@@ -321,6 +321,10 @@ const alterColumns: [string, string][] = [
   ['pass_email_sent', 'INTEGER NOT NULL DEFAULT 0'],
   ['last_payment_reminder_at', "TEXT NOT NULL DEFAULT ''"],
   ['group_booking_id', "TEXT NOT NULL DEFAULT ''"],
+  ['interested_business_expo', 'INTEGER NOT NULL DEFAULT 0'],
+  ['expo_stall_status', "TEXT NOT NULL DEFAULT 'NONE'"],
+  ['expo_requested_at', "TEXT NOT NULL DEFAULT ''"],
+  ['expo_decided_at', "TEXT NOT NULL DEFAULT ''"],
   ['is_mig_member', 'INTEGER NOT NULL DEFAULT 0'],
   ['interested_mig_national_membership', 'INTEGER NOT NULL DEFAULT 0'],
   ['referral_code', "TEXT NOT NULL DEFAULT ''"],
@@ -3795,6 +3799,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       billing_address,
       is_mig_member,
       interested_mig_national_membership,
+      interested_business_expo,
       referral_code,
       mig_member_number,
       designation,
@@ -4044,7 +4049,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         INSERT INTO Registrations (
           id, registration_number, opaque_qr_token,
           first_name, middle_name, last_name, full_name, email, phone,
-          company, gstin, wants_gst_invoice, billing_address, is_mig_member, mig_member_number, interested_mig_national_membership, referral_code, referral_member_name, designation, industry, city, state,
+          company, gstin, wants_gst_invoice, billing_address, is_mig_member, mig_member_number, interested_mig_national_membership, interested_business_expo, expo_stall_status, expo_requested_at, referral_code, referral_member_name, designation, industry, city, state,
           category_id, category_name_snapshot,
           base_fee_inr, stay_option, stay_fee_inr, pickup_drop_option, subtotal_fee_inr, gst_amount_inr, locked_fee_inr,
           profile_image_data,
@@ -4053,7 +4058,7 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         ) VALUES (
           @id, NULL, @opaque_qr_token,
           @first_name, @middle_name, @last_name, @full_name, @email, @phone,
-          @company, @gstin, @wants_gst_invoice, @billing_address, @is_mig_member, @mig_member_number, @interested_mig_national_membership, @referral_code, @referral_member_name, @designation, @industry, @city, @state,
+          @company, @gstin, @wants_gst_invoice, @billing_address, @is_mig_member, @mig_member_number, @interested_mig_national_membership, @interested_business_expo, @expo_stall_status, @expo_requested_at, @referral_code, @referral_member_name, @designation, @industry, @city, @state,
           @category_id, @category_name_snapshot,
           @base_fee_inr, @stay_option, @stay_fee_inr, @pickup_drop_option, @subtotal_fee_inr, @gst_amount_inr, @locked_fee_inr,
           @profile_image_data,
@@ -4076,6 +4081,9 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         is_mig_member: isMigMemberFlag ? 1 : 0,
         mig_member_number: verifiedMigMemberNo,
         interested_mig_national_membership: interestedNationalFlag ? 1 : 0,
+        interested_business_expo: interested_business_expo ? 1 : 0,
+        expo_stall_status: interested_business_expo ? 'PENDING' : 'NONE',
+        expo_requested_at: interested_business_expo ? now : '',
         referral_code: verifiedReferralCode,
         referral_member_name: verifiedReferralMemberName,
         designation: String(designation).trim(),
@@ -4372,6 +4380,10 @@ app.get('/api/tickets/:token', async (req: Request, res: Response) => {
     gst_invoice_downloaded: Boolean(reg.gst_invoice_downloaded),
     is_mig_member: Boolean(reg.is_mig_member),
     interested_mig_national_membership: Boolean(reg.interested_mig_national_membership),
+    interested_business_expo: Boolean(reg.interested_business_expo),
+    expo_stall_status: reg.expo_stall_status || 'NONE',
+    expo_requested_at: reg.expo_requested_at || '',
+    expo_decided_at: reg.expo_decided_at || '',
     referral_code: reg.referral_code || '',
     referral_member_name: reg.referral_member_name || '',
     mig_member_number: reg.mig_member_number || '',
@@ -5524,6 +5536,7 @@ app.patch(
       billing_address,
       is_mig_member,
       interested_mig_national_membership,
+      interested_business_expo,
       referral_code,
       mig_member_number,
       designation,
@@ -8400,6 +8413,143 @@ app.patch(
     });
 
     res.json({ ok: true });
+  }
+);
+
+app.post('/api/tickets/:token/expo-request', (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db
+    .prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?')
+    .get(token) as Record<string, any> | undefined;
+
+  if (!reg) {
+    res.status(404).json({ error: 'Registration not found.' });
+    return;
+  }
+  if (reg.expo_stall_status === 'ALLOTTED') {
+    res.status(409).json({ error: 'A Business Expo stall has already been allotted to you.' });
+    return;
+  }
+  if (reg.expo_stall_status === 'PENDING') {
+    res.status(409).json({ error: 'Your Business Expo stall request is already pending approval.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  db.prepare(`
+    UPDATE Registrations
+    SET interested_business_expo = 1,
+        expo_stall_status = 'PENDING',
+        expo_requested_at = @now
+    WHERE id = @id
+  `).run({ now, id: reg.id });
+
+  res.json({
+    ok: true,
+    expo_stall_status: 'PENDING',
+    message: 'Your Business Expo stall request for 9th January 2027 has been submitted for approval.',
+  });
+});
+
+app.get(
+  '/api/admin/expo',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (_req: Request, res: Response) => {
+    const rows = db
+      .prepare(
+        `SELECT id, registration_number, full_name, email, phone, company, designation,
+                industry, city, state, registration_status, payment_status,
+                interested_business_expo, expo_stall_status, expo_requested_at, expo_decided_at, created_at
+         FROM Registrations
+         WHERE (interested_business_expo = 1 OR expo_stall_status != 'NONE')
+           AND registration_status != 'CANCELLED'
+         ORDER BY COALESCE(NULLIF(expo_requested_at, ''), created_at) DESC`
+      )
+      .all() as Record<string, any>[];
+
+    const normalized = rows.map((r) => ({
+      ...r,
+      expo_stall_status:
+        r.expo_stall_status && r.expo_stall_status !== 'NONE' ? r.expo_stall_status : 'PENDING',
+    }));
+
+    const industryCounts: Record<string, { total: number; pending: number; allotted: number }> = {};
+    for (const r of normalized) {
+      const ind = String(r.industry || 'Other').trim() || 'Other';
+      if (!industryCounts[ind]) {
+        industryCounts[ind] = { total: 0, pending: 0, allotted: 0 };
+      }
+      if (r.expo_stall_status === 'PENDING') {
+        industryCounts[ind].pending++;
+        industryCounts[ind].total++;
+      } else if (r.expo_stall_status === 'ALLOTTED') {
+        industryCounts[ind].allotted++;
+        industryCounts[ind].total++;
+      }
+    }
+
+    res.json({
+      requests: normalized,
+      industryCounts,
+      reservedVmStalls: 10,
+    });
+  }
+);
+
+app.post(
+  '/api/admin/expo/:id/decision',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const session = (req as any).adminSession as AdminSession;
+    const regId = String(req.params.id || '').trim();
+    const decision = req.body?.decision === 'ALLOTTED' ? 'ALLOTTED' : req.body?.decision === 'REJECTED' ? 'REJECTED' : '';
+    if (!decision) {
+      res.status(400).json({ error: 'Decision must be ALLOTTED or REJECTED.' });
+      return;
+    }
+
+    const reg = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(regId) as Record<string, any> | undefined;
+    if (!reg) {
+      res.status(404).json({ error: 'Registration not found.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    db.prepare(`
+      UPDATE Registrations
+      SET interested_business_expo = 1,
+          expo_stall_status = @decision,
+          expo_decided_at = @now
+      WHERE id = @id
+    `).run({ decision, now, id: regId });
+
+    recordAuditLog(session, 'EXPO_STALL_DECISION', `Registrations/${regId}`, {
+      full_name: reg.full_name,
+      company: reg.company,
+      industry: reg.industry,
+      decision,
+    });
+
+    if (decision === 'ALLOTTED') {
+      const appUrl = resolvePublicOrigin(req);
+      sendTransactionalEmail({
+        registrationId: reg.id,
+        recipientEmail: reg.email,
+        templateType: 'EVENT_REMINDER',
+        subject: `Business Expo Stall Allotted — MIG BIZCON 2027 (9th January 2027)`,
+        heading: 'Your Business Expo Stall Has Been Allotted!',
+        bodyLines: [
+          `Dear ${reg.full_name},`,
+          `We are pleased to inform you that your Business Expo stall for <strong>${reg.company}</strong> (${reg.industry || 'Industry'}) on <strong>9th January 2027</strong> at <strong>MIG BIZCON 2027</strong> has been <strong>allotted</strong>.`,
+          `An 8×8 ft stall space will be provided, grouped by industry.`,
+          `Our team will be in touch with you shortly regarding further details, including participant passes and setup instructions.`,
+        ],
+        ctaLabel: 'VIEW MY PASS',
+        ctaUrl: `${appUrl}/mypass?ticket=${encodeURIComponent(reg.opaque_qr_token)}`,
+      });
+    }
+
+    res.json({ ok: true, decision });
   }
 );
 

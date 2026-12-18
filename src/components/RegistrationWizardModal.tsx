@@ -110,6 +110,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     memberName?: string;
   } | null>(null);
   const [interestedNationalMembership, setInterestedNationalMembership] = useState<boolean>(false);
+  const [interestedBusinessExpo, setInterestedBusinessExpo] = useState<boolean>(false);
 
   const [referralCode, setReferralCode] = useState<string>('');
   const [referralVerifying, setReferralVerifying] = useState<boolean>(false);
@@ -571,6 +572,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
           is_mig_member: isMigMember,
           mig_member_number: isMigMember ? migMemberNumber.trim() : '',
           interested_mig_national_membership: interestedNationalMembership,
+          interested_business_expo: interestedBusinessExpo,
           referral_code: !isMigMember && referralVerifyStatus?.valid ? referralCode.trim() : '',
           designation: designation.trim(),
           industry,
@@ -1289,6 +1291,43 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                         )}
                       </>
                     )}
+                  </div>
+                  {/* Business Expo Registration (9th Jan 2027 — Free & Approval Based) */}
+                  <div className="pt-3 border-t border-white/10 space-y-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <label className="text-xs font-bold uppercase text-white block">
+                          Register for Business Expo (9th January 2027)?
+                        </label>
+                        <p className="text-[11px] text-slate-300 mt-0.5">
+                          Free of cost and on an approval basis. Groupings are based on industry (8×8 ft space).
+                        </p>
+                      </div>
+                      <div className="inline-flex bg-[#0E052A] p-0.5 rounded border border-white/15 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setInterestedBusinessExpo(false)}
+                          className={`px-4 py-1.5 rounded text-xs font-bold uppercase cursor-pointer ${
+                            !interestedBusinessExpo
+                              ? 'bg-[#00AEEF] text-[#0B0426]'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          No
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setInterestedBusinessExpo(true)}
+                          className={`px-4 py-1.5 rounded text-xs font-bold uppercase cursor-pointer ${
+                            interestedBusinessExpo
+                              ? 'bg-[#CCFF00] text-[#0B0426]'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          Yes
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
 

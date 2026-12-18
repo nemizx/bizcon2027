@@ -1016,56 +1016,46 @@ export default function App() {
       </section>
 
       {/* =================================================================== */}
-      {/* LIVE REGISTRATION STATISTICS STRIP (ROYAL INDIGO EXECUTIVE BAR)     */}
+      {/* LIVE REGISTRATION STATISTICS STRIP (Shown once >= 175 attendees)    */}
       {/* =================================================================== */}
+      {liveStats.totalConfirmed >= 175 && (
       <section className="bg-[#160840] border-b border-[#00AEEF]/25 py-6 text-white">
-        {(() => {
-          const hideParticipantCount =
-            Date.now() < new Date('2026-12-17T00:00:00+05:30').getTime();
-          return (
-            <div
-              className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-2 ${
-                hideParticipantCount ? 'md:grid-cols-3' : 'md:grid-cols-4'
-              } gap-6 items-center`}
-            >
-              <div>
-                <div className="text-[11px] font-mono font-bold uppercase text-[#00AEEF]">
-                  LIVE PARTICIPATION
-                </div>
-                <div className="font-display text-2xl sm:text-3xl font-extrabold uppercase text-white">
-                  NATIONWIDE MOMENTUM
-                </div>
-              </div>
-              {!hideParticipantCount && (
-                <div className="border-l border-white/15 pl-5">
-                  <div className="font-mono text-3xl font-extrabold text-white tabular-nums">
-                    {liveStats.totalConfirmed}
-                  </div>
-                  <div className="text-xs text-slate-300 uppercase font-mono">
-                    Confirmed Delegates
-                  </div>
-                </div>
-              )}
-              <div className="border-l border-white/15 pl-5">
-                <div className="font-mono text-3xl font-extrabold text-[#00AEEF] tabular-nums">
-                  {liveStats.statesRepresented}
-                </div>
-                <div className="text-xs text-slate-300 uppercase font-mono">
-                  States Represented
-                </div>
-              </div>
-              <div className="border-l border-white/15 pl-5">
-                <div className="font-mono text-3xl font-extrabold text-[#CCFF00] tabular-nums">
-                  {liveStats.citiesRepresented}
-                </div>
-                <div className="text-xs text-slate-300 uppercase font-mono">
-                  Business Cities
-                </div>
-              </div>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-2 md:grid-cols-4 gap-6 items-center">
+          <div>
+            <div className="text-[11px] font-mono font-bold uppercase text-[#00AEEF]">
+              LIVE PARTICIPATION
             </div>
-          );
-        })()}
+            <div className="font-display text-2xl sm:text-3xl font-extrabold uppercase text-white">
+              NATIONWIDE MOMENTUM
+            </div>
+          </div>
+          <div className="border-l border-white/15 pl-5">
+            <div className="font-mono text-3xl font-extrabold text-white tabular-nums">
+              {liveStats.totalConfirmed}
+            </div>
+            <div className="text-xs text-slate-300 uppercase font-mono">
+              Confirmed Delegates
+            </div>
+          </div>
+          <div className="border-l border-white/15 pl-5">
+            <div className="font-mono text-3xl font-extrabold text-[#00AEEF] tabular-nums">
+              {liveStats.statesRepresented}
+            </div>
+            <div className="text-xs text-slate-300 uppercase font-mono">
+              States Represented
+            </div>
+          </div>
+          <div className="border-l border-white/15 pl-5">
+            <div className="font-mono text-3xl font-extrabold text-[#CCFF00] tabular-nums">
+              {liveStats.citiesRepresented}
+            </div>
+            <div className="text-xs text-slate-300 uppercase font-mono">
+              Business Cities
+            </div>
+          </div>
+        </div>
       </section>
+      )}
 
       {/* =================================================================== */}
       {/* AUTO-SCROLLING SPEAKERS SCROLLER (L -> R) & SPONSORS SCROLLER (R->L)*/}

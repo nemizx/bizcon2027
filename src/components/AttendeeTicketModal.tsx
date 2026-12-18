@@ -83,10 +83,11 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   const bodyRef = useRef<HTMLDivElement>(null);
   const passEmailTriggeredRef = useRef<Set<string>>(new Set());
 
-  // Portal section tabs: PASS | DETAILS | ACCOMMODATION | VM | CALENDAR | SECURITY
+  // Portal section tabs: PASS | DETAILS | ACCOMMODATION | EXPO | VM | CALENDAR | SECURITY
   const [portalTab, setPortalTab] = useState<
-    'PASS' | 'DETAILS' | 'ACCOMMODATION' | 'VM' | 'CALENDAR' | 'SECURITY'
+    'PASS' | 'DETAILS' | 'ACCOMMODATION' | 'EXPO' | 'VM' | 'CALENDAR' | 'SECURITY'
   >('PASS');
+  const [requestingExpo, setRequestingExpo] = useState<boolean>(false);
   const [vmConfig, setVmConfig] = useState<VmConfig | null>(null);
   const [calendarDay, setCalendarDay] = useState<string>('2027-01-08');
 
@@ -958,6 +959,17 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                     }`}
                   >
                     My Accommodation
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPortalTab('EXPO')}
+                    className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
+                      portalTab === 'EXPO'
+                        ? 'bg-[#00AEEF] text-[#0B0426]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    Business Expo
                   </button>
                   <button
                     type="button"
@@ -2436,6 +2448,90 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                     </div>
                   );
                 })()}
+
+                {/* TAB: BUSINESS EXPO (9TH JANUARY 2027) */}
+                {portalTab === 'EXPO' && (
+                  <div className="max-w-3xl mx-auto space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10">
+                      <div>
+                        <div className="text-xs font-mono uppercase text-[#00AEEF]">
+                          9TH JANUARY 2027 · FREE OF COST · APPROVAL BASIS
+                        </div>
+                        <h3 className="font-display text-3xl font-extrabold uppercase text-white mt-0.5">
+                          BUSINESS EXPO STALL &gt;&gt;
+                        </h3>
+                      </div>
+                      <span
+                        className={`px-3 py-1 rounded font-mono text-xs font-bold uppercase ${
+                          ticket.expo_stall_status === 'ALLOTTED'
+                            ? 'bg-[#22C55E]/20 text-[#22C55E] border border-[#22C55E]/40'
+                            : ticket.expo_stall_status === 'PENDING'
+                            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                            : ticket.expo_stall_status === 'REJECTED'
+                            ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                            : 'bg-white/10 text-slate-300 border border-white/15'
+                        }`}
+                      >
+                        {ticket.expo_stall_status === 'ALLOTTED'
+                          ? 'Stall Allotted'
+                          : ticket.expo_stall_status === 'PENDING'
+                          ? 'Pending Approval'
+                          : ticket.expo_stall_status === 'REJECTED'
+                          ? 'Not Allotted'
+                          : 'Not Applied'}
+                      </span>
+                    </div>
+
+                    <div className="bg-[#170942] border border-[#00AEEF]/40 rounded-xl p-5 space-y-3 text-xs sm:text-sm text-slate-200">
+                      <div className="font-bold text-white text-sm sm:text-base">
+                        Showcase your business at the MIG BIZCON 2027 Business Expo on 9th January 2027
+                      </div>
+                      <ul className="space-y-1.5 text-xs text-slate-300 list-disc list-inside">
+                        <li>Registration is <strong>free of cost</strong> and on an <strong>approval basis</strong>.</li>
+                        <li><strong>8×8 ft</strong> stall space will be provided.</li>
+                        <li>Stall groupings will be done based on your industry (<strong>{ticket.industry || 'General'}</strong>).</li>
+                      </ul>
+
+                      <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+                        <div className="text-xs text-slate-300">
+                          Registered Company: <strong className="text-white">{ticket.company}</strong> · Industry:{' '}
+                          <strong className="text-[#00AEEF]">{ticket.industry || 'Other'}</strong>
+                        </div>
+
+                        {(!ticket.expo_stall_status || ticket.expo_stall_status === 'NONE') && (
+                          <button
+                            type="button"
+                            disabled={requestingExpo}
+                            onClick={async () => {
+                              setError('');
+                              setStatusBanner('');
+                              setRequestingExpo(true);
+                              try {
+                                const res = await fetch(
+                                  `/api/tickets/${encodeURIComponent(ticket.opaque_qr_token)}/expo-request`,
+                                  { method: 'POST' }
+                                );
+                                const data = await res.json();
+                                if (!res.ok) {
+                                  setError(data.error || 'Unable to submit Business Expo request.');
+                                } else {
+                                  setStatusBanner(data.message || 'Business Expo request submitted for approval!');
+                                  await fetchTicket(ticket.opaque_qr_token);
+                                  onDataUpdated();
+                                }
+                              } finally {
+                                setRequestingExpo(false);
+                              }
+                            }}
+                            className="px-5 py-2.5 bg-[#CCFF00] hover:bg-[#b8e600] disabled:opacity-60 text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                          >
+                            {requestingExpo ? 'SUBMITTING...' : 'APPLY FOR BUSINESS EXPO (9TH JAN) >>'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* TAB: APPLY FOR VENTURES & MENTORS (V&M) */}
                 {portalTab === 'VM' && (

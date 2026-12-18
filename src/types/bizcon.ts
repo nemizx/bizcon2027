@@ -268,6 +268,10 @@ export interface AttendeeTicketPayload {
   is_mig_member?: boolean;
   mig_member_number?: string;
   interested_mig_national_membership?: boolean;
+  interested_business_expo?: boolean;
+  expo_stall_status?: 'NONE' | 'PENDING' | 'ALLOTTED' | 'REJECTED';
+  expo_requested_at?: string;
+  expo_decided_at?: string;
   referral_code?: string;
   referral_member_name?: string;
   designation: string;

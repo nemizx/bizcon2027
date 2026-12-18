@@ -59,6 +59,7 @@ type AdminTab =
   | 'MIG_MEMBERS'
   | 'REFERRALS'
   | 'GROUP_BOOKINGS'
+  | 'EXPO'
   | 'VM'
   | 'CALENDAR_WORKSHOPS'
   | 'CATEGORIES'
@@ -199,6 +200,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [vmDecisionStatus, setVmDecisionStatus] = useState<string>('SUBMITTED');
   const [vmDecisionNotes, setVmDecisionNotes] = useState<string>('');
   const [savingVm, setSavingVm] = useState<boolean>(false);
+  const [expoRequests, setExpoRequests] = useState<any[]>([]);
+  const [expoIndustryCounts, setExpoIndustryCounts] = useState<
+    Record<string, { total: number; pending: number; allotted: number }>
+  >({});
+  const [expoReservedVmStalls, setExpoReservedVmStalls] = useState<number>(10);
+  const [expoIndustryFilter, setExpoIndustryFilter] = useState<string>('ALL');
+  const [decidingExpoId, setDecidingExpoId] = useState<string>('');
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [newUserName, setNewUserName] = useState<string>('');
   const [newUserEmail, setNewUserEmail] = useState<string>('');
@@ -463,6 +471,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   }, [authToken, currentUser?.role]);
 
+  const loadExpoData = useCallback(async () => {
+    if (!authToken || currentUser?.role === 'EVENT_STAFF') return;
+    const res = await fetch('/api/admin/expo', {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (res.ok) {
+      const d = await res.json();
+      setExpoRequests(d.requests || []);
+      setExpoIndustryCounts(d.industryCounts || {});
+      setExpoReservedVmStalls(d.reservedVmStalls ?? 10);
+    }
+  }, [authToken, currentUser?.role]);
+
+  const handleExpoDecision = async (regId: string, decision: 'ALLOTTED' | 'REJECTED') => {
+    if (!authToken) return;
+    setDecidingExpoId(regId);
+    try {
+      const res = await fetch(`/api/admin/expo/${encodeURIComponent(regId)}/decision`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ decision }),
+      });
+      if (res.ok) {
+        showToast(
+          decision === 'ALLOTTED'
+            ? 'Stall allotted & confirmation email sent!'
+            : 'Expo stall request rejected.'
+        );
+        await loadExpoData();
+        await loadRegistrations();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        showToast(d.error || 'Failed to update expo stall status.');
+      }
+    } finally {
+      setDecidingExpoId('');
+    }
+  };
+
   useEffect(() => {
     if (!authToken) return;
     if (activeTab === 'ANALYTICS') loadAnalytics();
@@ -470,6 +520,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (activeTab === 'MIG_MEMBERS') loadMigMembers();
     if (activeTab === 'REFERRALS') loadReferrals();
     if (activeTab === 'GROUP_BOOKINGS') loadGroupBookings();
+    if (activeTab === 'EXPO') loadExpoData();
     if (activeTab === 'VM') loadVmData();
     if (activeTab === 'PAYMENT_GATEWAY') loadPaymentGateway();
     if (activeTab === 'USERS_AUDIT') loadUsersAndAudit();
@@ -481,6 +532,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     loadMigMembers,
     loadReferrals,
     loadGroupBookings,
+    loadExpoData,
     loadVmData,
     loadPaymentGateway,
     loadUsersAndAudit,
@@ -511,6 +563,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       'Total Paid/Locked (INR)',
       'MIG Member Number',
       'Interested in MIG National Membership',
+      'Business Expo (9th Jan)',
       'Referral Code',
       'Referral Member Name',
       'Company GSTIN',
@@ -563,6 +616,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         Number(r.locked_fee_inr ?? 0),
         r.mig_member_number || '',
         r.interested_mig_national_membership ? 'YES' : 'NO',
+        r.interested_business_expo
+          ? `YES (${r.expo_stall_status || 'PENDING'})`
+          : 'NO',
         r.referral_code || '',
         r.referral_member_name || '',
         r.gstin || '',
@@ -1057,6 +1113,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
     },
     {
+      id: 'EXPO',
+      label: 'Expo',
+      icon: <Building2 className="w-4 h-4" />,
+      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+    },
+    {
       id: 'VM',
       label: 'Ventures & Mentors',
       icon: <FileText className="w-4 h-4" />,
@@ -1389,6 +1451,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             {Boolean(r.interested_mig_national_membership) && (
                               <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-[#00AEEF]/20 text-[#00AEEF] font-mono text-[10px] font-bold uppercase">
                                 MIG Nat. Interest: YES
+                              </span>
+                            )}
+                            {Boolean(r.interested_business_expo) && (
+                              <span className="inline-block mt-1 ml-1 px-1.5 py-0.5 rounded bg-[#CCFF00]/20 text-[#CCFF00] font-mono text-[10px] font-bold uppercase">
+                                Expo: {r.expo_stall_status || 'PENDING'}
                               </span>
                             )}
                             {r.referral_code && (
@@ -2171,6 +2238,192 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
         )}
+
+        {/* ================================================================= */}
+        {/* TAB 1F: BUSINESS EXPO STALL ALLOTMENT (9TH JANUARY 2027)          */}
+        {/* ================================================================= */}
+        {activeTab === 'EXPO' && (() => {
+          const pendingList = expoRequests.filter((r) => r.expo_stall_status === 'PENDING');
+          const allottedList = expoRequests.filter((r) => r.expo_stall_status === 'ALLOTTED');
+          const filtered = expoRequests.filter((r) => {
+            const ind = String(r.industry || 'Other').trim() || 'Other';
+            return expoIndustryFilter === 'ALL' || ind === expoIndustryFilter;
+          });
+
+          const groupedByIndustry: Record<string, any[]> = {};
+          for (const reqItem of filtered) {
+            const ind = String(reqItem.industry || 'Other').trim() || 'Other';
+            if (!groupedByIndustry[ind]) groupedByIndustry[ind] = [];
+            groupedByIndustry[ind].push(reqItem);
+          }
+
+          return (
+            <div className="space-y-6">
+              <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h2 className="font-display text-3xl font-extrabold uppercase text-white">
+                      BUSINESS EXPO STALLS · 9TH JAN 2027
+                    </h2>
+                    <p className="text-xs text-slate-300">
+                      8×8 ft stalls grouped by industry · {expoReservedVmStalls} stalls reserved open for Ventures &amp; Mentors finalists.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-3 font-mono text-xs">
+                    <div className="bg-[#120636] border border-amber-400/40 rounded px-3 py-2">
+                      <span className="text-slate-400">Pending:</span>{' '}
+                      <strong className="text-amber-300">{pendingList.length}</strong>
+                    </div>
+                    <div className="bg-[#120636] border border-[#22C55E]/40 rounded px-3 py-2">
+                      <span className="text-slate-400">Allotted:</span>{' '}
+                      <strong className="text-[#22C55E]">{allottedList.length}</strong>
+                    </div>
+                    <div className="bg-[#120636] border border-[#00AEEF]/40 rounded px-3 py-2">
+                      <span className="text-slate-400">V&amp;M Reserved:</span>{' '}
+                      <strong className="text-[#00AEEF]">{expoReservedVmStalls}</strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Industry Counts Bar */}
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setExpoIndustryFilter('ALL')}
+                    className={`px-3 py-1.5 rounded font-mono font-bold cursor-pointer ${
+                      expoIndustryFilter === 'ALL'
+                        ? 'bg-[#00AEEF] text-[#0B0426]'
+                        : 'bg-[#120636] text-slate-300 border border-white/15'
+                    }`}
+                  >
+                    All Industries ({pendingList.length + allottedList.length})
+                  </button>
+                  {Object.entries(expoIndustryCounts)
+                    .sort((a, b) => b[1].total - a[1].total)
+                    .map(([ind, counts]) => (
+                      <button
+                        key={ind}
+                        type="button"
+                        onClick={() => setExpoIndustryFilter(ind)}
+                        className={`px-3 py-1.5 rounded font-mono font-bold cursor-pointer ${
+                          expoIndustryFilter === ind
+                            ? 'bg-[#CCFF00] text-[#0B0426]'
+                            : 'bg-[#120636] text-slate-200 border border-white/15 hover:border-[#00AEEF]'
+                        }`}
+                      >
+                        {ind}: {counts.allotted} allotted · {counts.pending} pending
+                      </button>
+                    ))}
+                </div>
+              </div>
+
+              {Object.keys(groupedByIndustry).length === 0 ? (
+                <div className="bg-[#160840] border border-white/15 rounded-lg p-10 text-center text-xs text-slate-400">
+                  No Business Expo stall requests yet.
+                </div>
+              ) : (
+                Object.entries(groupedByIndustry)
+                  .sort((a, b) => a[0].localeCompare(b[0]))
+                  .map(([industryName, items]) => {
+                    const indCounts = expoIndustryCounts[industryName] || {
+                      total: 0,
+                      pending: 0,
+                      allotted: 0,
+                    };
+                    return (
+                      <div
+                        key={industryName}
+                        className="bg-[#160840] border border-[#00AEEF]/35 rounded-lg overflow-hidden"
+                      >
+                        <div className="bg-[#1C0B50] px-4 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-display text-xl font-extrabold uppercase text-white">
+                            {industryName}
+                          </div>
+                          <div className="text-xs font-mono text-[#CCFF00]">
+                            {indCounts.allotted} Allotted · {indCounts.pending} Pending
+                          </div>
+                        </div>
+
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-[#120636] text-slate-400 font-mono uppercase">
+                              <tr>
+                                <th className="py-2.5 px-4">Requestor &amp; Personal Details</th>
+                                <th className="py-2.5 px-4">Company &amp; Role</th>
+                                <th className="py-2.5 px-4">Pass Status</th>
+                                <th className="py-2.5 px-4">Stall Status</th>
+                                <th className="py-2.5 px-4 text-right">Action</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-white/10">
+                              {items.map((r) => (
+                                <tr key={r.id} className="hover:bg-[#1D0D52]/60">
+                                  <td className="py-3 px-4">
+                                    <div className="font-bold text-white">{r.full_name}</div>
+                                    <div className="font-mono text-[11px] text-slate-300">
+                                      {r.email} · {r.phone}
+                                    </div>
+                                    <div className="text-[11px] text-[#00AEEF]">
+                                      {r.city}, {r.state}
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-4">
+                                    <div className="font-bold text-white">{r.company}</div>
+                                    <div className="text-slate-300">{r.designation}</div>
+                                  </td>
+                                  <td className="py-3 px-4 font-mono text-[11px]">
+                                    <div className="text-white">{r.registration_number || 'PENDING'}</div>
+                                    <div className="text-slate-400">
+                                      {r.registration_status} / {r.payment_status}
+                                    </div>
+                                  </td>
+                                  <td className="py-3 px-4">
+                                    <span
+                                      className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
+                                        r.expo_stall_status === 'ALLOTTED'
+                                          ? 'bg-[#22C55E]/20 text-[#22C55E]'
+                                          : r.expo_stall_status === 'REJECTED'
+                                          ? 'bg-rose-500/20 text-rose-300'
+                                          : 'bg-amber-500/20 text-amber-300'
+                                      }`}
+                                    >
+                                      {r.expo_stall_status}
+                                    </span>
+                                  </td>
+                                  <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                                    {r.expo_stall_status !== 'ALLOTTED' && (
+                                      <button
+                                        type="button"
+                                        disabled={decidingExpoId === r.id}
+                                        onClick={() => handleExpoDecision(r.id, 'ALLOTTED')}
+                                        className="px-3 py-1.5 bg-[#22C55E] hover:bg-[#16A34A] text-[#0B0426] font-extrabold rounded uppercase cursor-pointer disabled:opacity-50"
+                                      >
+                                        Allot Stall
+                                      </button>
+                                    )}
+                                    {r.expo_stall_status !== 'REJECTED' && (
+                                      <button
+                                        type="button"
+                                        disabled={decidingExpoId === r.id}
+                                        onClick={() => handleExpoDecision(r.id, 'REJECTED')}
+                                        className="px-3 py-1.5 bg-[#3B0A26] hover:bg-[#520E35] text-[#FDA4AF] border border-[#E11D74]/40 font-bold rounded uppercase cursor-pointer disabled:opacity-50"
+                                      >
+                                        Reject
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    );
+                  })
+              )}
+            </div>
+          );
+        })()}
 
         {/* ================================================================= */}
         {/* TAB 1E: VENTURES & MENTORS (APPLICATIONS SCREENING & CMS)         */}
