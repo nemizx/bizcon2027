@@ -41,6 +41,7 @@ import {
   X,
   UserCheck,
   CheckCircle2,
+  Building2,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
