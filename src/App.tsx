@@ -949,23 +949,24 @@ export default function App() {
         </div>
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          {/* Top Logo Row: BizCon Logo Left (MIG Crest is continuously visible in sticky top bar) */}
-          <div className="flex flex-wrap items-start justify-between gap-6 pb-6 mb-6 border-b border-white/15">
+          {/* Top Logo Row: BizCon Logo Left + Future Forward Logo Right (on Laptop/Desktop) */}
+          <div className="flex flex-wrap items-center justify-between gap-6 pb-6 mb-6 border-b border-white/15">
             <BizconLogoLockup
               size="xl"
               bizconLogoUrl={settings.bizcon_logo_url}
             />
+            <FutureForwardHeroHeadline className="hidden lg:block shrink-0" />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-            {/* Left Column (7 Cols): FUTURE FORWARD Headline */}
+            {/* Left Column (7 Cols): FUTURE FORWARD Headline (Mobile) + Details */}
             <div className="lg:col-span-7 space-y-6">
 
               <div className="inline-flex items-center gap-2.5 px-3 py-1 rounded bg-white/10 border border-white/15 text-xs font-mono uppercase tracking-[0.2em] text-[#00AEEF]">
                 <span>A NATIONAL BUSINESS CONCLAVE &amp; EXHIBITION</span>
               </div>
 
-              <FutureForwardHeroHeadline />
+              <FutureForwardHeroHeadline className="lg:hidden" />
 
               <p className="text-xl sm:text-2xl font-semibold text-white/95 max-w-2xl">
                 {cleanTagline}
