@@ -305,6 +305,59 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   );
 
   useEffect(() => {
+    if (!asPage) return;
+    const onPop = () => {
+      const path = window.location.pathname.toLowerCase();
+      if (path.startsWith('/group-portal')) {
+        setAuthMode('GROUP');
+        if (path.includes('/confirm')) {
+          setGroupStep(2);
+        } else {
+          setGroupStep(1);
+        }
+      } else if (path.startsWith('/mypass')) {
+        if (path.includes('/otp')) {
+          setAuthMode('OTP');
+        } else {
+          setAuthMode('LOOKUP');
+        }
+        if (path.includes('/details')) setPortalTab('DETAILS');
+        else if (path.includes('/accommodation')) setPortalTab('ACCOMMODATION');
+        else if (path.includes('/expo')) setPortalTab('EXPO');
+        else if (path.includes('/vm')) setPortalTab('VM');
+        else if (path.includes('/workshops')) setPortalTab('CALENDAR');
+        else if (path.includes('/security')) setPortalTab('SECURITY');
+        else if (path.includes('/pass')) setPortalTab('PASS');
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [asPage]);
+
+  const navigatePortalTab = useCallback(
+    (tab: 'PASS' | 'DETAILS' | 'ACCOMMODATION' | 'EXPO' | 'VM' | 'CALENDAR' | 'SECURITY') => {
+      setPortalTab(tab);
+      if (asPage && typeof window !== 'undefined') {
+        const slugMap: Record<typeof tab, string> = {
+          PASS: 'pass',
+          DETAILS: 'details',
+          ACCOMMODATION: 'accommodation',
+          EXPO: 'expo',
+          VM: 'vm',
+          CALENDAR: 'workshops',
+          SECURITY: 'security',
+        };
+        const qs = token ? `?ticket=${encodeURIComponent(token)}` : window.location.search;
+        const target = `/mypass/${slugMap[tab]}${qs}`;
+        if (`${window.location.pathname}${window.location.search}` !== target) {
+          window.history.pushState({}, '', target);
+        }
+      }
+    },
+    [asPage, token]
+  );
+
+  useEffect(() => {
     if (!isOpen) return;
     requestAnimationFrame(() => {
       if (asPage) {
@@ -929,7 +982,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                 <div className="inline-flex flex-wrap sm:flex-nowrap items-center bg-[#130738] border border-[#00AEEF]/35 p-1 rounded gap-1 max-w-full overflow-x-auto">
                   <button
                     type="button"
-                    onClick={() => setPortalTab('PASS')}
+                    onClick={() => navigatePortalTab('PASS')}
                     className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
                       portalTab === 'PASS'
                         ? 'bg-[#00AEEF] text-[#0B0426]'
@@ -940,7 +993,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPortalTab('DETAILS')}
+                    onClick={() => navigatePortalTab('DETAILS')}
                     className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
                       portalTab === 'DETAILS'
                         ? 'bg-[#00AEEF] text-[#0B0426]'
@@ -951,7 +1004,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPortalTab('ACCOMMODATION')}
+                    onClick={() => navigatePortalTab('ACCOMMODATION')}
                     className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
                       portalTab === 'ACCOMMODATION'
                         ? 'bg-[#00AEEF] text-[#0B0426]'
@@ -962,7 +1015,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPortalTab('EXPO')}
+                    onClick={() => navigatePortalTab('EXPO')}
                     className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
                       portalTab === 'EXPO'
                         ? 'bg-[#00AEEF] text-[#0B0426]'
@@ -973,7 +1026,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPortalTab('VM')}
+                    onClick={() => navigatePortalTab('VM')}
                     className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
                       portalTab === 'VM'
                         ? 'bg-[#CCFF00] text-[#0B0426]'
@@ -984,7 +1037,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPortalTab('CALENDAR')}
+                    onClick={() => navigatePortalTab('CALENDAR')}
                     className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
                       portalTab === 'CALENDAR'
                         ? 'bg-[#00AEEF] text-[#0B0426]'
@@ -995,7 +1048,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPortalTab('SECURITY')}
+                    onClick={() => navigatePortalTab('SECURITY')}
                     className={`px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold uppercase rounded transition-colors whitespace-nowrap cursor-pointer ${
                       portalTab === 'SECURITY'
                         ? 'bg-[#00AEEF] text-[#0B0426]'
@@ -1086,7 +1139,10 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                   onClick={() => {
                     setError('');
                     setStatusBanner('');
-                    if (authMode === 'GROUP') setAuthMode('LOOKUP');
+                    if (authMode === 'GROUP') {
+                      setAuthMode('LOOKUP');
+                      if (asPage) window.history.pushState({}, '', '/mypass');
+                    }
                   }}
                   className={`py-2 text-[11px] sm:text-xs font-extrabold uppercase tracking-wider rounded cursor-pointer ${
                     authMode !== 'GROUP'
@@ -1112,6 +1168,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                     setError('');
                     setStatusBanner('');
                     setAuthMode('GROUP');
+                    if (asPage) window.history.pushState({}, '', '/group-portal');
                   }}
                   className={`py-2 text-[11px] sm:text-xs font-extrabold uppercase tracking-wider rounded cursor-pointer ${
                     authMode === 'GROUP'
@@ -1460,6 +1517,9 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                                     return;
                                   }
                                   setGroupStep(2);
+                                  if (asPage) {
+                                    window.history.pushState({}, '', '/group-portal/confirm');
+                                  }
                                 }}
                                 className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
                               >
@@ -1501,7 +1561,12 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                             <div className="flex items-center justify-between gap-3">
                               <button
                                 type="button"
-                                onClick={() => setGroupStep(1)}
+                                onClick={() => {
+                                  setGroupStep(1);
+                                  if (asPage) {
+                                    window.history.pushState({}, '', '/group-portal/members');
+                                  }
+                                }}
                                 className="px-4 py-2 bg-white/10 text-white text-xs font-bold rounded cursor-pointer"
                               >
                                 Back to Edit

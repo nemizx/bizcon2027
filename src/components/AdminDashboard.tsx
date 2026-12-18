@@ -94,8 +94,68 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [loginPassword, setLoginPassword] = useState<string>('');
   const [authError, setAuthError] = useState<string>('');
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('REGISTRATIONS');
+  const ADMIN_TAB_SLUGS: Record<AdminTab, string> = {
+    REGISTRATIONS: 'registrations',
+    MIG_MEMBERS: 'mig-members',
+    REFERRALS: 'referrals',
+    GROUP_BOOKINGS: 'group-bookings',
+    EXPO: 'expo',
+    VM: 'vm',
+    CALENDAR_WORKSHOPS: 'calendar',
+    CHECKIN_SCANNER: 'checkin',
+    ANALYTICS: 'analytics',
+    CATEGORIES: 'categories',
+    PAYMENT_GATEWAY: 'payment-gateway',
+    BADGE_STUDIO: 'badge-studio',
+    EVENT_CMS: 'event-cms',
+    USERS_AUDIT: 'users-audit',
+  };
+
+  const resolveAdminTabFromPath = (): AdminTab => {
+    if (typeof window === 'undefined') return 'REGISTRATIONS';
+    const path = window.location.pathname.toLowerCase();
+    const parts = path.replace(/^\/admin\/?/, '').split('/').filter(Boolean);
+    const slug = parts[0] || '';
+    const entry = (Object.entries(ADMIN_TAB_SLUGS) as [AdminTab, string][]).find(
+      ([, s]) => s === slug
+    );
+    return entry ? entry[0] : 'REGISTRATIONS';
+  };
+
+  const [activeTab, setActiveTab] = useState<AdminTab>(resolveAdminTabFromPath);
   const [toastMessage, setToastMessage] = useState<string>('');
+
+  const navigateAdminTab = useCallback(
+    (tab: AdminTab, subSlug?: string) => {
+      setActiveTab(tab);
+      if (typeof window !== 'undefined') {
+        const slug = ADMIN_TAB_SLUGS[tab] || 'registrations';
+        const targetPath = subSlug ? `/admin/${slug}/${subSlug}` : `/admin/${slug}`;
+        if (window.location.pathname !== targetPath) {
+          window.history.pushState({}, '', targetPath);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const onPop = () => {
+      if (window.location.pathname.toLowerCase().startsWith('/admin')) {
+        const nextTab = resolveAdminTabFromPath();
+        setActiveTab(nextTab);
+        if (nextTab === 'VM') {
+          setVmSubTab(
+            window.location.pathname.toLowerCase().includes('/config')
+              ? 'CONFIG'
+              : 'APPLICATIONS'
+          );
+        }
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1215,7 +1275,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => navigateAdminTab(tab.id)}
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded text-xs font-bold uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors ${
                 activeTab === tab.id
                   ? 'bg-[#00AEEF] text-[#0B0426]'
@@ -1285,7 +1345,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setActiveTab('CHECKIN_SCANNER')}
+                    onClick={() => navigateAdminTab('CHECKIN_SCANNER')}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#231060] hover:bg-[#2E167A] text-[#00AEEF] border border-[#00AEEF]/40 font-bold text-xs uppercase rounded"
                   >
                     <QrCode className="w-3.5 h-3.5" /> Open Camera QR Scanner
@@ -2449,7 +2509,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="inline-flex bg-[#120636] border border-[#00AEEF]/40 p-1 rounded gap-1">
                   <button
                     type="button"
-                    onClick={() => setVmSubTab('APPLICATIONS')}
+                    onClick={() => {
+                      setVmSubTab('APPLICATIONS');
+                      navigateAdminTab('VM', 'applications');
+                    }}
                     className={`px-4 py-2 text-xs font-extrabold uppercase rounded cursor-pointer ${
                       vmSubTab === 'APPLICATIONS' ? 'bg-[#00AEEF] text-[#0B0426]' : 'text-slate-300 hover:text-white'
                     }`}
@@ -2458,7 +2521,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setVmSubTab('CONFIG')}
+                    onClick={() => {
+                      setVmSubTab('CONFIG');
+                      navigateAdminTab('VM', 'config');
+                    }}
                     className={`px-4 py-2 text-xs font-extrabold uppercase rounded cursor-pointer ${
                       vmSubTab === 'CONFIG' ? 'bg-[#CCFF00] text-[#0B0426]' : 'text-slate-300 hover:text-white'
                     }`}

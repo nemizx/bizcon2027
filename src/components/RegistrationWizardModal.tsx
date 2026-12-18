@@ -194,6 +194,19 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     };
   }, [isOpen, stopCameraStream]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onPop = () => {
+      if (window.location.hash === '#register/step-3') {
+        setStep(3);
+      } else if (window.location.hash.startsWith('#register')) {
+        setStep(2);
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [isOpen]);
+
   // Scroll modal body & backdrop to top on step transitions or validation errors (especially on mobile)
   useEffect(() => {
     if (!isOpen) return;
@@ -1355,7 +1368,14 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                   <button
                     type="button"
                     onClick={() => {
-                      if (validateStep2()) setStep(3);
+                      if (validateStep2()) {
+                        setStep(3);
+                        window.history.pushState(
+                          {},
+                          '',
+                          `${window.location.pathname}${window.location.search}#register/step-3`
+                        );
+                      }
                     }}
                     className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded transition-colors cursor-pointer"
                   >
@@ -1641,7 +1661,12 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                 <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4">
                   <button
                     type="button"
-                    onClick={() => setStep(2)}
+                    onClick={() => {
+                      setStep(2);
+                      if (window.location.hash === '#register/step-3') {
+                        window.history.back();
+                      }
+                    }}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#1D0C50] text-slate-200 hover:text-white text-xs font-bold uppercase tracking-wider rounded"
                   >
                     <ArrowLeft className="w-4 h-4" /> Back to Details

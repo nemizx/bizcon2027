@@ -251,12 +251,14 @@ export default function App() {
     INITIAL_BADGE_TEMPLATE
   );
 
-  // Navigation & Modal States (supports /awards, /calendar, /ventures-mentors, and /mypass URL routes)
-  const [viewMode, setViewMode] = useState<'PUBLIC' | 'AWARDS' | 'CALENDAR' | 'VM' | 'MYPASS' | 'ADMIN'>(() => {
+  // Navigation & Modal States (supports /awards, /calendar, /ventures-mentors, /mypass, /group-portal, /admin URL routes)
+  const [viewMode, setViewMode] = useState<'PUBLIC' | 'AWARDS' | 'CALENDAR' | 'VM' | 'MYPASS' | 'GROUP_PORTAL' | 'ADMIN'>(() => {
     if (typeof window !== 'undefined') {
       const path = window.location.pathname.toLowerCase();
       const params = new URLSearchParams(window.location.search);
       const pageParam = params.get('page');
+      if (path.startsWith('/admin') || params.get('admin') === '1') return 'ADMIN';
+      if (path.startsWith('/group-portal')) return 'GROUP_PORTAL';
       if (path.startsWith('/awards') || pageParam === 'awards') return 'AWARDS';
       if (path.startsWith('/calendar') || pageParam === 'calendar') return 'CALENDAR';
       if (path.startsWith('/ventures-mentors') || path.startsWith('/vm') || pageParam === 'vm') return 'VM';
@@ -362,6 +364,15 @@ export default function App() {
         setActiveTicketToken(token);
       }
       setTicketInitialAuthMode(authMode);
+      if (authMode === 'GROUP') {
+        if (typeof window !== 'undefined') {
+          window.history.pushState({}, '', '/group-portal');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        setViewMode('GROUP_PORTAL');
+        setMobileMenuOpen(false);
+        return;
+      }
       if (typeof window !== 'undefined') {
         const nextUrl = token ? `/mypass?ticket=${encodeURIComponent(token)}` : '/mypass';
         window.history.pushState({}, '', nextUrl);
@@ -372,6 +383,15 @@ export default function App() {
     },
     []
   );
+
+  const navigateToAdmin = useCallback(() => {
+    if (typeof window !== 'undefined' && !window.location.pathname.toLowerCase().startsWith('/admin')) {
+      window.history.pushState({}, '', '/admin/registrations');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    setViewMode('ADMIN');
+    setMobileMenuOpen(false);
+  }, []);
 
   const navigateToVm = useCallback(() => {
     if (typeof window !== 'undefined' && !window.location.pathname.toLowerCase().startsWith('/ventures-mentors')) {
@@ -415,8 +435,11 @@ export default function App() {
       setActiveTicketToken(urlTicket);
       setViewMode('MYPASS');
     }
-    if (params.get('admin') === '1') {
+    if (params.get('admin') === '1' || window.location.pathname.toLowerCase().startsWith('/admin')) {
       setViewMode('ADMIN');
+    } else if (window.location.pathname.toLowerCase().startsWith('/group-portal')) {
+      setTicketInitialAuthMode('GROUP');
+      setViewMode('GROUP_PORTAL');
     } else if (
       window.location.pathname.toLowerCase().startsWith('/awards') ||
       params.get('page') === 'awards'
@@ -444,7 +467,15 @@ export default function App() {
     const handlePopState = () => {
       const path = window.location.pathname.toLowerCase();
       const popParams = new URLSearchParams(window.location.search);
-      if (path.startsWith('/awards')) {
+      if (!window.location.hash.startsWith('#register')) {
+        setRegModalOpen(false);
+      }
+      if (path.startsWith('/admin') || popParams.get('admin') === '1') {
+        setViewMode('ADMIN');
+      } else if (path.startsWith('/group-portal')) {
+        setTicketInitialAuthMode('GROUP');
+        setViewMode('GROUP_PORTAL');
+      } else if (path.startsWith('/awards')) {
         setViewMode('AWARDS');
       } else if (path.startsWith('/calendar')) {
         setViewMode('CALENDAR');
@@ -509,6 +540,9 @@ export default function App() {
   const openRegistrationWithCategory = (catId?: string) => {
     setPreselectedCategoryId(catId);
     setRegModalOpen(true);
+    if (typeof window !== 'undefined' && !window.location.hash.startsWith('#register')) {
+      window.history.pushState({}, '', `${window.location.pathname}${window.location.search}#register`);
+    }
   };
 
   // Group sessions by day_date and slot_id for the Dynamic Calendar
@@ -579,7 +613,7 @@ export default function App() {
           }}
           onSwitchToAdminLogin={() => {
             setTicketModalOpen(false);
-            setViewMode('ADMIN');
+            navigateToAdmin();
           }}
           onUserAuthenticated={(token, email, name) => {
             setLoggedInUser({ token, email, name });
@@ -601,9 +635,8 @@ export default function App() {
         sessions={sessions}
         activeBadgeTemplate={badgeTemplate}
         onBackToPublicSite={() => {
-          setViewMode('PUBLIC');
+          navigateToHome();
           fetchBootstrap();
-          window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onSwitchToUserLogin={() => {
           navigateToMyPass(null, 'LOOKUP');
@@ -875,20 +908,20 @@ export default function App() {
           settings={settings}
           onBackToConclave={() => navigateToHome()}
         />
-      ) : viewMode === 'MYPASS' ? (
+      ) : viewMode === 'MYPASS' || viewMode === 'GROUP_PORTAL' ? (
         <AttendeeTicketModal
           asPage
           isOpen={true}
           onClose={() => navigateToHome()}
-          initialToken={activeTicketToken}
-          initialAuthMode={ticketInitialAuthMode}
+          initialToken={viewMode === 'GROUP_PORTAL' ? null : activeTicketToken}
+          initialAuthMode={viewMode === 'GROUP_PORTAL' ? 'GROUP' : ticketInitialAuthMode}
           settings={settings}
           sessions={sessions}
           onDataUpdated={() => {
             fetchBootstrap();
           }}
           onSwitchToAdminLogin={() => {
-            setViewMode('ADMIN');
+            navigateToAdmin();
           }}
           onUserAuthenticated={(token, email, name) => {
             setLoggedInUser({ token, email, name });
@@ -1860,7 +1893,12 @@ export default function App() {
       {/* Multi-Step Registration Modal */}
       <RegistrationWizardModal
         isOpen={regModalOpen}
-        onClose={() => setRegModalOpen(false)}
+        onClose={() => {
+          setRegModalOpen(false);
+          if (typeof window !== 'undefined' && window.location.hash.startsWith('#register')) {
+            window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`);
+          }
+        }}
         settings={settings}
         categories={categories}
         initialCategoryId={preselectedCategoryId}
