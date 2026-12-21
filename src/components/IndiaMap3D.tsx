@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import * as d3Geo from 'd3-geo';
-import { INDIAN_STATES_LIST, INDUSTRIES_LIST } from '../data/indiaGeoData';
+import { INDIAN_STATES_LIST, INDUSTRIES_LIST, findCityCoordinates } from '../data/indiaGeoData';
 import {
   CityMapStat,
   PublicMapPayload,
@@ -549,44 +549,48 @@ export const IndiaMap3D: React.FC<IndiaMap3DProps> = ({ categories, onRegisterCl
 
                   {/* Curved Flight Arcs from Participating Cities to Pune */}
                   {projection &&
-                    mapData?.cities
-                      .filter((c) => !c.aggregatedIntoState)
-                      .map((city) => {
-                        const pt = projection([city.lng, city.lat]);
-                        if (!pt) return null;
-                        const [cx, cy] = pt;
-                        const [px, py] = puneProjected;
-                        const dist = Math.hypot(cx - px, cy - py);
-                        if (dist < 6) return null;
-                        const midX = (cx + px) / 2 - (py - cy) * 0.18;
-                        const midY = (cy + py) / 2 - Math.min(70, dist * 0.22);
-                        const arcPath = `M ${cx} ${cy} Q ${midX} ${midY} ${px} ${py}`;
+                    mapData?.cities.map((city) => {
+                      const coords =
+                        city.lat && city.lng
+                          ? { lat: city.lat, lng: city.lng }
+                          : findCityCoordinates(city.city, city.state);
+                      const pt = projection([coords.lng, coords.lat]);
+                      if (!pt) return null;
+                      const [cx, cy] = pt;
+                      const [px, py] = puneProjected;
+                      const dist = Math.hypot(cx - px, cy - py);
+                      if (dist < 6) return null;
+                      const midX = (cx + px) / 2 - (py - cy) * 0.18;
+                      const midY = (cy + py) / 2 - Math.min(70, dist * 0.22);
+                      const arcPath = `M ${cx} ${cy} Q ${midX} ${midY} ${px} ${py}`;
 
-                        return (
-                          <path
-                            key={`arc-${city.city}-${city.state}`}
-                            d={arcPath}
-                            fill="none"
-                            stroke="url(#flightArcGrad)"
-                            strokeWidth={1.3 / Math.sqrt(zoomTransform.k)}
-                            strokeDasharray="4 4"
-                            opacity={0.75}
-                            className="pointer-events-none"
-                          />
-                        );
-                      })}
+                      return (
+                        <path
+                          key={`arc-${city.city}-${city.state}`}
+                          d={arcPath}
+                          fill="none"
+                          stroke="url(#flightArcGrad)"
+                          strokeWidth={1.3 / Math.sqrt(zoomTransform.k)}
+                          strokeDasharray="4 4"
+                          opacity={0.75}
+                          className="pointer-events-none"
+                        />
+                      );
+                    })}
 
                   {/* Participating City Nodes */}
                   {projection &&
-                    mapData?.cities
-                      .filter((c) => !c.aggregatedIntoState)
-                      .map((city) => {
-                        const pt = projection([city.lng, city.lat]);
-                        if (!pt) return null;
-                        const [cx, cy] = pt;
-                        const r =
-                          Math.min(11, 4.2 + Math.sqrt(city.count) * 1.6) /
-                          Math.sqrt(zoomTransform.k);
+                    mapData?.cities.map((city) => {
+                      const coords =
+                        city.lat && city.lng
+                          ? { lat: city.lat, lng: city.lng }
+                          : findCityCoordinates(city.city, city.state);
+                      const pt = projection([coords.lng, coords.lat]);
+                      if (!pt) return null;
+                      const [cx, cy] = pt;
+                      const r =
+                        Math.min(11, 4.2 + Math.sqrt(city.count) * 1.6) /
+                        Math.sqrt(zoomTransform.k);
 
                         return (
                           <g

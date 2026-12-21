@@ -361,20 +361,111 @@ export const INDIA_STATES_GEOMETRY: IndiaStateBoundary[] = [
   },
 ];
 
+const CITY_ALIASES: Record<string, string> = {
+  vizag: 'visakhapatnam',
+  waltair: 'visakhapatnam',
+  bombay: 'mumbai',
+  bangalore: 'bengaluru',
+  calcutta: 'kolkata',
+  madras: 'chennai',
+  poona: 'pune',
+  pimpri: 'pune',
+  chinchwad: 'pune',
+  pcmc: 'pune',
+  'pimpri chinchwad': 'pune',
+  baroda: 'vadodara',
+  trivandrum: 'thiruvananthapuram',
+  cochin: 'kochi',
+  ernakulam: 'kochi',
+  benares: 'varanasi',
+  kashi: 'varanasi',
+  allahabad: 'prayagraj',
+  mysore: 'mysuru',
+  mangalore: 'mangaluru',
+  aurangabad: 'chhatrapati sambhajinagar (aurangabad)',
+  sambhajinagar: 'chhatrapati sambhajinagar (aurangabad)',
+  gurgaon: 'gurugram',
+  delhi: 'new delhi',
+  'delhi ncr': 'new delhi',
+  ncr: 'new delhi',
+  hubli: 'hubballi',
+  belgaum: 'belagavi',
+  pondicherry: 'puducherry',
+  trichy: 'tiruchirappalli',
+  calicut: 'kozhikode',
+  gauhati: 'guwahati',
+  simla: 'shimla',
+  bhubaneshwar: 'bhubaneswar',
+  secunderabad: 'hyderabad',
+};
+
+function levenshteinDistance(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  const dp: number[] = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let prev = i - 1;
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const temp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return dp[n];
+}
+
 export function findCityCoordinates(city: string, state: string): { lat: number; lng: number } {
-  const normalizedCity = city.trim().toLowerCase();
+  const rawCity = city.trim().toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const normalizedCity = CITY_ALIASES[rawCity] || rawCity;
   const normalizedState = state.trim().toLowerCase();
 
+  // 1. Exact city + state match
   const exactMatch = INDIA_CITIES_DIRECTORY.find(
     (c) => c.city.toLowerCase() === normalizedCity && c.state.toLowerCase() === normalizedState
   );
   if (exactMatch) return { lat: exactMatch.lat, lng: exactMatch.lng };
 
-  const cityOnlyMatch = INDIA_CITIES_DIRECTORY.find(
-    (c) => c.city.toLowerCase().includes(normalizedCity) || normalizedCity.includes(c.city.toLowerCase())
-  );
-  if (cityOnlyMatch) return { lat: cityOnlyMatch.lat, lng: cityOnlyMatch.lng };
+  // 2. State-scoped substring match
+  if (normalizedCity) {
+    const stateSubstringMatch = INDIA_CITIES_DIRECTORY.find(
+      (c) =>
+        c.state.toLowerCase() === normalizedState &&
+        (c.city.toLowerCase().includes(normalizedCity) || normalizedCity.includes(c.city.toLowerCase()))
+    );
+    if (stateSubstringMatch) return { lat: stateSubstringMatch.lat, lng: stateSubstringMatch.lng };
+  }
 
+  // 3. Global city substring match
+  if (normalizedCity) {
+    const cityOnlyMatch = INDIA_CITIES_DIRECTORY.find(
+      (c) => c.city.toLowerCase().includes(normalizedCity) || normalizedCity.includes(c.city.toLowerCase())
+    );
+    if (cityOnlyMatch) return { lat: cityOnlyMatch.lat, lng: cityOnlyMatch.lng };
+  }
+
+  // 4. Nearest fuzzy match (preferring same state, then nationwide)
+  if (normalizedCity.length >= 3) {
+    const statePool = INDIA_CITIES_DIRECTORY.filter((c) => c.state.toLowerCase() === normalizedState);
+    const searchPool = statePool.length > 0 ? statePool : INDIA_CITIES_DIRECTORY;
+    let bestMatch: CityCoordinate | null = null;
+    let bestScore = Infinity;
+    for (const candidate of searchPool) {
+      const candName = candidate.city.toLowerCase();
+      const dist = levenshteinDistance(normalizedCity, candName);
+      const maxLen = Math.max(normalizedCity.length, candName.length);
+      if (dist / maxLen <= 0.45 && dist < bestScore) {
+        bestScore = dist;
+        bestMatch = candidate;
+      }
+    }
+    if (bestMatch) return { lat: bestMatch.lat, lng: bestMatch.lng };
+  }
+
+  // 5. Fallback to state center
   const stateBoundary = INDIA_STATES_GEOMETRY.find(
     (s) => s.name.toLowerCase() === normalizedState
   );
