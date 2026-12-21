@@ -186,8 +186,8 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
                     d.length > 10 && d.startsWith('91')
                       ? d.slice(2, 12)
                       : d.length > 10 && d.startsWith('0')
-                      ? d.slice(1, 11)
-                      : d.slice(0, 10);
+                        ? d.slice(1, 11)
+                        : d.slice(0, 10);
                   setPhone(clean);
                 }}
                 placeholder="9822012345"

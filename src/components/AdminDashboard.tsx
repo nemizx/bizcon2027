@@ -292,7 +292,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       .then((d) => {
         setNeedsFirstRunSetup(Boolean(d.needsFirstRunSetup));
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setAuthLoading(false));
   }, []);
 
@@ -344,7 +344,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       await fetch('/api/auth/logout', {
         method: 'POST',
         headers: { Authorization: `Bearer ${authToken}` },
-      }).catch(() => {});
+      }).catch(() => { });
     }
     setAuthToken('');
     setCurrentUser(null);
@@ -417,7 +417,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setGwMerchantId(data.merchantId || '');
       setGwGatewayUrl(
         data.gatewayUrl ||
-          'https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction'
+        'https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction'
       );
       setGwAccessCode(data.accessCode || '');
       setGwApiUrl(data.apiUrl || 'https://api.ccavenue.com/apis/servlet/DoWebTrans');
@@ -643,7 +643,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         .map((s: any) => s.session_title || s.session_id)
         .join(' | ');
       const checkInText = (r.attendance || [])
-        .map((a: any) => `${a.event_date} [${a.session_title || 'Overall'}]` )
+        .map((a: any) => `${a.event_date} [${a.session_title || 'Overall'}]`)
         .join(' | ');
       const m = r.marketing_preferences || {};
       const marketingText = [
@@ -975,8 +975,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       quickScanSessionId === 'OVERALL'
         ? `Overall Event Entry (${eventDate})`
         : targetSession
-        ? `${targetSession.track_name}: ${targetSession.title}`
-        : 'Session';
+          ? `${targetSession.track_name}: ${targetSession.title}`
+          : 'Session';
 
     try {
       const res = await fetch('/api/admin/checkin/record', {
@@ -1149,85 +1149,85 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     icon: React.ReactNode;
     roles: AdminRole[];
   }[] = [
-    {
-      id: 'REGISTRATIONS',
-      label: 'Attendees & .XLSX',
-      icon: <Users className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
-    },
-    {
-      id: 'MIG_MEMBERS',
-      label: 'MIG Members',
-      icon: <ShieldCheck className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
-    },
-    {
-      id: 'REFERRALS',
-      label: 'Referrals',
-      icon: <Tags className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
-    },
-    {
-      id: 'GROUP_BOOKINGS',
-      label: 'Group Booking',
-      icon: <Users className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
-    },
-    {
-      id: 'EXPO',
-      label: 'Expo',
-      icon: <Building2 className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
-    },
-    {
-      id: 'VM',
-      label: 'Ventures & Mentors',
-      icon: <FileText className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
-    },
-    {
-      id: 'CALENDAR_WORKSHOPS',
-      label: 'Dynamic Calendar & Workshops',
-      icon: <Calendar className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
-    },
-    {
-      id: 'CHECKIN_SCANNER',
-      label: 'QR Scan In',
-      icon: <QrCode className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN', 'EVENT_STAFF'],
-    },
-    {
-      id: 'ANALYTICS',
-      label: 'Analytics',
-      icon: <BarChart3 className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
-    },
-    {
-      id: 'CATEGORIES',
-      label: 'Pricing & Categories',
-      icon: <Tags className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
-    },
-    {
-      id: 'EVENT_CMS',
-      label: 'Site Content & Logos',
-      icon: <FileText className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
-    },
-    {
-      id: 'PAYMENT_GATEWAY',
-      label: 'CCAvenue',
-      icon: <CreditCard className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN'],
-    },
-    {
-      id: 'USERS_AUDIT',
-      label: 'Roles & Audit',
-      icon: <ShieldCheck className="w-4 h-4" />,
-      roles: ['SUPER_ADMIN'],
-    },
-  ];
+      {
+        id: 'REGISTRATIONS',
+        label: 'Attendees & .XLSX',
+        icon: <Users className="w-4 h-4" />,
+        roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+      },
+      {
+        id: 'MIG_MEMBERS',
+        label: 'MIG Members',
+        icon: <ShieldCheck className="w-4 h-4" />,
+        roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+      },
+      {
+        id: 'REFERRALS',
+        label: 'Referrals',
+        icon: <Tags className="w-4 h-4" />,
+        roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+      },
+      {
+        id: 'GROUP_BOOKINGS',
+        label: 'Group Booking',
+        icon: <Users className="w-4 h-4" />,
+        roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+      },
+      {
+        id: 'EXPO',
+        label: 'Expo',
+        icon: <Building2 className="w-4 h-4" />,
+        roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+      },
+      {
+        id: 'VM',
+        label: 'Ventures & Mentors',
+        icon: <FileText className="w-4 h-4" />,
+        roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+      },
+      {
+        id: 'CALENDAR_WORKSHOPS',
+        label: 'Dynamic Calendar & Workshops',
+        icon: <Calendar className="w-4 h-4" />,
+        roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+      },
+      {
+        id: 'CHECKIN_SCANNER',
+        label: 'QR Scan In',
+        icon: <QrCode className="w-4 h-4" />,
+        roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN', 'EVENT_STAFF'],
+      },
+      {
+        id: 'ANALYTICS',
+        label: 'Analytics',
+        icon: <BarChart3 className="w-4 h-4" />,
+        roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+      },
+      {
+        id: 'CATEGORIES',
+        label: 'Pricing & Categories',
+        icon: <Tags className="w-4 h-4" />,
+        roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+      },
+      {
+        id: 'EVENT_CMS',
+        label: 'Site Content & Logos',
+        icon: <FileText className="w-4 h-4" />,
+        roles: ['SUPER_ADMIN', 'REGISTRATION_ADMIN'],
+      },
+      {
+        id: 'PAYMENT_GATEWAY',
+        label: 'CCAvenue',
+        icon: <CreditCard className="w-4 h-4" />,
+        roles: ['SUPER_ADMIN'],
+      },
+      {
+        id: 'USERS_AUDIT',
+        label: 'Roles & Audit',
+        icon: <ShieldCheck className="w-4 h-4" />,
+        roles: ['SUPER_ADMIN'],
+      },
+    ];
 
   const permittedNavItems = navItems.filter((item) =>
     item.roles.includes(currentUser.role)
@@ -1276,11 +1276,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               key={tab.id}
               type="button"
               onClick={() => navigateAdminTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded text-xs font-bold uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors ${
-                activeTab === tab.id
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded text-xs font-bold uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors ${activeTab === tab.id
                   ? 'bg-[#00AEEF] text-[#0B0426]'
                   : 'text-slate-300 hover:bg-[#1D0B4F] hover:text-white'
-              }`}
+                }`}
             >
               {tab.icon}
               {tab.label}
@@ -1540,13 +1539,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </td>
                           <td className="py-3 px-4 font-mono">
                             <div
-                              className={`font-bold ${
-                                r.registration_status === 'CONFIRMED'
+                              className={`font-bold ${r.registration_status === 'CONFIRMED'
                                   ? 'text-[#22C55E]'
                                   : r.registration_status === 'CANCELLED'
-                                  ? 'text-[#E11D74]'
-                                  : 'text-[#F59E0B]'
-                              }`}
+                                    ? 'text-[#E11D74]'
+                                    : 'text-[#F59E0B]'
+                                }`}
                             >
                               {r.registration_status}
                             </div>
@@ -1602,11 +1600,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleQuickScanAttendee(r)}
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded font-bold cursor-pointer ${
-                                    isCheckedIntoTarget
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded font-bold cursor-pointer ${isCheckedIntoTarget
                                       ? 'bg-[#092E20] text-[#22C55E] border border-[#22C55E]/40'
                                       : 'bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426]'
-                                  }`}
+                                    }`}
                                 >
                                   <UserCheck className="w-3.5 h-3.5" />
                                   {isCheckedIntoTarget ? 'Scanned' : 'Scan In'}
@@ -2162,8 +2159,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         d.length > 10 && d.startsWith('91')
                           ? d.slice(2, 12)
                           : d.length > 10 && d.startsWith('0')
-                          ? d.slice(1, 11)
-                          : d.slice(0, 10);
+                            ? d.slice(1, 11)
+                            : d.slice(0, 10);
                       setGbBookerPhone(clean);
                     }}
                     placeholder="Booker Phone *"
@@ -2244,11 +2241,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </td>
                         <td className="py-3 px-4">
                           <span
-                            className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
-                              g.payment_status === 'PAID'
+                            className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${g.payment_status === 'PAID'
                                 ? 'bg-[#22C55E]/20 text-[#22C55E]'
                                 : 'bg-amber-500/20 text-amber-300'
-                            }`}
+                              }`}
                           >
                             {g.payment_status}
                           </span>
@@ -2351,11 +2347,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => setExpoIndustryFilter('ALL')}
-                    className={`px-3 py-1.5 rounded font-mono font-bold cursor-pointer ${
-                      expoIndustryFilter === 'ALL'
+                    className={`px-3 py-1.5 rounded font-mono font-bold cursor-pointer ${expoIndustryFilter === 'ALL'
                         ? 'bg-[#00AEEF] text-[#0B0426]'
                         : 'bg-[#120636] text-slate-300 border border-white/15'
-                    }`}
+                      }`}
                   >
                     All Industries ({pendingList.length + allottedList.length})
                   </button>
@@ -2366,11 +2361,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         key={ind}
                         type="button"
                         onClick={() => setExpoIndustryFilter(ind)}
-                        className={`px-3 py-1.5 rounded font-mono font-bold cursor-pointer ${
-                          expoIndustryFilter === ind
+                        className={`px-3 py-1.5 rounded font-mono font-bold cursor-pointer ${expoIndustryFilter === ind
                             ? 'bg-[#CCFF00] text-[#0B0426]'
                             : 'bg-[#120636] text-slate-200 border border-white/15 hover:border-[#00AEEF]'
-                        }`}
+                          }`}
                       >
                         {ind}: {counts.allotted} allotted · {counts.pending} pending
                       </button>
@@ -2440,13 +2434,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   </td>
                                   <td className="py-3 px-4">
                                     <span
-                                      className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
-                                        r.expo_stall_status === 'ALLOTTED'
+                                      className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${r.expo_stall_status === 'ALLOTTED'
                                           ? 'bg-[#22C55E]/20 text-[#22C55E]'
                                           : r.expo_stall_status === 'REJECTED'
-                                          ? 'bg-rose-500/20 text-rose-300'
-                                          : 'bg-amber-500/20 text-amber-300'
-                                      }`}
+                                            ? 'bg-rose-500/20 text-rose-300'
+                                            : 'bg-amber-500/20 text-amber-300'
+                                        }`}
                                     >
                                       {r.expo_stall_status}
                                     </span>
@@ -2513,9 +2506,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setVmSubTab('APPLICATIONS');
                       navigateAdminTab('VM', 'applications');
                     }}
-                    className={`px-4 py-2 text-xs font-extrabold uppercase rounded cursor-pointer ${
-                      vmSubTab === 'APPLICATIONS' ? 'bg-[#00AEEF] text-[#0B0426]' : 'text-slate-300 hover:text-white'
-                    }`}
+                    className={`px-4 py-2 text-xs font-extrabold uppercase rounded cursor-pointer ${vmSubTab === 'APPLICATIONS' ? 'bg-[#00AEEF] text-[#0B0426]' : 'text-slate-300 hover:text-white'
+                      }`}
                   >
                     Applications &amp; Screening
                   </button>
@@ -2525,9 +2517,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       setVmSubTab('CONFIG');
                       navigateAdminTab('VM', 'config');
                     }}
-                    className={`px-4 py-2 text-xs font-extrabold uppercase rounded cursor-pointer ${
-                      vmSubTab === 'CONFIG' ? 'bg-[#CCFF00] text-[#0B0426]' : 'text-slate-300 hover:text-white'
-                    }`}
+                    className={`px-4 py-2 text-xs font-extrabold uppercase rounded cursor-pointer ${vmSubTab === 'CONFIG' ? 'bg-[#CCFF00] text-[#0B0426]' : 'text-slate-300 hover:text-white'
+                      }`}
                   >
                     Edit Details &amp; Questions
                   </button>
@@ -2593,15 +2584,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                               <td className="py-3 px-4 text-slate-200">{app.city}</td>
                               <td className="py-3 px-4">
                                 <span
-                                  className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${
-                                    app.screening_status === 'SELECTED_FINALIST'
+                                  className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold ${app.screening_status === 'SELECTED_FINALIST'
                                       ? 'bg-[#22C55E]/20 text-[#22C55E]'
                                       : app.screening_status === 'SHORTLISTED'
-                                      ? 'bg-[#00AEEF]/20 text-[#00AEEF]'
-                                      : app.screening_status === 'NOT_SELECTED'
-                                      ? 'bg-rose-500/20 text-rose-300'
-                                      : 'bg-amber-500/20 text-amber-300'
-                                  }`}
+                                        ? 'bg-[#00AEEF]/20 text-[#00AEEF]'
+                                        : app.screening_status === 'NOT_SELECTED'
+                                          ? 'bg-rose-500/20 text-rose-300'
+                                          : 'bg-amber-500/20 text-amber-300'
+                                    }`}
                                 >
                                   {app.screening_status}
                                 </span>
@@ -2830,22 +2820,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setCalendarDayFilter('2027-01-08')}
-                  className={`px-4 py-1.5 text-xs font-extrabold uppercase rounded transition-colors ${
-                    calendarDayFilter === '2027-01-08'
+                  className={`px-4 py-1.5 text-xs font-extrabold uppercase rounded transition-colors ${calendarDayFilter === '2027-01-08'
                       ? 'bg-[#00AEEF] text-[#0B0426]'
                       : 'text-slate-300 hover:text-white'
-                  }`}
+                    }`}
                 >
                   Day 1 · Fri, 08 Jan 2027
                 </button>
                 <button
                   type="button"
                   onClick={() => setCalendarDayFilter('2027-01-09')}
-                  className={`px-4 py-1.5 text-xs font-extrabold uppercase rounded transition-colors ${
-                    calendarDayFilter === '2027-01-09'
+                  className={`px-4 py-1.5 text-xs font-extrabold uppercase rounded transition-colors ${calendarDayFilter === '2027-01-09'
                       ? 'bg-[#00AEEF] text-[#0B0426]'
                       : 'text-slate-300 hover:text-white'
-                  }`}
+                    }`}
                 >
                   Day 2 · Sat, 09 Jan 2027
                 </button>
@@ -3079,9 +3067,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
 
                     <div
-                      className={`grid grid-cols-1 ${
-                        isConcurrent ? 'md:grid-cols-2 lg:grid-cols-3' : ''
-                      } gap-3`}
+                      className={`grid grid-cols-1 ${isConcurrent ? 'md:grid-cols-2 lg:grid-cols-3' : ''
+                        } gap-3`}
                     >
                       {slot.items.map((ses) => (
                         <div
@@ -3470,9 +3457,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         {cat.discount_label || 'PASS'}
                       </span>
                       <span
-                        className={`text-xs font-bold uppercase ${
-                          cat.active ? 'text-[#22C55E]' : 'text-slate-500'
-                        }`}
+                        className={`text-xs font-bold uppercase ${cat.active ? 'text-[#22C55E]' : 'text-slate-500'
+                          }`}
                       >
                         {cat.active ? 'Active' : 'Inactive'}
                       </span>
@@ -4533,8 +4519,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {selectedAttendee.stay_option === 'FLAME_UNIVERSITY'
                       ? 'FLAME University'
                       : selectedAttendee.stay_option === 'OXFORD_GOLF_CLUB'
-                      ? 'Oxford Golf Club'
-                      : 'No Stay'}
+                        ? 'Oxford Golf Club'
+                        : 'No Stay'}
                   </div>
                   <div className="font-mono text-[#00AEEF]">
                     ₹{Number(selectedAttendee.stay_fee_inr || 0).toLocaleString('en-IN')}
@@ -4917,9 +4903,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Reason for Manual Confirmation *
                   </label>
                   <span
-                    className={`font-mono text-[11px] ${
-                      manualConfirmReason.trim().length >= 20 ? 'text-[#22C55E]' : 'text-amber-300'
-                    }`}
+                    className={`font-mono text-[11px] ${manualConfirmReason.trim().length >= 20 ? 'text-[#22C55E]' : 'text-amber-300'
+                      }`}
                   >
                     {manualConfirmReason.trim().length} / 20 min
                   </span>

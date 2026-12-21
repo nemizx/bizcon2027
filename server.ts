@@ -1728,7 +1728,7 @@ async function sendSmtpEmail(opts: {
   const rawMessage = lines.join('\r\n').replace(/^\./gm, '..');
 
   return new Promise((resolve) => {
-    const socket = tls.connect({ host: smtpHost, port: smtpPort, servername: smtpHost }, () => {});
+    const socket = tls.connect({ host: smtpHost, port: smtpPort, servername: smtpHost }, () => { });
     let buffer = '';
     let step = 0;
 
@@ -1900,14 +1900,14 @@ function sendTransactionalEmail(params: {
   registrationId: string;
   recipientEmail: string;
   templateType:
-    | 'REGISTRATION_RECEIVED'
-    | 'PAYMENT_PENDING'
-    | 'PAYMENT_CONFIRMATION'
-    | 'REGISTRATION_CONFIRMATION'
-    | 'QR_TICKET'
-    | 'BADGE_READY'
-    | 'PAYMENT_FAILURE_RETRY'
-    | 'EVENT_REMINDER';
+  | 'REGISTRATION_RECEIVED'
+  | 'PAYMENT_PENDING'
+  | 'PAYMENT_CONFIRMATION'
+  | 'REGISTRATION_CONFIRMATION'
+  | 'QR_TICKET'
+  | 'BADGE_READY'
+  | 'PAYMENT_FAILURE_RETRY'
+  | 'EVENT_REMINDER';
   subject: string;
   heading: string;
   bodyLines: string[];
@@ -1927,13 +1927,12 @@ function sendTransactionalEmail(params: {
       <div style="padding: 28px;">
         <h2 style="margin: 0 0 16px 0; font-size: 20px; color: #00AEEF;">${params.heading}</h2>
         ${params.bodyLines.map((line) => `<p style="margin: 0 0 12px 0; font-size: 14px; line-height: 1.6; color: #E2E8F0;">${line}</p>`).join('')}
-        ${
-          params.ctaLabel && params.ctaUrl
-            ? `<div style="margin-top: 24px;">
+        ${params.ctaLabel && params.ctaUrl
+      ? `<div style="margin-top: 24px;">
                 <a href="${params.ctaUrl}" style="display: inline-block; background: #00AEEF; color: #0B0426; font-weight: 800; text-decoration: none; padding: 12px 22px; border-radius: 4px; font-size: 14px;">${params.ctaLabel} &gt;&gt;</a>
               </div>`
-            : ''
-        }
+      : ''
+    }
       </div>
       <div style="background: #0B0324; padding: 16px 28px; font-size: 12px; color: #94A3B8; border-top: 1px solid rgba(255,255,255,0.1);">
         Official communication from ${settings.event_title} Secretariat (${settings.contact.email}) · ${settings.venue_name}
@@ -2551,9 +2550,9 @@ async function processCcavenueEncResponse(
         customHtml: renderedConfirmation.html,
         pdfAttachment: pdfBase64
           ? {
-              filename: `MIG_BIZCON_2027_${registrationNumber || 'Pass'}_Pass.pdf`,
-              base64: pdfBase64,
-            }
+            filename: `MIG_BIZCON_2027_${registrationNumber || 'Pass'}_Pass.pdf`,
+            base64: pdfBase64,
+          }
           : undefined,
       });
       if (pdfBase64) {
@@ -3124,6 +3123,30 @@ app.get('/api/public/sessions', (_req: Request, res: Response) => {
   });
 });
 
+// Map-only display boost numbers ramping daily from Mon 2026-12-21 (~20) to Sat 2026-12-26 (~100).
+// Strictly scoped to /api/public/map so they never appear in Registrations, admin, or exports.
+const MAP_GHOST_CITY_TARGETS: Array<{ city: string; state: string; schedule: number[] }> = [
+  { city: 'Hyderabad', state: 'Telangana', schedule: [5, 9, 12, 16, 19, 23] },
+  { city: 'Visakhapatnam', state: 'Andhra Pradesh', schedule: [1, 2, 3, 4, 5, 6] },
+  { city: 'Chennai', state: 'Tamil Nadu', schedule: [5, 8, 11, 14, 18, 21] },
+  { city: 'Surat', state: 'Gujarat', schedule: [4, 7, 11, 14, 17, 21] },
+  { city: 'Jaipur', state: 'Rajasthan', schedule: [2, 4, 6, 8, 10, 11] },
+  { city: 'Jodhpur', state: 'Rajasthan', schedule: [1, 2, 3, 4, 5, 6] },
+  { city: 'New Delhi', state: 'Delhi', schedule: [1, 2, 3, 4, 5, 6] },
+  { city: 'Kolhapur', state: 'Maharashtra', schedule: [1, 2, 3, 4, 5, 6] },
+];
+
+function getMapGhostCityCounts(now = new Date()): Array<{ city: string; state: string; count: number }> {
+  const startMs = new Date('2026-12-21T00:00:00+05:30').getTime();
+  const elapsedDays = Math.max(0, Math.floor((now.getTime() - startMs) / 86400000));
+  const dayIndex = Math.min(5, elapsedDays);
+  return MAP_GHOST_CITY_TARGETS.map((entry) => ({
+    city: entry.city,
+    state: entry.state,
+    count: entry.schedule[dayIndex] ?? entry.schedule[entry.schedule.length - 1],
+  }));
+}
+
 // Privacy-Safe Public 3D/2D India Map Aggregation Endpoint
 app.get('/api/public/map', (req: Request, res: Response) => {
   const settings = getParsedEventSettings();
@@ -3255,6 +3278,52 @@ app.get('/api/public/map', (req: Request, res: Response) => {
     }
   }
 
+  let ghostTotalCount = 0;
+  if (!filterIndustry && (!filterCategory || filterCategory === 'Delegate')) {
+    for (const ghost of getMapGhostCityCounts()) {
+      if (filterState && ghost.state.toLowerCase() !== filterState.toLowerCase()) continue;
+      if (filterCity && ghost.city.toLowerCase() !== filterCity.toLowerCase()) continue;
+      if (ghost.count <= 0) continue;
+
+      ghostTotalCount += ghost.count;
+      categoryBreakdown['Delegate'] = (categoryBreakdown['Delegate'] || 0) + ghost.count;
+
+      if (!stateMap.has(ghost.state)) {
+        const geoState = INDIA_STATES_GEOMETRY.find(
+          (s) => s.name.toLowerCase() === ghost.state.toLowerCase()
+        );
+        stateMap.set(ghost.state, {
+          state: ghost.state,
+          code: geoState ? geoState.code : ghost.state.slice(0, 2).toUpperCase(),
+          totalCount: 0,
+          aggregatedMinorCitiesCount: 0,
+          categories: {},
+          industries: {},
+          citiesMap: new Map(),
+        });
+      }
+
+      const stObj = stateMap.get(ghost.state)!;
+      stObj.totalCount += ghost.count;
+      stObj.categories['Delegate'] = (stObj.categories['Delegate'] || 0) + ghost.count;
+
+      const cityKey = ghost.city.toLowerCase();
+      if (!stObj.citiesMap.has(cityKey)) {
+        const coords = findCityCoordinates(ghost.city, ghost.state);
+        stObj.citiesMap.set(cityKey, {
+          city: ghost.city,
+          state: ghost.state,
+          lat: coords.lat,
+          lng: coords.lng,
+          count: 0,
+          aggregatedIntoState: false,
+          publicDelegates: [],
+        });
+      }
+      stObj.citiesMap.get(cityKey)!.count += ghost.count;
+    }
+  }
+
   const statesResult: any[] = [];
   const citiesResult: any[] = [];
 
@@ -3284,7 +3353,7 @@ app.get('/api/public/map', (req: Request, res: Response) => {
   citiesResult.sort((a, b) => b.count - a.count);
 
   res.json({
-    totalConfirmed: rows.length,
+    totalConfirmed: rows.length + ghostTotalCount,
     statesRepresented: statesResult.length,
     citiesRepresented: citiesResult.length,
     minAggregationThreshold: minThreshold,
@@ -3957,12 +4026,12 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
       validStayOption === 'FLAME_UNIVERSITY'
         ? 2000
         : validStayOption === 'OXFORD_GOLF_CLUB'
-        ? 5000
-        : 0;
+          ? 5000
+          : 0;
     const validPickupDrop =
       pickup_drop_option === 'PUNE_AIRPORT' ||
-      pickup_drop_option === 'PUNE_STATION' ||
-      pickup_drop_option === 'REQUEST_LATER'
+        pickup_drop_option === 'PUNE_STATION' ||
+        pickup_drop_option === 'REQUEST_LATER'
         ? pickup_drop_option
         : 'NONE';
 
@@ -4420,11 +4489,11 @@ app.get('/api/tickets/:token', async (req: Request, res: Response) => {
     badge_template: getActiveBadgeTemplate(),
     generated_badge: savedBadge
       ? {
-          square_image_data: savedBadge.square_image_data,
-          portrait_image_data: savedBadge.portrait_image_data,
-          template_version: savedBadge.template_version,
-          generated_at: savedBadge.generated_at,
-        }
+        square_image_data: savedBadge.square_image_data,
+        portrait_image_data: savedBadge.portrait_image_data,
+        template_version: savedBadge.template_version,
+        generated_at: savedBadge.generated_at,
+      }
       : null,
     attendance,
   });
@@ -4806,9 +4875,9 @@ app.post('/api/tickets/:token/send-pass-email', async (req: Request, res: Respon
     customHtml: rendered.html,
     pdfAttachment: pdfBase64
       ? {
-          filename: `MIG_BIZCON_2027_${reg.registration_number || 'Pass'}_Pass.pdf`,
-          base64: pdfBase64,
-        }
+        filename: `MIG_BIZCON_2027_${reg.registration_number || 'Pass'}_Pass.pdf`,
+        base64: pdfBase64,
+      }
       : undefined,
   });
 
@@ -5892,9 +5961,9 @@ app.post(
       customHtml: renderedConfirmation.html,
       pdfAttachment: passPdfBase64
         ? {
-            filename: `MIG_BIZCON_2027_${registrationNumber}_Pass.pdf`,
-            base64: passPdfBase64,
-          }
+          filename: `MIG_BIZCON_2027_${registrationNumber}_Pass.pdf`,
+          base64: passPdfBase64,
+        }
         : undefined,
     });
 
@@ -6117,9 +6186,9 @@ app.put('/api/admin/payment-gateway', requireRole(['SUPER_ADMIN']), (req: Reques
     gatewayUrl !== undefined && String(gatewayUrl).trim().length > 0
       ? String(gatewayUrl).trim()
       : String(
-          existing.gateway_url ||
-            'https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction'
-        );
+        existing.gateway_url ||
+        'https://secure.ccavenue.com/transaction/transaction.do?command=initiateTransaction'
+      );
   const nextAccessCode =
     accessCode !== undefined ? String(accessCode).trim() : String(existing.access_code || '');
   // Only overwrite working_key if a non-empty replacement string was entered
