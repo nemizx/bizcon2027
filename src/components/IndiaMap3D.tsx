@@ -44,6 +44,7 @@ export const IndiaMap3D: React.FC<IndiaMap3DProps> = ({ categories, onRegisterCl
   const [selectedCityFilter, setSelectedCityFilter] = useState<string>('');
   const [selectedIndustryFilter, setSelectedIndustryFilter] = useState<string>('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('');
+  const [activeCategoryNames, setActiveCategoryNames] = useState<string[]>([]);
 
   // Interactive D3 state & zoom transform
   const [zoomTransform, setZoomTransform] = useState<{ x: number; y: number; k: number }>({
@@ -91,6 +92,14 @@ export const IndiaMap3D: React.FC<IndiaMap3DProps> = ({ categories, onRegisterCl
       if (res.ok) {
         const data: PublicMapPayload = await res.json();
         setMapData(data);
+        const nonZeroNames = Object.entries(data.categoryBreakdown || {})
+          .filter(([, count]) => Number(count) > 0)
+          .map(([name]) => name);
+        if (!selectedStateFilter && !selectedCityFilter && !selectedIndustryFilter && !selectedCategoryFilter) {
+          setActiveCategoryNames(nonZeroNames);
+        } else if (nonZeroNames.length > 0) {
+          setActiveCategoryNames((prev) => Array.from(new Set([...prev, ...nonZeroNames])));
+        }
       }
     } catch {
       // Keep previous data
@@ -348,11 +357,13 @@ export const IndiaMap3D: React.FC<IndiaMap3DProps> = ({ categories, onRegisterCl
             className="bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#14073A] focus:outline-none focus:border-[#00AEEF]"
           >
             <option value="">All Categories</option>
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.id}>
-                {cat.name}
-              </option>
-            ))}
+            {categories
+              .filter((cat) => activeCategoryNames.includes(cat.name))
+              .map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.name}
+                </option>
+              ))}
           </select>
 
           <button
