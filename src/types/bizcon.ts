@@ -154,7 +154,7 @@ export interface RegistrationCategory {
 
 export interface PublicRegistrationCard {
   id: string;
-  registration_number: string;
+  registration_number?: string;
   full_name: string;
   company: string;
   designation: string;

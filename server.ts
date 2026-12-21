@@ -3261,10 +3261,10 @@ app.get('/api/public/map', (req: Request, res: Response) => {
 
     // PRIVACY GUARANTEE: Only include individual delegate profile if consent_public_profile == 1
     // And only include profile_image if consent_public_photo == 1
+    // Never expose registration_number publicly so attendee count cannot be tracked.
     if (Boolean(r.consent_public_profile)) {
       cityObj.publicDelegates.push({
         id: r.id,
-        registration_number: r.registration_number,
         full_name: r.full_name,
         company: r.company,
         designation: r.designation,
@@ -3380,9 +3380,10 @@ app.get('/api/public/wall', (req: Request, res: Response) => {
 
   // Strictly enforce server-side filtering:
   // ONLY confirmed & paid registrations AND consent_public_profile = 1
+  // Never select or return registration_number publicly.
   let sql = `
     SELECT
-      id, registration_number, full_name, company, designation, industry,
+      id, full_name, company, designation, industry,
       city, state, category_name_snapshot, profile_image_data, consent_public_photo, confirmed_at
     FROM Registrations
     WHERE registration_status = 'CONFIRMED'
@@ -3419,7 +3420,6 @@ app.get('/api/public/wall', (req: Request, res: Response) => {
 
   const delegates = rows.map((r) => ({
     id: r.id,
-    registration_number: r.registration_number,
     full_name: r.full_name,
     company: settings.wall_settings.showCompany !== false ? r.company : '',
     designation: settings.wall_settings.showDesignation !== false ? r.designation : '',

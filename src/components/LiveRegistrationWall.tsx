@@ -5,7 +5,7 @@ import {
   WallSettings,
 } from '../types/bizcon';
 import { INDIAN_STATES_LIST, INDUSTRIES_LIST } from '../data/indiaGeoData';
-import { Search, Users, RotateCcw, Shield } from 'lucide-react';
+import { Search, Users, RotateCcw } from 'lucide-react';
 
 interface LiveRegistrationWallProps {
   categories: RegistrationCategory[];
@@ -69,17 +69,9 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
         {/* Header */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-6">
           <div>
-            <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#0088CC] mb-1">
-              CONFIRMED DELEGATES
-            </div>
             <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase tracking-tight text-[#14073A]">
               LIVE REGISTRATION WALL &gt;&gt;
             </h2>
-          </div>
-
-          <div className="flex items-center gap-2 text-xs font-medium text-[#14073A] bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-lg">
-            <Shield className="w-3.5 h-3.5 text-[#0088CC] shrink-0" />
-            <span>Opt-in verified delegates</span>
           </div>
         </div>
 
@@ -137,21 +129,22 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
               ))}
             </select>
 
-            {/* Category Filter */}
-            <div className="flex gap-2">
+            {/* Category Filter + Clear */}
+            <div className="flex gap-1.5">
               <select
                 aria-label="Filter registration wall by Category"
                 value={selectedCategory}
                 onChange={(e) => setSelectedCategory(e.target.value)}
-                className="w-full bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs text-[#14073A] focus:outline-none focus:border-[#00AEEF]"
+                className="flex-1 bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs text-[#14073A] focus:outline-none focus:border-[#00AEEF]"
               >
                 <option value="">All Categories</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.name}>
-                    {c.name}
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.name}>
+                    {cat.name}
                   </option>
                 ))}
               </select>
+
               {(search ||
                 selectedState ||
                 selectedCity ||
@@ -243,10 +236,6 @@ export const LiveRegistrationWall: React.FC<LiveRegistrationWallProps> = ({
                   {/* Unboxed Typography Metadata with subtle separators (Zero-Pill Rule) */}
                   <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase text-[#0088CC] truncate">
                     <span>{del.category_name || 'DELEGATE'}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="text-slate-400 tabular-nums">
-                      {del.registration_number}
-                    </span>
                   </div>
 
                   <h3 className="font-display text-2xl font-extrabold uppercase text-[#14073A] tracking-tight truncate mt-0.5">
