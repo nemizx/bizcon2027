@@ -2105,7 +2105,7 @@ function generateGroupPortalPassword(): string {
   return out;
 }
 
-function sendAccommodationConfirmationEmail(params: {
+async function sendAccommodationConfirmationEmail(params: {
   reg: Record<string, any>;
   stayOptionId: string;
   stayFeeInr: number;
@@ -2122,23 +2122,36 @@ function sendAccommodationConfirmationEmail(params: {
     (params.stayOptionId === 'OXFORD_GOLF_CLUB'
       ? 'Oxford Golf Club / Resort (Dual Occupancy)'
       : 'FLAME University Campus Stay (Dual Occupancy)');
-  const ticketUrl = `${params.appUrl}/?ticket=${params.reg.opaque_qr_token}`;
+  const ticketUrl = `${params.appUrl}/mypass?ticket=${params.reg.opaque_qr_token}`;
   const updatedTotal = Number(params.reg.locked_fee_inr || 0);
+
+  let pdfBase64 = '';
+  try {
+    pdfBase64 = await buildPassPdfBase64(params.reg);
+  } catch (err) {
+    console.error('Renewed Pass PDF generation failed for stay confirmation:', err);
+  }
 
   sendTransactionalEmail({
     registrationId: params.reg.id,
     recipientEmail: params.reg.email,
     templateType: 'PAYMENT_CONFIRMATION',
-    subject: `Accommodation Confirmed [${params.reg.registration_number || 'MIG BIZCON 2027'}] — ${stayTitle}`,
+    subject: `Accommodation Confirmed & Renewed Pass [${params.reg.registration_number || 'MIG BIZCON 2027'}] — ${stayTitle}`,
     heading: 'Accommodation Booking Confirmed!',
     bodyLines: [
       `Dear ${params.reg.full_name},`,
       `Your standalone accommodation payment of <strong>₹${params.totalStayInr.toLocaleString('en-IN')}</strong> (₹${params.stayFeeInr.toLocaleString('en-IN')} + ₹${params.stayGstInr.toLocaleString('en-IN')} GST) has been verified.`,
       `<strong>Property:</strong> ${stayTitle}<br/><strong>Stay Night:</strong> Night of 8 January 2027 (Dual Occupancy)<br/><strong>Order ID:</strong> <code>${params.orderId}</code> · <strong>Tracking ID:</strong> <code>${params.trackingId}</code><br/><strong>Updated Total (Pass + Stay incl. GST):</strong> ₹${updatedTotal.toLocaleString('en-IN')}`,
-      `Your delegate pass, <strong>My Accommodation</strong> tab, and GST Tax Invoice on the portal have been updated automatically.`,
+      `Your renewed delegate pass PDF is attached to this email, and your <strong>My Accommodation</strong> tab and GST Tax Invoice on the portal have been updated automatically.`,
     ],
     ctaLabel: 'VIEW MY ACCOMMODATION & PASS',
     ctaUrl: ticketUrl,
+    pdfAttachment: pdfBase64
+      ? {
+          filename: `MIG_BIZCON_2027_${params.reg.registration_number || 'Pass'}_Renewed_Pass.pdf`,
+          base64: pdfBase64,
+        }
+      : undefined,
   });
 }
 
@@ -2482,7 +2495,7 @@ async function processCcavenueEncResponse(
       const updatedRegForStay = db
         .prepare('SELECT * FROM Registrations WHERE id = ?')
         .get(regRow.id) as Record<string, any>;
-      sendAccommodationConfirmationEmail({
+      void sendAccommodationConfirmationEmail({
         reg: updatedRegForStay,
         stayOptionId: stayMetaForEmail.stayOption,
         stayFeeInr: stayMetaForEmail.stayFeeInr,
@@ -7997,7 +8010,21 @@ app.post('/api/tickets/:token/stay-checkout', (req: Request, res: Response) => {
 
   const requestedStayId = String(req.body?.stayOption || '').trim();
   const settings = getParsedEventSettings();
-  const stayOpt = (settings.stay_options || []).find((s: any) => s.id === requestedStayId);
+  const DEFAULT_STAY_OPTIONS: Record<string, { id: string; price_inr: number; label: string }> = {
+    FLAME_UNIVERSITY: {
+      id: 'FLAME_UNIVERSITY',
+      price_inr: 2000,
+      label: 'FLAME University Campus Stay (Dual Occupancy)',
+    },
+    OXFORD_GOLF_CLUB: {
+      id: 'OXFORD_GOLF_CLUB',
+      price_inr: 5000,
+      label: 'Oxford Golf Club / Resort (Dual Occupancy)',
+    },
+  };
+  const stayOpt =
+    (settings.stay_options || []).find((s: any) => s.id === requestedStayId) ||
+    DEFAULT_STAY_OPTIONS[requestedStayId];
   if (!stayOpt || stayOpt.id === 'NONE' || Number(stayOpt.price_inr || 0) <= 0) {
     res.status(400).json({ error: 'Please select a valid stay option.' });
     return;
@@ -8027,7 +8054,7 @@ app.post('/api/tickets/:token/stay-checkout', (req: Request, res: Response) => {
       reg_id: reg.id,
     });
     const updatedReg = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(reg.id) as Record<string, any>;
-    sendAccommodationConfirmationEmail({
+    void sendAccommodationConfirmationEmail({
       reg: updatedReg,
       stayOptionId: stayOpt.id,
       stayFeeInr,

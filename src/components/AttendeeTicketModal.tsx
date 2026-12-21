@@ -616,6 +616,8 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
         form.appendChild(accInput);
         document.body.appendChild(form);
         form.submit();
+      } else {
+        setError('Unable to initiate CCAvenue checkout for stay. Please try again.');
       }
     } catch {
       setError('Network error while booking stay.');
