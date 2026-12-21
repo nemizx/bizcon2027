@@ -2529,7 +2529,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       vmSubTab === 'CONFIG' ? 'bg-[#CCFF00] text-[#0B0426]' : 'text-slate-300 hover:text-white'
                     }`}
                   >
-                    Edit Jury, Details &amp; Questions
+                    Edit Details &amp; Questions
                   </button>
                 </div>
               </div>
@@ -2537,15 +2537,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               {vmSubTab === 'APPLICATIONS' ? (
                 <div className="space-y-4">
                   <div className="bg-[#160840] border border-white/15 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    <select
-                      value={vmSectionFilter}
-                      onChange={(e) => setVmSectionFilter(e.target.value as any)}
-                      className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
-                    >
-                      <option value="ALL">All Sections (Sorted by Section)</option>
-                      <option value="SCALE_UP">Next Gen Scale-up Plan</option>
-                      <option value="NEW_IDEA">New Business Idea</option>
-                    </select>
+                    <div className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white font-bold">
+                      Track: New Business Idea (Startups)
+                    </div>
                     <select
                       value={vmStatusFilter}
                       onChange={(e) => setVmStatusFilter(e.target.value)}
@@ -2703,98 +2697,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     />
                   </div>
 
-                  {/* Jury Members Editor */}
-                  <div className="space-y-2 border-t border-white/10 pt-4">
-                    <div className="flex items-center justify-between">
-                      <label className="font-bold uppercase text-[#00AEEF]">MIG Jury Members</label>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setVmConfigDraft({
-                            ...vmConfigDraft,
-                            jury_members: [
-                              ...vmConfigDraft.jury_members,
-                              { name: 'New Jury Member', role: 'MIG Jury Member' },
-                            ],
-                          })
-                        }
-                        className="px-3 py-1 bg-[#00AEEF] text-[#0B0426] font-bold uppercase rounded cursor-pointer"
-                      >
-                        + Add Jury Member
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {vmConfigDraft.jury_members.map((j, idx) => (
-                        <div key={idx} className="bg-[#120636] border border-white/15 rounded p-3 space-y-2">
-                          <input
-                            type="text"
-                            value={j.name}
-                            onChange={(e) => {
-                              const next = [...vmConfigDraft.jury_members];
-                              next[idx] = { ...next[idx], name: e.target.value };
-                              setVmConfigDraft({ ...vmConfigDraft, jury_members: next });
-                            }}
-                            placeholder="Jury Name"
-                            className="w-full bg-[#190A47] border border-white/20 rounded px-2.5 py-1.5 text-white font-bold"
-                          />
-                          <div className="flex gap-2">
-                            <input
-                              type="text"
-                              value={j.role}
-                              onChange={(e) => {
-                                const next = [...vmConfigDraft.jury_members];
-                                next[idx] = { ...next[idx], role: e.target.value };
-                                setVmConfigDraft({ ...vmConfigDraft, jury_members: next });
-                              }}
-                              placeholder="Role"
-                              className="flex-1 bg-[#190A47] border border-white/20 rounded px-2.5 py-1 text-slate-300"
-                            />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setVmConfigDraft({
-                                  ...vmConfigDraft,
-                                  jury_members: vmConfigDraft.jury_members.filter((_, i) => i !== idx),
-                                })
-                              }
-                              className="px-2 py-1 bg-rose-900/60 text-rose-200 rounded cursor-pointer"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Section 1 Questions */}
+                  {/* Startup Questions */}
                   <div className="space-y-2 border-t border-white/10 pt-4">
                     <label className="font-bold uppercase text-[#CCFF00]">
-                      Section 1 – Next Gen Scale-up Plan ({vmConfigDraft.scale_up_questions.length} Questions)
-                    </label>
-                    <div className="space-y-2">
-                      {vmConfigDraft.scale_up_questions.map((q, idx) => (
-                        <div key={idx} className="flex items-center gap-2">
-                          <span className="font-mono text-[#00AEEF] w-6 shrink-0">{idx + 1}.</span>
-                          <input
-                            type="text"
-                            value={q}
-                            onChange={(e) => {
-                              const next = [...vmConfigDraft.scale_up_questions];
-                              next[idx] = e.target.value;
-                              setVmConfigDraft({ ...vmConfigDraft, scale_up_questions: next });
-                            }}
-                            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-1.5 text-white"
-                          />
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Section 2 Questions */}
-                  <div className="space-y-2 border-t border-white/10 pt-4">
-                    <label className="font-bold uppercase text-[#CCFF00]">
-                      Section 2 – New Business Idea ({vmConfigDraft.new_idea_questions.length} Questions)
+                      Startup Track – New Business Idea ({vmConfigDraft.new_idea_questions.length} Questions)
                     </label>
                     <div className="space-y-2">
                       {vmConfigDraft.new_idea_questions.map((q, idx) => (

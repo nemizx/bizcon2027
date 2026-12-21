@@ -8015,81 +8015,55 @@ app.post('/api/tickets/:token/stay-checkout', (req: Request, res: Response) => {
 const VM_UPLOADS_DIR = path.resolve(path.dirname(DB_PATH), 'vm_uploads');
 const DEFAULT_VM_CONFIG = {
   title: 'VENTURES & MENTORS',
-  subtitle: 'A platform to present business plans and new ideas.',
+  subtitle: 'A platform for startups to present new business ideas.',
   purpose:
-    'Ventures & Mentors will be part of MIG Bizcon 2027. It will give next-generation family-business leaders an opportunity to present their scale-up plans, and aspiring entrepreneurs a platform to present new business ideas.',
+    'Ventures & Mentors will be part of MIG Bizcon 2027. It will give aspiring entrepreneurs and startup founders a platform to present new business ideas and receive feedback from experienced MIG members.',
   final_presentations_label: '9 January 2027 | 11:00 AM',
   about_paragraphs: [
-    'Ventures & Mentors (V&M) will be conducted as part of MIG Bizcon 2027. The initiative will focus on two types of participants: next-generation members of family businesses who have a plan to scale up the business, and individuals who have a new business idea they want to develop.',
-    'The objective is to give participants a platform to explain their plans, receive questions and feedback from experienced MIG members, and bring their businesses or ideas into the spotlight. The initiative will include an application form, screening by a MIG jury and final presentations at MIG Bizcon.',
+    'Ventures & Mentors (V&M) will be conducted as part of MIG Bizcon 2027. The initiative focuses on startups and aspiring entrepreneurs who have a new business idea they want to develop and launch.',
+    'The objective is to give participants a platform to explain their startup ideas, receive questions and feedback from experienced MIG members, and bring their ventures into the spotlight. The initiative includes an application form, screening, and final presentations at MIG Bizcon.',
   ],
   sections: [
     {
-      key: 'SCALE_UP',
-      name: '1. Next Gen Scale-up Plan',
-      who_can_apply:
-        'Next-generation members who are involved in an existing family business and want to lead its next phase of growth.',
-      what_they_present:
-        'A practical plan to scale, modernise, expand or strengthen the existing family business.',
-    },
-    {
       key: 'NEW_IDEA',
-      name: '2. New Business Idea',
+      name: 'Startup Track — New Business Idea',
       who_can_apply:
-        'Individuals who are planning to start a business and have an idea they want to develop.',
+        'Startups and aspiring entrepreneurs who are building a new venture or have a new business idea they want to develop.',
       what_they_present:
-        'The business idea, the problem it addresses, its target customers and the proposed way forward.',
+        'The business idea, the problem it addresses, its target customers, and the proposed way forward.',
     },
   ],
   process_steps: [
     {
       heading: 'A. Application form',
-      body: 'Applicants select one of the two V&M sections and complete the relevant set of 10 questions. The form should also capture basic contact details and any supporting material they wish to share.',
+      body: 'Applicants complete the Startup Track set of 10 questions. The form also captures basic contact details and any supporting material they wish to share.',
     },
     {
-      heading: 'B. Screening by MIG jury',
-      body: "The applications will be reviewed by a MIG jury. The jury will assess the clarity of the plan or idea, its potential and the applicant's understanding of the business opportunity. The jury will select nine participants for the final presentations, with three participants from each section.",
+      heading: 'B. Screening & shortlisting',
+      body: "Applications will be reviewed to assess the clarity of the startup idea, its market potential, and the founder's understanding of the business opportunity. Finalists will be shortlisted for the final presentations.",
     },
     {
       heading: 'C. Final presentations at MIG Bizcon',
-      body: 'The nine selected participants will present on 9 January 2027 at 11:00 AM. Each section will have three participants. Presentation duration and the time allowed for questions can be finalised by the organising team.',
+      body: 'Shortlisted startups will present on 9 January 2027 at 11:00 AM. Presentation duration and the time allowed for questions will be finalised by the organising team.',
     },
     {
       heading: 'D. Winner announcement',
       body: 'The winners will be announced during the closing ceremony of MIG Bizcon.',
     },
   ],
-  jury_members: [
-    { name: 'Rohit Somani', role: 'MIG Jury Member' },
-    { name: 'Rohit Toshniwal', role: 'MIG Jury Member' },
-    { name: 'Arvind Laddha', role: 'MIG Jury Member' },
-  ],
-  jury_note: 'The jury composition and availability should be confirmed before the application process begins.',
   presentation_format_points: [
-    'Nine participants will be selected for the final presentations. The number of participants from each section should be confirmed by the organising team.',
+    'Shortlisted startup founders will be invited for the final presentations.',
     'Final presentations are scheduled for 9 January 2027 at 11:00 AM.',
-    'Each participant should present the business plan or idea in a clear and concise format.',
-    'The jury may ask questions after each presentation.',
+    'Each participant should present their startup idea in a clear and concise format.',
+    'A Q&A session may follow each presentation.',
     'The winners will be announced during the closing ceremony.',
   ],
   benefits: [
-    'An opportunity to present their family-business scale-up plan or new business idea at MIG Bizcon.',
+    'An opportunity to present your startup or new business idea at MIG Bizcon.',
     'A chance to receive questions, feedback and guidance from experienced MIG members.',
-    'Visibility for their business or idea within the MIG Bizcon platform.',
+    'Visibility for your startup within the MIG Bizcon platform.',
     'An opportunity to connect with other entrepreneurs and members of the business community.',
     'Recognition for selected participants and winners.',
-  ],
-  scale_up_questions: [
-    'Briefly introduce your family business — core products or services, years in operation, and current markets served.',
-    'What is your current role, and which key functions or growth initiatives do you personally lead?',
-    'Share your present scale (locations, team size, customer base, or approximate turnover range you are comfortable disclosing).',
-    'What specific scale-up, modernisation, or expansion plan are you proposing for the next 3–5 years?',
-    'Which customer segment or geography does this plan target, and what gives you a competitive edge?',
-    'What are your key implementation steps and milestones over the next 12–24 months?',
-    'What capital, technology, talent, or operational capabilities are required to execute this plan?',
-    'How will this plan impact revenue, profitability, or market reach, and which KPIs will you track?',
-    'What are the biggest execution or market risks you foresee, and how will you mitigate them?',
-    'What specific mentorship, industry connections, or guidance are you seeking from the MIG jury and network?',
   ],
   new_idea_questions: [
     'Describe your business idea in 2–3 sentences — what are you building and for whom?',
@@ -8119,15 +8093,29 @@ function getParsedVmConfig() {
   try {
     const parsed = JSON.parse(row.config_json);
     const merged = { ...DEFAULT_VM_CONFIG, ...parsed };
-    // Auto-upgrade legacy 15-question default set to the refined 10-question set
-    if (
-      Array.isArray(parsed.scale_up_questions) &&
-      parsed.scale_up_questions.length === 15 &&
-      String(parsed.scale_up_questions[0] || '').startsWith('Please introduce your family business.')
-    ) {
-      merged.scale_up_questions = DEFAULT_VM_CONFIG.scale_up_questions;
-      merged.new_idea_questions = DEFAULT_VM_CONFIG.new_idea_questions;
+    // Strip legacy jury and Scaling Family Business (SCALE_UP) fields from persisted config
+    const hasLegacyFields =
+      'jury_members' in parsed ||
+      'jury_note' in parsed ||
+      'scale_up_questions' in parsed ||
+      (Array.isArray(parsed.sections) && parsed.sections.some((s: any) => s?.key === 'SCALE_UP'));
+    if (hasLegacyFields) {
+      delete (merged as any).jury_members;
+      delete (merged as any).jury_note;
+      delete (merged as any).scale_up_questions;
+      merged.subtitle = DEFAULT_VM_CONFIG.subtitle;
+      merged.purpose = DEFAULT_VM_CONFIG.purpose;
+      merged.about_paragraphs = DEFAULT_VM_CONFIG.about_paragraphs;
+      merged.sections = DEFAULT_VM_CONFIG.sections;
       merged.process_steps = DEFAULT_VM_CONFIG.process_steps;
+      merged.presentation_format_points = DEFAULT_VM_CONFIG.presentation_format_points;
+      merged.benefits = DEFAULT_VM_CONFIG.benefits;
+      if (
+        Array.isArray(parsed.new_idea_questions) &&
+        parsed.new_idea_questions.length === 15
+      ) {
+        merged.new_idea_questions = DEFAULT_VM_CONFIG.new_idea_questions;
+      }
       db.prepare('UPDATE VmConfig SET config_json = ?, updated_at = ? WHERE id = 1').run(
         JSON.stringify(merged),
         new Date().toISOString()
@@ -8145,11 +8133,7 @@ app.get('/api/public/vm-config', (_req: Request, res: Response) => {
 
 app.post('/api/public/vm-applications', (req: Request, res: Response) => {
   const b = req.body || {};
-  const sectionKey = b.section_key === 'NEW_IDEA' ? 'NEW_IDEA' : b.section_key === 'SCALE_UP' ? 'SCALE_UP' : '';
-  if (!sectionKey) {
-    res.status(400).json({ error: 'Please select either Next Gen Scale-up Plan or New Business Idea.' });
-    return;
-  }
+  const sectionKey = 'NEW_IDEA';
 
   const fullName = String(b.full_name || '').trim();
   const phone = normalize10DigitPhone(b.phone);
@@ -8172,8 +8156,7 @@ app.post('/api/public/vm-applications', (req: Request, res: Response) => {
   }
 
   const vmConfig = getParsedVmConfig();
-  const expectedQuestions =
-    sectionKey === 'SCALE_UP' ? vmConfig.scale_up_questions : vmConfig.new_idea_questions;
+  const expectedQuestions = vmConfig.new_idea_questions;
   const normalizedAnswers = expectedQuestions.map((q: string, idx: number) => ({
     question: q,
     answer: String(answers[idx]?.answer ?? answers[idx] ?? '').trim(),
@@ -8189,7 +8172,7 @@ app.post('/api/public/vm-applications', (req: Request, res: Response) => {
   const id = `vma_${crypto.randomUUID()}`;
   const count = (db.prepare('SELECT COUNT(*) as c FROM VmApplications').get() as { c: number }).c;
   const applicationRef = `VM27-${1001 + count}`;
-  const sectionLabel = sectionKey === 'SCALE_UP' ? 'Next Gen Scale-up Plan' : 'New Business Idea';
+  const sectionLabel = 'Startup Track — New Business Idea';
   const now = new Date().toISOString();
 
   let attachmentPath = '';

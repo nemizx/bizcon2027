@@ -20,7 +20,6 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
   vmConfig,
   prefill,
 }) => {
-  const [sectionKey, setSectionKey] = useState<'SCALE_UP' | 'NEW_IDEA' | ''>('');
   const [fullName, setFullName] = useState<string>(prefill?.full_name || '');
   const [phone, setPhone] = useState<string>(() => {
     const d = String(prefill?.phone || '').replace(/\D/g, '');
@@ -34,7 +33,10 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
   const [mediaLink, setMediaLink] = useState<string>('');
   const [attachmentName, setAttachmentName] = useState<string>('');
   const [attachmentDataUrl, setAttachmentDataUrl] = useState<string>('');
-  const [answers, setAnswers] = useState<string[]>(Array(10).fill(''));
+  const activeQuestions = vmConfig.new_idea_questions || [];
+  const [answers, setAnswers] = useState<string[]>(() =>
+    Array(activeQuestions.length).fill('')
+  );
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
   const [confirmation, setConfirmation] = useState<{
@@ -46,13 +48,6 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
   useEffect(() => {
     if (error) notifyHelpWidgetError(error);
   }, [error]);
-
-  const activeQuestions =
-    sectionKey === 'SCALE_UP'
-      ? vmConfig.scale_up_questions
-      : sectionKey === 'NEW_IDEA'
-      ? vmConfig.new_idea_questions
-      : [];
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -72,17 +67,13 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!sectionKey) {
-      setError('Please select either Next Gen Scale-up Plan or New Business Idea.');
-      return;
-    }
     setSubmitting(true);
     try {
       const res = await fetch('/api/public/vm-applications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          section_key: sectionKey,
+          section_key: 'NEW_IDEA',
           full_name: fullName.trim(),
           phone,
           email: email.trim(),
@@ -134,8 +125,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
           type="button"
           onClick={() => {
             setConfirmation(null);
-            setSectionKey('');
-            setAnswers(Array(10).fill(''));
+            setAnswers(Array(activeQuestions.length).fill(''));
             setAttachmentName('');
             setAttachmentDataUrl('');
           }}
@@ -155,51 +145,6 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
           <span>{error}</span>
         </div>
       )}
-
-      {/* Section Selection */}
-      <div className="bg-[#160840] border border-[#00AEEF]/40 rounded-xl p-5 space-y-3">
-        <div className="text-xs font-mono uppercase text-[#00AEEF] font-bold">
-          Select V&amp;M Section *
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {[
-            {
-              key: 'SCALE_UP' as const,
-              title: 'Next Gen Scale-up Plan',
-              desc: vmConfig.sections[0]?.who_can_apply || '',
-            },
-            {
-              key: 'NEW_IDEA' as const,
-              title: 'New Business Idea',
-              desc: vmConfig.sections[1]?.who_can_apply || '',
-            },
-          ].map((opt) => (
-            <button
-              key={opt.key}
-              type="button"
-              onClick={() => {
-                const len =
-                  opt.key === 'SCALE_UP'
-                    ? vmConfig.scale_up_questions.length
-                    : vmConfig.new_idea_questions.length;
-                setSectionKey(opt.key);
-                setAnswers(Array(len).fill(''));
-                setError('');
-              }}
-              className={`text-left p-4 rounded-lg border-2 transition-colors cursor-pointer ${
-                sectionKey === opt.key
-                  ? 'bg-[#1F0E59] border-[#CCFF00] text-white'
-                  : 'bg-[#120636] border-white/15 text-slate-300 hover:border-[#00AEEF]'
-              }`}
-            >
-              <div className="font-display text-xl font-extrabold uppercase text-white">
-                {opt.title}
-              </div>
-              <p className="text-xs text-slate-300 mt-1 leading-relaxed">{opt.desc}</p>
-            </button>
-          ))}
-        </div>
-      </div>
 
       {/* Common Applicant Details */}
       <div className="bg-[#160840] border border-white/15 rounded-xl p-5 space-y-4">
@@ -279,7 +224,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
           <div>
             <label className="block font-bold uppercase text-slate-300 mb-1">
-              Name of the Family Business or Proposed Venture *
+              Name of the Startup / Proposed Venture *
             </label>
             <input
               type="text"
@@ -348,13 +293,11 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
         </div>
       </div>
 
-      {/* Relevant 15 Section-Specific Questions */}
-      {sectionKey && activeQuestions.length > 0 && (
+      {/* Startup Questions */}
+      {activeQuestions.length > 0 && (
         <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-xl p-5 space-y-4">
           <div className="text-xs font-mono uppercase text-[#CCFF00] font-bold">
-            {sectionKey === 'SCALE_UP'
-              ? `Section 1 – Next Gen Scale-up Plan (${activeQuestions.length} Questions)`
-              : `Section 2 – New Business Idea (${activeQuestions.length} Questions)`}
+            Startup Application ({activeQuestions.length} Questions)
           </div>
 
           <div className="space-y-4 text-xs">

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { EventSettings, VmConfig } from '../types/bizcon';
 import { VmApplicationForm } from './VmApplicationForm';
-import { ArrowLeft, Calendar, Award, Users } from 'lucide-react';
+import { ArrowLeft, Calendar, Award } from 'lucide-react';
 
 interface VenturesMentorsPageProps {
   settings: EventSettings;
@@ -89,16 +89,16 @@ export const VenturesMentorsPage: React.FC<VenturesMentorsPageProps> = ({
           </div>
         </section>
 
-        {/* 2. The two V&M sections */}
+        {/* 2. Startup Focus Track */}
         <section className="bg-[#130738] border border-white/15 rounded-2xl p-6 sm:p-8 space-y-4">
           <h2 className="font-display text-3xl font-extrabold uppercase text-[#00AEEF]">
-            2. The two V&amp;M sections
+            2. Startup Track
           </h2>
           <div className="overflow-x-auto border border-white/15 rounded-xl">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-[#1C0B50] text-[#CCFF00] font-mono uppercase">
                 <tr>
-                  <th className="py-3 px-4">Section</th>
+                  <th className="py-3 px-4">Track</th>
                   <th className="py-3 px-4">Who Can Apply</th>
                   <th className="py-3 px-4">What They Will Present</th>
                 </tr>
@@ -136,29 +136,6 @@ export const VenturesMentorsPage: React.FC<VenturesMentorsPageProps> = ({
               </div>
             ))}
           </div>
-        </section>
-
-        {/* 4. MIG jury for screening */}
-        <section className="bg-[#130738] border border-white/15 rounded-2xl p-6 sm:p-8 space-y-4">
-          <h2 className="font-display text-3xl font-extrabold uppercase text-[#00AEEF] flex items-center gap-2">
-            <Users className="w-6 h-6" /> 4. MIG jury for screening
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {vmConfig.jury_members.map((j, idx) => (
-              <div
-                key={idx}
-                className="bg-[#120636] border border-[#00AEEF]/35 rounded-xl p-4"
-              >
-                <div className="font-display text-2xl font-extrabold uppercase text-white">
-                  {j.name}
-                </div>
-                <div className="text-xs font-mono text-[#00AEEF]">{j.role}</div>
-              </div>
-            ))}
-          </div>
-          {vmConfig.jury_note && (
-            <p className="text-xs text-slate-300">{vmConfig.jury_note}</p>
-          )}
         </section>
 
         {/* Final presentation format & What participants get from V&M */}

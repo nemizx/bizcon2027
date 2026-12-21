@@ -345,24 +345,21 @@ export interface VmConfig {
   final_presentations_label: string;
   about_paragraphs: string[];
   sections: {
-    key: 'SCALE_UP' | 'NEW_IDEA';
+    key: 'NEW_IDEA';
     name: string;
     who_can_apply: string;
     what_they_present: string;
   }[];
   process_steps: { heading: string; body: string }[];
-  jury_members: { name: string; role: string }[];
-  jury_note: string;
   presentation_format_points: string[];
   benefits: string[];
-  scale_up_questions: string[];
   new_idea_questions: string[];
 }
 
 export interface VmApplicationRecord {
   id: string;
   application_ref: string;
-  section_key: 'SCALE_UP' | 'NEW_IDEA';
+  section_key: 'NEW_IDEA' | 'SCALE_UP';
   section_label: string;
   full_name: string;
   phone: string;
