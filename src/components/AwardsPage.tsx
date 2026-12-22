@@ -11,6 +11,7 @@ import {
   Award,
   Calendar,
   CheckCircle2,
+  Clock,
   ExternalLink,
   Mail,
   MessageCircle,
@@ -24,7 +25,18 @@ export const NOMINATION_GOOGLE_FORM_URL =
   'https://docs.google.com/forms/d/e/1FAIpQLSeDpVdWU1_QqfBLwwCnv0ygOYEYEkeylB6iZRM21MjBO3RAcQ/viewform';
 
 export const AWARDS_WHATSAPP_SHARE_URL =
-  'https://api.whatsapp.com/send/?text=MIG+Awards+2027+%E2%80%93+Nominations+Open%21+Apply+by+10th+December+2026%3A+https%3A%2F%2Fmigindia.org%2Fawards%2Fmig-awards-2027%2F&type=custom_url&app_absent=0';
+  'https://api.whatsapp.com/send/?text=MIG+Awards+2027+%E2%80%93+Nominations+Open%21+Apply+by+25th+December+2026%3A+https%3A%2F%2Fmigindia.org%2Fawards%2Fmig-awards-2027%2F&type=custom_url&app_absent=0';
+
+const AWARDS_DEADLINE_MS = new Date('2026-12-25T23:59:59+05:30').getTime();
+
+function getRemainingTime(targetMs: number) {
+  const diff = Math.max(0, targetMs - Date.now());
+  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
+  const minutes = Math.floor((diff / (1000 * 60)) % 60);
+  const seconds = Math.floor((diff / 1000) % 60);
+  return { totalMs: diff, days, hours, minutes, seconds };
+}
 
 export interface AwardCategoryItem {
   number: string;
@@ -121,6 +133,14 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
   onOpenRegistration,
 }) => {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [countdown, setCountdown] = useState(() => getRemainingTime(AWARDS_DEADLINE_MS));
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setCountdown(getRemainingTime(AWARDS_DEADLINE_MS));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -210,7 +230,7 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
                       SUBMISSION DEADLINE
                     </div>
                     <div className="font-display text-2xl sm:text-3xl font-black uppercase text-white mt-0.5">
-                      10th December 2026
+                      25th December 2026
                     </div>
                     <div className="text-xs text-slate-300 mt-0.5">
                       Last date for submission of form
@@ -234,6 +254,46 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
                     </div>
                   </div>
                 </div>
+              </div>
+
+              {/* Live Countdown to Nominations Closing */}
+              <div className="bg-[#14073A] border-2 border-[#00AEEF]/60 rounded-xl p-4 sm:p-5 shadow-lg">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-[#00AEEF]">
+                    <Clock className="w-4 h-4 text-[#CCFF00]" />
+                    <span>NOMINATIONS CLOSE IN</span>
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-300">
+                    25th December 2026 · 11:59 PM IST
+                  </div>
+                </div>
+
+                {countdown.totalMs > 0 ? (
+                  <div className="grid grid-cols-4 gap-2.5 sm:gap-3 mt-3">
+                    {[
+                      { label: 'Days', value: countdown.days },
+                      { label: 'Hours', value: countdown.hours },
+                      { label: 'Minutes', value: countdown.minutes },
+                      { label: 'Seconds', value: countdown.seconds },
+                    ].map((unit) => (
+                      <div
+                        key={unit.label}
+                        className="bg-[#1E0C52] border border-[#00AEEF]/35 rounded-lg py-2.5 px-2 text-center"
+                      >
+                        <div className="font-mono text-2xl sm:text-3xl font-extrabold text-[#CCFF00] tabular-nums">
+                          {String(unit.value).padStart(2, '0')}
+                        </div>
+                        <div className="text-[10px] font-mono uppercase tracking-wider text-slate-300 mt-0.5">
+                          {unit.label}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-3 text-sm font-mono font-bold uppercase text-[#CCFF00]">
+                    Nominations are now closed.
+                  </div>
+                )}
               </div>
 
               {/* Primary Hyperlink Buttons: Apply/Nominate now + Share via Whatsapp */}
@@ -394,7 +454,7 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
 
             <p className="text-sm sm:text-base text-slate-200 leading-relaxed">
               Submit your nomination online via the official Google Form by{' '}
-              <strong className="text-[#CCFF00]">10th December 2026</strong>.
+              <strong className="text-[#CCFF00]">25th December 2026</strong>.
               The awardees will be honoured on{' '}
               <strong className="text-white">9th January 2027</strong> during
               the MIG BizCon 2027 Conference at FLAME University, Pune.
