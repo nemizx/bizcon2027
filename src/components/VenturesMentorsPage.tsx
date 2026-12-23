@@ -36,7 +36,7 @@ const APPLICATION_TO_PITCH_STEPS = [
   {
     step: '02',
     title: 'Prepare',
-    description: 'Shortlisted founders meet online and get help refining their pitch.',
+    description: 'Shortlisted founders meet online to refine their pitch.',
   },
   {
     step: '03',
@@ -72,7 +72,7 @@ export const VenturesMentorsPage: React.FC<VenturesMentorsPageProps> = ({
 
   return (
     <div className="min-h-screen bizcon-scanlines text-white py-8 sm:py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-5xl mx-auto space-y-10">
+      <div className="max-w-5xl mx-auto space-y-8">
         <div>
           <button
             type="button"
@@ -98,20 +98,14 @@ export const VenturesMentorsPage: React.FC<VenturesMentorsPageProps> = ({
             </div>
           </div>
 
-          <div className="bg-[#1B0A4E] border border-[#00AEEF]/35 rounded-xl p-4 sm:p-5 space-y-2">
+          <div className="bg-[#1B0A4E] border border-[#00AEEF]/35 rounded-xl p-4 sm:p-5 space-y-1.5">
             <div className="font-display text-2xl sm:text-3xl font-extrabold uppercase text-[#CCFF00]">
               Beyond Funding
             </div>
             <p className="text-sm sm:text-base font-bold text-white">
               Access to Customers, Capital, Collaboration and Business Opportunities.
             </p>
-            <div className="text-xs sm:text-sm font-bold text-[#00AEEF] pt-1">
-              Who could help you take the next step?
-            </div>
-            <p className="text-sm text-slate-100 leading-relaxed">
-              Pitch your idea to the MIG business community. Tell us what you need, whether it&apos;s a first buyer, a pilot partner or an investor.
-            </p>
-            <div className="pt-2 text-xs font-mono text-[#00AEEF]">
+            <div className="pt-1 text-xs font-mono text-[#00AEEF]">
               register@migindia.org / +91 84989 80000
             </div>
           </div>
@@ -140,12 +134,12 @@ export const VenturesMentorsPage: React.FC<VenturesMentorsPageProps> = ({
         </section>
 
         {/* Who can apply? */}
-        <section className="bg-[#130738] border border-white/15 rounded-2xl p-6 sm:p-8 space-y-3">
+        <section className="bg-[#130738] border border-white/15 rounded-2xl p-6 sm:p-8 space-y-2">
           <h2 className="font-display text-3xl font-extrabold uppercase text-[#00AEEF]">
             Who can apply?
           </h2>
-          <p className="text-sm text-slate-200 leading-relaxed">
-            From early ideas to growing businesses, ventures with at least one Maheshwari founder or co-founder are welcome to apply.
+          <p className="text-sm text-slate-200">
+            Ventures with at least one Maheshwari founder or co-founder.
           </p>
         </section>
 
@@ -174,10 +168,6 @@ export const VenturesMentorsPage: React.FC<VenturesMentorsPageProps> = ({
             <Award className="w-5 h-5 shrink-0" />
             <span>The three best business ideas will be recognised and rewarded.</span>
           </div>
-
-          <p className="text-xs text-slate-300">
-            Participation does not guarantee funding, introductions or orders.
-          </p>
         </section>
 
         {/* V&M Application Form */}

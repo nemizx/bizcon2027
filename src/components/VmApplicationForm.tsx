@@ -108,71 +108,71 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
     const answersPayload = [
       {
-        question: 'Venture name or working title, city, sector and website (if any)',
+        question: 'Venture name, city, sector and website',
         answer: [ventureName, city, sector, websiteOrLinkedin].filter(Boolean).join(' · '),
       },
       {
-        question: 'Is a Maheshwari founder aged 35 or younger on 9 January 2027? Give name and age.',
+        question: 'Maheshwari founder aged 35 or younger on 9 January 2027 (Name & Age)',
         answer: maheshwariUnder35.trim(),
       },
       {
-        question: 'Who is on the team? Include roles and relevant experience.',
+        question: 'Team members, roles and relevant experience',
         answer: teamDetails.trim(),
       },
       {
-        question: 'Who is your target customer and what problem do you solve for them?',
+        question: 'Target customer and problem solved',
         answer: targetCustomerProblem.trim(),
       },
       {
-        question: 'How does your solution work? Why would customers choose it over alternatives?',
+        question: 'How the solution works and competitive edge',
         answer: solutionAndEdge.trim(),
       },
       {
-        question: 'What progress can you show? If pre-launch, give your next milestone and target date.',
+        question: 'Progress or next milestone and target date',
         answer: progressMilestone.trim(),
       },
       {
-        question: 'Name your current stage (idea, prototype, pilot, revenue or scaling).',
+        question: 'Current stage',
         answer: currentStage.trim(),
       },
       {
-        question: 'Describe your stage, including relevant figures, dates and results.',
+        question: 'Stage details (figures, dates and results)',
         answer: stageDescription.trim(),
       },
       {
-        question: 'Monthly revenue and growth (last three completed months)',
+        question: 'Monthly revenue and growth',
         answer: revenueSummary || 'N/A',
       },
       {
-        question: 'What is your main request? Describe the person or organisation you want to meet.',
+        question: 'Main request (person or organisation to meet)',
         answer: mainRequest.trim(),
       },
       {
-        question: 'For a pilot, describe scope and timing. For funding, state the amount and use. If neither, skip.',
+        question: 'Pilot scope/timing or funding amount/use',
         answer: pilotOrFundingDetails.trim() || 'Skipped',
       },
       {
-        question: 'Share a pitch deck link and an optional one-minute video link. Enable reviewer access.',
+        question: 'Pitch deck / video link',
         answer: mediaLink.trim(),
       },
       {
-        question: 'Can a founder pitch in person at FLAME University, Pune, on 9 January 2027? (Yes / No)',
+        question: 'Founder available to pitch in person on 9 January 2027',
         answer: pitchInPerson.trim(),
       },
       {
-        question: 'May MIG contact you and share this application with the selection panel? (Yes / No)',
+        question: 'Consent to share application with selection panel',
         answer: consentSharePanel.trim(),
       },
       {
-        question: '13. Has this venture raised funding before?',
+        question: '13. Previous funding raised',
         answer: q13Funding.trim() || 'None',
       },
       {
-        question: '14. Who are your direct and indirect competitors?',
+        question: '14. Direct and indirect competitors',
         answer: q14Competitors.trim() || 'None',
       },
       {
-        question: '15. Have you founded or helped incubate any other ventures?',
+        question: '15. Other ventures founded or incubated',
         answer: q15OtherVentures.trim() || 'None',
       },
     ];
@@ -286,7 +286,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
           <div>
             <label className="block font-bold text-white mb-1">
-              Mobile number with country code *
+              Mobile number *
             </label>
             <div className="flex items-stretch bg-[#120636] border border-white/20 rounded overflow-hidden">
               <span className="px-2.5 py-2.5 bg-[#190A47] border-r border-white/20 text-[#00AEEF] font-mono font-bold select-none flex items-center">
@@ -308,7 +308,6 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
                         : d.slice(0, 10);
                   setPhone(clean);
                 }}
-                placeholder="9822012345"
                 className="w-full bg-transparent px-3 py-2.5 text-white font-mono focus:outline-none"
               />
             </div>
@@ -318,7 +317,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
           <div>
             <label className="block font-bold text-white mb-1">
-              Venture name or working title *
+              Venture name *
             </label>
             <input
               type="text"
@@ -357,7 +356,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
           <div>
             <label className="block font-bold text-white mb-1">
-              Website (if any)
+              Website
             </label>
             <input
               type="text"
@@ -371,7 +370,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
         <div className="space-y-4 text-xs">
           <div>
             <label className="block font-bold text-white mb-1">
-              Is a Maheshwari founder aged 35 or younger on 9 January 2027? Give name and age. *
+              Maheshwari founder aged 35 or younger on 9 January 2027 (Name &amp; Age) *
             </label>
             <input
               type="text"
@@ -384,7 +383,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
           <div>
             <label className="block font-bold text-white mb-1">
-              Who is on the team? Include roles and relevant experience. *
+              Team members, roles and relevant experience *
             </label>
             <textarea
               required
@@ -397,7 +396,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
           <div>
             <label className="block font-bold text-white mb-1">
-              Who is your target customer and what problem do you solve for them? *
+              Target customer and problem solved *
             </label>
             <textarea
               required
@@ -410,7 +409,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
           <div>
             <label className="block font-bold text-white mb-1">
-              How does your solution work? Why would customers choose it over alternatives? *
+              How your solution works and why customers choose it *
             </label>
             <textarea
               required
@@ -423,7 +422,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
           <div>
             <label className="block font-bold text-white mb-1">
-              What progress can you show? If pre-launch, give your next milestone and target date. *
+              Progress shown (or next milestone and target date) *
             </label>
             <textarea
               required
@@ -444,7 +443,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
         <div>
           <label className="block font-bold text-white mb-1">
-            Name your current stage (idea, prototype, pilot, revenue or scaling). *
+            Current stage *
           </label>
           <select
             required
@@ -452,7 +451,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
             onChange={(e) => setCurrentStage(e.target.value)}
             className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2.5 text-white"
           >
-            <option value="">Select stage</option>
+            <option value="">Select</option>
             <option value="Idea">Idea</option>
             <option value="Prototype">Prototype</option>
             <option value="Pilot">Pilot</option>
@@ -461,27 +460,9 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
           </select>
         </div>
 
-        <div className="bg-[#120636] border border-white/10 rounded-lg p-3.5 space-y-1.5">
-          <div className="font-bold text-[#CCFF00]">
-            Describe your progress using the prompt that best fits your stage.
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-1 text-slate-200">
-            <span className="sm:col-span-2 font-bold text-[#00AEEF]">Idea</span>
-            <span className="sm:col-span-10">What have you learned from potential customers? What will you test next?</span>
-            <span className="sm:col-span-2 font-bold text-[#00AEEF]">Prototype</span>
-            <span className="sm:col-span-10">What works today? Who has tested it and what feedback have you received?</span>
-            <span className="sm:col-span-2 font-bold text-[#00AEEF]">Pilot</span>
-            <span className="sm:col-span-10">How many pilots are paid or unpaid? What results have you measured?</span>
-            <span className="sm:col-span-2 font-bold text-[#00AEEF]">Revenue</span>
-            <span className="sm:col-span-10">How many paying customers do you have? What drives repeat sales?</span>
-            <span className="sm:col-span-2 font-bold text-[#00AEEF]">Scaling</span>
-            <span className="sm:col-span-10">Which markets or channels are growing? What limits further expansion?</span>
-          </div>
-        </div>
-
         <div>
           <label className="block font-bold text-white mb-1">
-            Describe your stage, including relevant figures, dates and results. *
+            Stage details (figures, dates and results) *
           </label>
           <textarea
             required
@@ -494,10 +475,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
         <div className="space-y-2">
           <div className="font-bold text-white">Monthly revenue and growth</div>
-          <p className="text-slate-300">
-            If you have started earning revenue, enter sales for the last three completed months. Use INR and show growth against the previous month. Enter N/A if no comparison is possible.
-          </p>
-          <div className="grid grid-cols-3 gap-2 font-mono text-[11px] font-bold text-[#00AEEF] pt-1">
+          <div className="grid grid-cols-3 gap-2 font-mono text-[11px] font-bold text-[#00AEEF]">
             <div>Month and year</div>
             <div>Monthly revenue (INR)</div>
             <div>Month-on-month growth (%)</div>
@@ -547,7 +525,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
         <div>
           <label className="block font-bold text-white mb-1">
-            What is your main request? Describe the person or organisation you want to meet. *
+            Main request (person or organisation to meet) *
           </label>
           <textarea
             required
@@ -560,7 +538,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
         <div>
           <label className="block font-bold text-white mb-1">
-            For a pilot, describe scope and timing. For funding, state the amount and use. If neither, skip.
+            Pilot scope/timing or funding amount/use
           </label>
           <textarea
             rows={2}
@@ -572,7 +550,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
         <div>
           <label className="block font-bold text-white mb-1">
-            Share a pitch deck link and an optional one-minute video link. Enable reviewer access. *
+            Pitch deck / video link *
           </label>
           <input
             type="text"
@@ -586,7 +564,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block font-bold text-white mb-1">
-              Can a founder pitch in person at FLAME University, Pune, on 9 January 2027? (Yes / No) *
+              Can a founder pitch in person on 9 January 2027? *
             </label>
             <select
               required
@@ -602,7 +580,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
 
           <div>
             <label className="block font-bold text-white mb-1">
-              May MIG contact you and share this application with the selection panel? (Yes / No) *
+              May MIG contact you and share with the selection panel? *
             </label>
             <select
               required
@@ -625,12 +603,9 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
         </div>
 
         <div>
-          <label className="block font-bold text-[#CCFF00] mb-0.5">
-            13 Has this venture raised funding before? *
+          <label className="block font-bold text-white mb-1">
+            Has this venture raised funding before? *
           </label>
-          <p className="text-slate-300 mb-1.5">
-            Include the amount, year, source and type of funding for each round. If no, write &ldquo;None&rdquo;.
-          </p>
           <textarea
             required
             rows={2}
@@ -641,12 +616,9 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
         </div>
 
         <div>
-          <label className="block font-bold text-[#CCFF00] mb-0.5">
-            14 Who are your direct and indirect competitors? *
+          <label className="block font-bold text-white mb-1">
+            Direct and indirect competitors *
           </label>
-          <p className="text-slate-300 mb-1.5">
-            Name them and explain how your solution differs from theirs.
-          </p>
           <textarea
             required
             rows={2}
@@ -657,12 +629,9 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
         </div>
 
         <div>
-          <label className="block font-bold text-[#CCFF00] mb-0.5">
-            15 Have you founded or helped incubate any other ventures? *
+          <label className="block font-bold text-white mb-1">
+            Other ventures founded or incubated *
           </label>
-          <p className="text-slate-300 mb-1.5">
-            Include past and current ventures, your role and the status of each. If no, write &ldquo;None&rdquo;.
-          </p>
           <textarea
             required
             rows={2}
@@ -675,7 +644,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
         <div className="pt-1 flex flex-wrap items-center gap-3">
           <label className="inline-flex items-center gap-2 px-4 py-2 bg-[#1D0D52] border border-[#00AEEF]/40 text-[#00AEEF] font-bold rounded cursor-pointer hover:bg-[#27126b]">
             <Upload className="w-4 h-4" />
-            <span>Attach Supporting Document / Short Video (Max 20 MB)</span>
+            <span>Attach Supporting File</span>
             <input
               type="file"
               accept=".pdf,.doc,.docx,.ppt,.pptx,.mp4,.mov,.webm,video/*,application/pdf"
@@ -696,7 +665,7 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
             disabled={submitting}
             className="w-full sm:w-auto px-8 py-3.5 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-60 text-[#0B0426] font-display font-black text-xl uppercase tracking-wider rounded transition-colors cursor-pointer"
           >
-            {submitting ? 'SUBMITTING APPLICATION...' : 'REGISTER YOUR VENTURE >>'}
+            {submitting ? 'SUBMITTING...' : 'REGISTER YOUR VENTURE >>'}
           </button>
         </div>
       </div>
