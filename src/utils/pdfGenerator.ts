@@ -1,4 +1,4 @@
-import { AttendeeTicketPayload, EventSettings } from '../types/bizcon';
+import { AttendeeTicketPayload, EventSettings, VmApplicationRecord } from '../types/bizcon';
 import {
   OFFICIAL_BIZCON_LOGO_ASSET,
   OFFICIAL_MIG_LOGO_ASSET,
@@ -534,4 +534,152 @@ export async function downloadCompanyGstInvoicePdf(
   const pdfBlob = jpegDataUrlToPdfBlob(jpegUrl, width, height);
   const regSlug = ticket.registration_number || ticket.id.slice(0, 8);
   triggerBlobDownload(pdfBlob, `MIG_BIZCON_2027_GST_Invoice_${regSlug}.pdf`);
+}
+
+function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const paragraphs = String(text || '').split(/\r?\n/);
+  const lines: string[] = [];
+  for (const para of paragraphs) {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      lines.push('');
+      continue;
+    }
+    let current = words[0];
+    for (let i = 1; i < words.length; i++) {
+      const candidate = `${current} ${words[i]}`;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = words[i];
+      }
+    }
+    lines.push(current);
+  }
+  return lines;
+}
+
+export function downloadVmApplicationPdf(app: VmApplicationRecord): void {
+  const width = 1240;
+  const margin = 64;
+  const contentWidth = width - margin * 2;
+
+  const measureCanvas = document.createElement('canvas');
+  const mctx = measureCanvas.getContext('2d');
+  if (!mctx) return;
+
+  const qaBlocks = (app.answers || []).map((qa, idx) => {
+    mctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+    const qLines = wrapCanvasText(mctx, `${idx + 1}. ${qa.question}`, contentWidth - 28);
+    mctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
+    const aLines = wrapCanvasText(mctx, qa.answer || '—', contentWidth - 28);
+    const blockHeight = 24 + qLines.length * 25 + 10 + aLines.length * 24 + 18;
+    return { qLines, aLines, blockHeight };
+  });
+
+  const headerHeight = 320;
+  const footerHeight = 90;
+  const totalQaHeight = qaBlocks.reduce((sum, b) => sum + b.blockHeight + 14, 0);
+  const height = Math.max(1754, headerHeight + totalQaHeight + footerHeight + 60);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, width, height);
+
+  // Header band
+  ctx.fillStyle = '#130738';
+  ctx.fillRect(0, 0, width, 165);
+  ctx.fillStyle = '#00AEEF';
+  ctx.fillRect(0, 165, width, 6);
+
+  ctx.fillStyle = '#CCFF00';
+  ctx.font = '800 18px "JetBrains Mono", monospace';
+  ctx.fillText(`VENTURES & MENTORS · ${app.application_ref}`, margin, 54);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 38px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(`${app.full_name} — ${app.venture_name}`.slice(0, 56), margin, 108);
+
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = '600 18px "JetBrains Mono", monospace';
+  ctx.fillText(
+    `${app.city} · ${app.phone} · ${app.email} · Status: ${app.screening_status}`,
+    margin,
+    144
+  );
+
+  // Meta bar
+  let y = 205;
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillRect(margin, y, contentWidth, 90);
+  ctx.strokeStyle = '#CBD5E1';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(margin, y, contentWidth, 90);
+
+  ctx.fillStyle = '#130738';
+  ctx.font = '700 16px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(`Track: ${app.section_label || 'Startup Pitch Session'}`, margin + 18, y + 32);
+  ctx.fillText(
+    `Submitted: ${new Date(app.created_at).toLocaleString('en-IN')}`,
+    margin + 18,
+    y + 62
+  );
+  if (app.media_link) {
+    ctx.fillStyle = '#0284C7';
+    ctx.fillText(`Pitch / Video Link: ${app.media_link.slice(0, 65)}`, margin + 470, y + 32);
+  }
+  if (app.website_or_linkedin) {
+    ctx.fillStyle = '#334155';
+    ctx.fillText(`Website: ${app.website_or_linkedin.slice(0, 65)}`, margin + 470, y + 62);
+  }
+
+  y = headerHeight;
+
+  for (const block of qaBlocks) {
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(margin, y, contentWidth, block.blockHeight);
+    ctx.strokeStyle = '#E2E8F0';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(margin, y, contentWidth, block.blockHeight);
+
+    let ty = y + 28;
+    ctx.fillStyle = '#130738';
+    ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+    for (const line of block.qLines) {
+      ctx.fillText(line, margin + 14, ty);
+      ty += 25;
+    }
+
+    ty += 8;
+    ctx.fillStyle = '#334155';
+    ctx.font = '500 17px "Plus Jakarta Sans", sans-serif';
+    for (const line of block.aLines) {
+      ctx.fillText(line, margin + 14, ty);
+      ty += 24;
+    }
+
+    y += block.blockHeight + 14;
+  }
+
+  ctx.fillStyle = '#64748B';
+  ctx.font = '700 15px "JetBrains Mono", monospace';
+  ctx.fillText(
+    'MIG BIZCON 2027 · VENTURES & MENTORS APPLICATION · register@migindia.org',
+    margin,
+    height - 36
+  );
+
+  const jpegUrl = canvas.toDataURL('image/jpeg', 0.92);
+  const pdfBlob = jpegDataUrlToPdfBlob(jpegUrl, width, height);
+  triggerBlobDownload(pdfBlob, `VM_Application_${app.application_ref}.pdf`);
 }

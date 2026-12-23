@@ -12,6 +12,7 @@ import {
 } from '../types/bizcon';
 import { INDIAN_STATES_LIST } from '../data/indiaGeoData';
 import { downloadExcelXlsx, parseSpreadsheetFile } from '../utils/xlsxExporter';
+import { downloadVmApplicationPdf } from '../utils/pdfGenerator';
 import { BizconLogoLockup, MigOfficialCrest } from './BrandGraphics';
 import { BadgeStudioEditor } from './BadgeStudioEditor';
 import { StaffCheckInScanner } from './StaffCheckInScanner';
@@ -2499,29 +2500,82 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Sort applications by section, record jury screening decisions, and edit V&amp;M details, jury &amp; 15-question sets.
                   </p>
                 </div>
-                <div className="inline-flex bg-[#120636] border border-[#00AEEF]/40 p-1 rounded gap-1">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
-                      setVmSubTab('APPLICATIONS');
-                      navigateAdminTab('VM', 'applications');
+                      const headers = [
+                        'Ref',
+                        'Track',
+                        'Applicant Name',
+                        'Venture Name',
+                        'Role',
+                        'City',
+                        'Phone',
+                        'Email',
+                        'Website / LinkedIn',
+                        'Pitch / Video Link',
+                        'Screening Status',
+                        'Screening Notes',
+                        'Submitted At',
+                      ];
+                      const maxQ = Math.max(0, ...filteredApps.map((a) => (a.answers || []).length));
+                      for (let i = 0; i < maxQ; i++) {
+                        headers.push(`Q${i + 1}`);
+                      }
+                      const rows = filteredApps.map((a) => {
+                        const base = [
+                          a.application_ref,
+                          a.section_label,
+                          a.full_name,
+                          a.venture_name,
+                          a.current_role,
+                          a.city,
+                          a.phone,
+                          a.email,
+                          a.website_or_linkedin || '',
+                          a.media_link || '',
+                          a.screening_status,
+                          a.screening_notes || '',
+                          a.created_at,
+                        ];
+                        for (let i = 0; i < maxQ; i++) {
+                          const qa = (a.answers || [])[i];
+                          base.push(qa ? `${qa.question}: ${qa.answer}` : '');
+                        }
+                        return base;
+                      });
+                      downloadExcelXlsx('VM_Applications', 'V&M Applications', headers, rows);
                     }}
-                    className={`px-4 py-2 text-xs font-extrabold uppercase rounded cursor-pointer ${vmSubTab === 'APPLICATIONS' ? 'bg-[#00AEEF] text-[#0B0426]' : 'text-slate-300 hover:text-white'
-                      }`}
+                    disabled={filteredApps.length === 0}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#22C55E] hover:bg-[#34D369] disabled:opacity-50 text-[#0B0426] font-extrabold text-xs uppercase rounded cursor-pointer"
                   >
-                    Applications &amp; Screening
+                    <Download className="w-4 h-4" /> Export Excel ({filteredApps.length})
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVmSubTab('CONFIG');
-                      navigateAdminTab('VM', 'config');
-                    }}
-                    className={`px-4 py-2 text-xs font-extrabold uppercase rounded cursor-pointer ${vmSubTab === 'CONFIG' ? 'bg-[#CCFF00] text-[#0B0426]' : 'text-slate-300 hover:text-white'
-                      }`}
-                  >
-                    Edit Details &amp; Questions
-                  </button>
+                  <div className="inline-flex bg-[#120636] border border-[#00AEEF]/40 p-1 rounded gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVmSubTab('APPLICATIONS');
+                        navigateAdminTab('VM', 'applications');
+                      }}
+                      className={`px-4 py-2 text-xs font-extrabold uppercase rounded cursor-pointer ${vmSubTab === 'APPLICATIONS' ? 'bg-[#00AEEF] text-[#0B0426]' : 'text-slate-300 hover:text-white'
+                        }`}
+                    >
+                      Applications &amp; Screening
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVmSubTab('CONFIG');
+                        navigateAdminTab('VM', 'config');
+                      }}
+                      className={`px-4 py-2 text-xs font-extrabold uppercase rounded cursor-pointer ${vmSubTab === 'CONFIG' ? 'bg-[#CCFF00] text-[#0B0426]' : 'text-slate-300 hover:text-white'
+                        }`}
+                    >
+                      Edit Details &amp; Questions
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -2597,17 +2651,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 </span>
                               </td>
                               <td className="py-3 px-4 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedVmApp(app);
-                                    setVmDecisionStatus(app.screening_status);
-                                    setVmDecisionNotes(app.screening_notes || '');
-                                  }}
-                                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#231060] hover:bg-[#311682] text-[#00AEEF] rounded border border-[#00AEEF]/40 font-bold cursor-pointer"
-                                >
-                                  <Eye className="w-3.5 h-3.5" /> Screen
-                                </button>
+                                <div className="inline-flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => downloadVmApplicationPdf(app)}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#190A47] hover:bg-[#261166] text-[#CCFF00] rounded border border-[#CCFF00]/40 font-bold cursor-pointer"
+                                  >
+                                    <Download className="w-3.5 h-3.5" /> PDF
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedVmApp(app);
+                                      setVmDecisionStatus(app.screening_status);
+                                      setVmDecisionNotes(app.screening_notes || '');
+                                    }}
+                                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#231060] hover:bg-[#311682] text-[#00AEEF] rounded border border-[#00AEEF]/40 font-bold cursor-pointer"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" /> View
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))
@@ -4967,6 +5030,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
 
             <div className="flex flex-wrap gap-3 text-xs">
+              <button
+                type="button"
+                onClick={() => downloadVmApplicationPdf(selectedVmApp)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] rounded font-bold cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" /> Download Application PDF
+              </button>
               {selectedVmApp.website_or_linkedin && (
                 <a
                   href={selectedVmApp.website_or_linkedin}
