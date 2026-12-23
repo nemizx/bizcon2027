@@ -16,27 +16,56 @@ interface VmApplicationFormProps {
   };
 }
 
+interface MonthlyRevenueRow {
+  monthYear: string;
+  revenueInr: string;
+  growthPct: string;
+}
+
 export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
-  vmConfig,
   prefill,
 }) => {
+  // Section 01: Your Team and Business
   const [fullName, setFullName] = useState<string>(prefill?.full_name || '');
+  const [email, setEmail] = useState<string>(prefill?.email || '');
   const [phone, setPhone] = useState<string>(() => {
     const d = String(prefill?.phone || '').replace(/\D/g, '');
     return d.length >= 10 ? d.slice(-10) : d;
   });
-  const [email, setEmail] = useState<string>(prefill?.email || '');
-  const [city, setCity] = useState<string>(prefill?.city || '');
   const [ventureName, setVentureName] = useState<string>(prefill?.venture_name || '');
+  const [city, setCity] = useState<string>(prefill?.city || '');
+  const [sector, setSector] = useState<string>('');
   const [websiteOrLinkedin, setWebsiteOrLinkedin] = useState<string>('');
-  const [currentRole, setCurrentRole] = useState<string>(prefill?.current_role || '');
+  const [maheshwariUnder35, setMaheshwariUnder35] = useState<string>('');
+  const [teamDetails, setTeamDetails] = useState<string>('');
+  const [targetCustomerProblem, setTargetCustomerProblem] = useState<string>('');
+  const [solutionAndEdge, setSolutionAndEdge] = useState<string>('');
+  const [progressMilestone, setProgressMilestone] = useState<string>('');
+
+  // Section 02: Current Stage and Progress
+  const [currentStage, setCurrentStage] = useState<string>('');
+  const [stageDescription, setStageDescription] = useState<string>('');
+  const [revenueRows, setRevenueRows] = useState<MonthlyRevenueRow[]>([
+    { monthYear: '', revenueInr: '', growthPct: '' },
+    { monthYear: '', revenueInr: '', growthPct: '' },
+    { monthYear: '', revenueInr: '', growthPct: '' },
+  ]);
+
+  // Section 03: Your Ask and Pitch Details
+  const [mainRequest, setMainRequest] = useState<string>('');
+  const [pilotOrFundingDetails, setPilotOrFundingDetails] = useState<string>('');
   const [mediaLink, setMediaLink] = useState<string>('');
+  const [pitchInPerson, setPitchInPerson] = useState<string>('');
+  const [consentSharePanel, setConsentSharePanel] = useState<string>('');
+
+  // Section 04: Business Background (Q13–Q15)
+  const [q13Funding, setQ13Funding] = useState<string>('');
+  const [q14Competitors, setQ14Competitors] = useState<string>('');
+  const [q15OtherVentures, setQ15OtherVentures] = useState<string>('');
+
   const [attachmentName, setAttachmentName] = useState<string>('');
   const [attachmentDataUrl, setAttachmentDataUrl] = useState<string>('');
-  const activeQuestions = vmConfig.new_idea_questions || [];
-  const [answers, setAnswers] = useState<string[]>(() =>
-    Array(activeQuestions.length).fill('')
-  );
+
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
   const [confirmation, setConfirmation] = useState<{
@@ -68,6 +97,86 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
     e.preventDefault();
     setError('');
     setSubmitting(true);
+
+    const revenueSummary = revenueRows
+      .filter((r) => r.monthYear.trim() || r.revenueInr.trim() || r.growthPct.trim())
+      .map(
+        (r) =>
+          `${r.monthYear || 'N/A'} | INR ${r.revenueInr || 'N/A'} | ${r.growthPct || 'N/A'}`
+      )
+      .join('; ');
+
+    const answersPayload = [
+      {
+        question: 'Venture name or working title, city, sector and website (if any)',
+        answer: [ventureName, city, sector, websiteOrLinkedin].filter(Boolean).join(' · '),
+      },
+      {
+        question: 'Is a Maheshwari founder aged 35 or younger on 9 January 2027? Give name and age.',
+        answer: maheshwariUnder35.trim(),
+      },
+      {
+        question: 'Who is on the team? Include roles and relevant experience.',
+        answer: teamDetails.trim(),
+      },
+      {
+        question: 'Who is your target customer and what problem do you solve for them?',
+        answer: targetCustomerProblem.trim(),
+      },
+      {
+        question: 'How does your solution work? Why would customers choose it over alternatives?',
+        answer: solutionAndEdge.trim(),
+      },
+      {
+        question: 'What progress can you show? If pre-launch, give your next milestone and target date.',
+        answer: progressMilestone.trim(),
+      },
+      {
+        question: 'Name your current stage (idea, prototype, pilot, revenue or scaling).',
+        answer: currentStage.trim(),
+      },
+      {
+        question: 'Describe your stage, including relevant figures, dates and results.',
+        answer: stageDescription.trim(),
+      },
+      {
+        question: 'Monthly revenue and growth (last three completed months)',
+        answer: revenueSummary || 'N/A',
+      },
+      {
+        question: 'What is your main request? Describe the person or organisation you want to meet.',
+        answer: mainRequest.trim(),
+      },
+      {
+        question: 'For a pilot, describe scope and timing. For funding, state the amount and use. If neither, skip.',
+        answer: pilotOrFundingDetails.trim() || 'Skipped',
+      },
+      {
+        question: 'Share a pitch deck link and an optional one-minute video link. Enable reviewer access.',
+        answer: mediaLink.trim(),
+      },
+      {
+        question: 'Can a founder pitch in person at FLAME University, Pune, on 9 January 2027? (Yes / No)',
+        answer: pitchInPerson.trim(),
+      },
+      {
+        question: 'May MIG contact you and share this application with the selection panel? (Yes / No)',
+        answer: consentSharePanel.trim(),
+      },
+      {
+        question: '13. Has this venture raised funding before?',
+        answer: q13Funding.trim() || 'None',
+      },
+      {
+        question: '14. Who are your direct and indirect competitors?',
+        answer: q14Competitors.trim() || 'None',
+      },
+      {
+        question: '15. Have you founded or helped incubate any other ventures?',
+        answer: q15OtherVentures.trim() || 'None',
+      },
+    ];
+
     try {
       const res = await fetch('/api/public/vm-applications', {
         method: 'POST',
@@ -80,15 +189,12 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
           city: city.trim(),
           venture_name: ventureName.trim(),
           website_or_linkedin: websiteOrLinkedin.trim(),
-          current_role: currentRole.trim(),
+          current_role: prefill?.current_role || 'Founder',
           media_link: mediaLink.trim(),
           attachment_name: attachmentName,
           attachment_data_url: attachmentDataUrl,
           registration_id: prefill?.registration_id || '',
-          answers: activeQuestions.map((q, idx) => ({
-            question: q,
-            answer: answers[idx] || '',
-          })),
+          answers: answersPayload,
         }),
       });
       const data = await res.json();
@@ -125,7 +231,6 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
           type="button"
           onClick={() => {
             setConfirmation(null);
-            setAnswers(Array(activeQuestions.length).fill(''));
             setAttachmentName('');
             setAttachmentDataUrl('');
           }}
@@ -146,16 +251,16 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
         </div>
       )}
 
-      {/* Common Applicant Details */}
+      {/* 01 YOUR TEAM AND BUSINESS */}
       <div className="bg-[#160840] border border-white/15 rounded-xl p-5 space-y-4">
-        <div className="text-xs font-mono uppercase text-[#00AEEF] font-bold">
-          Applicant Details
+        <div className="text-xs font-mono uppercase text-[#CCFF00] font-bold">
+          01 YOUR TEAM AND BUSINESS
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
           <div>
-            <label className="block font-bold uppercase text-slate-300 mb-1">
-              Applicant&apos;s Full Name *
+            <label className="block font-bold text-white mb-1">
+              Founder name *
             </label>
             <input
               type="text"
@@ -167,8 +272,21 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
           </div>
 
           <div>
-            <label className="block font-bold uppercase text-slate-300 mb-1">
-              Mobile Number *
+            <label className="block font-bold text-white mb-1">
+              Email address *
+            </label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2.5 text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-white mb-1">
+              Mobile number with country code *
             </label>
             <div className="flex items-stretch bg-[#120636] border border-white/20 rounded overflow-hidden">
               <span className="px-2.5 py-2.5 bg-[#190A47] border-r border-white/20 text-[#00AEEF] font-mono font-bold select-none flex items-center">
@@ -195,22 +313,24 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
               />
             </div>
           </div>
+        </div>
 
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
           <div>
-            <label className="block font-bold uppercase text-slate-300 mb-1">
-              Email Address *
+            <label className="block font-bold text-white mb-1">
+              Venture name or working title *
             </label>
             <input
-              type="email"
+              type="text"
               required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              value={ventureName}
+              onChange={(e) => setVentureName(e.target.value)}
               className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2.5 text-white"
             />
           </div>
 
           <div>
-            <label className="block font-bold uppercase text-slate-300 mb-1">
+            <label className="block font-bold text-white mb-1">
               City *
             </label>
             <input
@@ -223,34 +343,21 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
           </div>
 
           <div>
-            <label className="block font-bold uppercase text-slate-300 mb-1">
-              Name of the Startup / Proposed Venture *
+            <label className="block font-bold text-white mb-1">
+              Sector *
             </label>
             <input
               type="text"
               required
-              value={ventureName}
-              onChange={(e) => setVentureName(e.target.value)}
+              value={sector}
+              onChange={(e) => setSector(e.target.value)}
               className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2.5 text-white"
             />
           </div>
 
           <div>
-            <label className="block font-bold uppercase text-slate-300 mb-1">
-              Applicant&apos;s Current Role / Occupation *
-            </label>
-            <input
-              type="text"
-              required
-              value={currentRole}
-              onChange={(e) => setCurrentRole(e.target.value)}
-              className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2.5 text-white"
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold uppercase text-slate-300 mb-1">
-              Website or LinkedIn Profile (Optional)
+            <label className="block font-bold text-white mb-1">
+              Website (if any)
             </label>
             <input
               type="text"
@@ -259,25 +366,316 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
               className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2.5 text-white"
             />
           </div>
+        </div>
 
+        <div className="space-y-4 text-xs">
           <div>
-            <label className="block font-bold uppercase text-slate-300 mb-1">
-              Supporting Document / Short Video Link (Optional)
+            <label className="block font-bold text-white mb-1">
+              Is a Maheshwari founder aged 35 or younger on 9 January 2027? Give name and age. *
             </label>
             <input
               type="text"
-              value={mediaLink}
-              onChange={(e) => setMediaLink(e.target.value)}
-              placeholder="URL (Google Drive / YouTube) or upload below"
+              required
+              value={maheshwariUnder35}
+              onChange={(e) => setMaheshwariUnder35(e.target.value)}
               className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2.5 text-white"
             />
           </div>
+
+          <div>
+            <label className="block font-bold text-white mb-1">
+              Who is on the team? Include roles and relevant experience. *
+            </label>
+            <textarea
+              required
+              rows={2}
+              value={teamDetails}
+              onChange={(e) => setTeamDetails(e.target.value)}
+              className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-white mb-1">
+              Who is your target customer and what problem do you solve for them? *
+            </label>
+            <textarea
+              required
+              rows={2}
+              value={targetCustomerProblem}
+              onChange={(e) => setTargetCustomerProblem(e.target.value)}
+              className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-white mb-1">
+              How does your solution work? Why would customers choose it over alternatives? *
+            </label>
+            <textarea
+              required
+              rows={2}
+              value={solutionAndEdge}
+              onChange={(e) => setSolutionAndEdge(e.target.value)}
+              className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold text-white mb-1">
+              What progress can you show? If pre-launch, give your next milestone and target date. *
+            </label>
+            <textarea
+              required
+              rows={2}
+              value={progressMilestone}
+              onChange={(e) => setProgressMilestone(e.target.value)}
+              className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* 02 CURRENT STAGE AND PROGRESS */}
+      <div className="bg-[#160840] border border-white/15 rounded-xl p-5 space-y-4 text-xs">
+        <div className="text-xs font-mono uppercase text-[#CCFF00] font-bold">
+          02 CURRENT STAGE AND PROGRESS
         </div>
 
-        <div className="pt-1 flex flex-wrap items-center gap-3 text-xs">
+        <div>
+          <label className="block font-bold text-white mb-1">
+            Name your current stage (idea, prototype, pilot, revenue or scaling). *
+          </label>
+          <select
+            required
+            value={currentStage}
+            onChange={(e) => setCurrentStage(e.target.value)}
+            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2.5 text-white"
+          >
+            <option value="">Select stage</option>
+            <option value="Idea">Idea</option>
+            <option value="Prototype">Prototype</option>
+            <option value="Pilot">Pilot</option>
+            <option value="Revenue">Revenue</option>
+            <option value="Scaling">Scaling</option>
+          </select>
+        </div>
+
+        <div className="bg-[#120636] border border-white/10 rounded-lg p-3.5 space-y-1.5">
+          <div className="font-bold text-[#CCFF00]">
+            Describe your progress using the prompt that best fits your stage.
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-1 text-slate-200">
+            <span className="sm:col-span-2 font-bold text-[#00AEEF]">Idea</span>
+            <span className="sm:col-span-10">What have you learned from potential customers? What will you test next?</span>
+            <span className="sm:col-span-2 font-bold text-[#00AEEF]">Prototype</span>
+            <span className="sm:col-span-10">What works today? Who has tested it and what feedback have you received?</span>
+            <span className="sm:col-span-2 font-bold text-[#00AEEF]">Pilot</span>
+            <span className="sm:col-span-10">How many pilots are paid or unpaid? What results have you measured?</span>
+            <span className="sm:col-span-2 font-bold text-[#00AEEF]">Revenue</span>
+            <span className="sm:col-span-10">How many paying customers do you have? What drives repeat sales?</span>
+            <span className="sm:col-span-2 font-bold text-[#00AEEF]">Scaling</span>
+            <span className="sm:col-span-10">Which markets or channels are growing? What limits further expansion?</span>
+          </div>
+        </div>
+
+        <div>
+          <label className="block font-bold text-white mb-1">
+            Describe your stage, including relevant figures, dates and results. *
+          </label>
+          <textarea
+            required
+            rows={3}
+            value={stageDescription}
+            onChange={(e) => setStageDescription(e.target.value)}
+            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+          />
+        </div>
+
+        <div className="space-y-2">
+          <div className="font-bold text-white">Monthly revenue and growth</div>
+          <p className="text-slate-300">
+            If you have started earning revenue, enter sales for the last three completed months. Use INR and show growth against the previous month. Enter N/A if no comparison is possible.
+          </p>
+          <div className="grid grid-cols-3 gap-2 font-mono text-[11px] font-bold text-[#00AEEF] pt-1">
+            <div>Month and year</div>
+            <div>Monthly revenue (INR)</div>
+            <div>Month-on-month growth (%)</div>
+          </div>
+          {revenueRows.map((row, idx) => (
+            <div key={idx} className="grid grid-cols-3 gap-2">
+              <input
+                type="text"
+                value={row.monthYear}
+                onChange={(e) =>
+                  setRevenueRows((prev) =>
+                    prev.map((r, i) => (i === idx ? { ...r, monthYear: e.target.value } : r))
+                  )
+                }
+                className="w-full bg-[#120636] border border-white/20 rounded px-2.5 py-2 text-white"
+              />
+              <input
+                type="text"
+                value={row.revenueInr}
+                onChange={(e) =>
+                  setRevenueRows((prev) =>
+                    prev.map((r, i) => (i === idx ? { ...r, revenueInr: e.target.value } : r))
+                  )
+                }
+                className="w-full bg-[#120636] border border-white/20 rounded px-2.5 py-2 text-white"
+              />
+              <input
+                type="text"
+                value={row.growthPct}
+                onChange={(e) =>
+                  setRevenueRows((prev) =>
+                    prev.map((r, i) => (i === idx ? { ...r, growthPct: e.target.value } : r))
+                  )
+                }
+                className="w-full bg-[#120636] border border-white/20 rounded px-2.5 py-2 text-white"
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 03 YOUR ASK AND PITCH DETAILS */}
+      <div className="bg-[#160840] border border-white/15 rounded-xl p-5 space-y-4 text-xs">
+        <div className="text-xs font-mono uppercase text-[#CCFF00] font-bold">
+          03 YOUR ASK AND PITCH DETAILS
+        </div>
+
+        <div>
+          <label className="block font-bold text-white mb-1">
+            What is your main request? Describe the person or organisation you want to meet. *
+          </label>
+          <textarea
+            required
+            rows={2}
+            value={mainRequest}
+            onChange={(e) => setMainRequest(e.target.value)}
+            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+          />
+        </div>
+
+        <div>
+          <label className="block font-bold text-white mb-1">
+            For a pilot, describe scope and timing. For funding, state the amount and use. If neither, skip.
+          </label>
+          <textarea
+            rows={2}
+            value={pilotOrFundingDetails}
+            onChange={(e) => setPilotOrFundingDetails(e.target.value)}
+            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+          />
+        </div>
+
+        <div>
+          <label className="block font-bold text-white mb-1">
+            Share a pitch deck link and an optional one-minute video link. Enable reviewer access. *
+          </label>
+          <input
+            type="text"
+            required
+            value={mediaLink}
+            onChange={(e) => setMediaLink(e.target.value)}
+            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2.5 text-white"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block font-bold text-white mb-1">
+              Can a founder pitch in person at FLAME University, Pune, on 9 January 2027? (Yes / No) *
+            </label>
+            <select
+              required
+              value={pitchInPerson}
+              onChange={(e) => setPitchInPerson(e.target.value)}
+              className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2.5 text-white"
+            >
+              <option value="">Select</option>
+              <option value="Yes">Yes</option>
+              <option value="No">No</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-bold text-white mb-1">
+              May MIG contact you and share this application with the selection panel? (Yes / No) *
+            </label>
+            <select
+              required
+              value={consentSharePanel}
+              onChange={(e) => setConsentSharePanel(e.target.value)}
+              className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2.5 text-white"
+            >
+              <option value="">Select</option>
+              <option value="Yes">Yes</option>
+              <option value="No">No</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* 04 BUSINESS BACKGROUND */}
+      <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-xl p-5 space-y-4 text-xs">
+        <div className="text-xs font-mono uppercase text-[#CCFF00] font-bold">
+          04 BUSINESS BACKGROUND
+        </div>
+
+        <div>
+          <label className="block font-bold text-[#CCFF00] mb-0.5">
+            13 Has this venture raised funding before? *
+          </label>
+          <p className="text-slate-300 mb-1.5">
+            Include the amount, year, source and type of funding for each round. If no, write &ldquo;None&rdquo;.
+          </p>
+          <textarea
+            required
+            rows={2}
+            value={q13Funding}
+            onChange={(e) => setQ13Funding(e.target.value)}
+            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+          />
+        </div>
+
+        <div>
+          <label className="block font-bold text-[#CCFF00] mb-0.5">
+            14 Who are your direct and indirect competitors? *
+          </label>
+          <p className="text-slate-300 mb-1.5">
+            Name them and explain how your solution differs from theirs.
+          </p>
+          <textarea
+            required
+            rows={2}
+            value={q14Competitors}
+            onChange={(e) => setQ14Competitors(e.target.value)}
+            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+          />
+        </div>
+
+        <div>
+          <label className="block font-bold text-[#CCFF00] mb-0.5">
+            15 Have you founded or helped incubate any other ventures? *
+          </label>
+          <p className="text-slate-300 mb-1.5">
+            Include past and current ventures, your role and the status of each. If no, write &ldquo;None&rdquo;.
+          </p>
+          <textarea
+            required
+            rows={2}
+            value={q15OtherVentures}
+            onChange={(e) => setQ15OtherVentures(e.target.value)}
+            className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
+          />
+        </div>
+
+        <div className="pt-1 flex flex-wrap items-center gap-3">
           <label className="inline-flex items-center gap-2 px-4 py-2 bg-[#1D0D52] border border-[#00AEEF]/40 text-[#00AEEF] font-bold rounded cursor-pointer hover:bg-[#27126b]">
             <Upload className="w-4 h-4" />
-            <span>Upload Supporting Document or Short Video (Max 20 MB)</span>
+            <span>Attach Supporting Document / Short Video (Max 20 MB)</span>
             <input
               type="file"
               accept=".pdf,.doc,.docx,.ppt,.pptx,.mp4,.mov,.webm,video/*,application/pdf"
@@ -291,49 +689,17 @@ export const VmApplicationForm: React.FC<VmApplicationFormProps> = ({
             </span>
           )}
         </div>
-      </div>
 
-      {/* Startup Questions */}
-      {activeQuestions.length > 0 && (
-        <div className="bg-[#160840] border border-[#00AEEF]/35 rounded-xl p-5 space-y-4">
-          <div className="text-xs font-mono uppercase text-[#CCFF00] font-bold">
-            Startup Application ({activeQuestions.length} Questions)
-          </div>
-
-          <div className="space-y-4 text-xs">
-            {activeQuestions.map((q, idx) => (
-              <div key={idx} className="space-y-1.5">
-                <label className="block font-bold text-white leading-relaxed">
-                  {idx + 1}. {q} *
-                </label>
-                <textarea
-                  required
-                  rows={3}
-                  value={answers[idx] || ''}
-                  onChange={(e) =>
-                    setAnswers((prev) => {
-                      const next = [...prev];
-                      next[idx] = e.target.value;
-                      return next;
-                    })
-                  }
-                  className="w-full bg-[#120636] border border-white/20 focus:border-[#00AEEF] focus:outline-none rounded px-3 py-2 text-white"
-                />
-              </div>
-            ))}
-          </div>
-
-          <div className="pt-2">
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full sm:w-auto px-8 py-3.5 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-60 text-[#0B0426] font-display font-black text-xl uppercase tracking-wider rounded transition-colors cursor-pointer"
-            >
-              {submitting ? 'SUBMITTING APPLICATION...' : 'SUBMIT V&M APPLICATION >>'}
-            </button>
-          </div>
+        <div className="pt-2">
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full sm:w-auto px-8 py-3.5 bg-[#00AEEF] hover:bg-[#33C3F7] disabled:opacity-60 text-[#0B0426] font-display font-black text-xl uppercase tracking-wider rounded transition-colors cursor-pointer"
+          >
+            {submitting ? 'SUBMITTING APPLICATION...' : 'REGISTER YOUR VENTURE >>'}
+          </button>
         </div>
-      )}
+      </div>
     </form>
   );
 };

@@ -8,6 +8,43 @@ interface VenturesMentorsPageProps {
   onBackToConclave: () => void;
 }
 
+const ASK_OPTIONS = [
+  {
+    title: 'Customers',
+    description: 'Seek a buyer willing to test your product.',
+  },
+  {
+    title: 'Capital',
+    description: 'Explain how much you need and what it will fund.',
+  },
+  {
+    title: 'Collaboration',
+    description: 'Find a partner to build a prototype or run a pilot.',
+  },
+  {
+    title: 'Business opportunities',
+    description: 'Seek a distributor, supplier or first commercial order.',
+  },
+];
+
+const APPLICATION_TO_PITCH_STEPS = [
+  {
+    step: '01',
+    title: 'Apply',
+    description: 'Share the problem, your solution, a deck link and one specific ask.',
+  },
+  {
+    step: '02',
+    title: 'Prepare',
+    description: 'Shortlisted founders meet online and get help refining their pitch.',
+  },
+  {
+    step: '03',
+    title: 'Pitch',
+    description: 'Present in Pune and discuss next steps with potential partners.',
+  },
+];
+
 export const VenturesMentorsPage: React.FC<VenturesMentorsPageProps> = ({
   onBackToConclave,
 }) => {
@@ -46,127 +83,107 @@ export const VenturesMentorsPage: React.FC<VenturesMentorsPageProps> = ({
           </button>
         </div>
 
-        {/* Header & Purpose */}
+        {/* Header & Beyond Funding */}
         <section className="bg-[#130738] border-2 border-[#00AEEF]/60 rounded-2xl p-6 sm:p-8 space-y-5 shadow-2xl">
           <div>
-            <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#00AEEF]">
-              MIG BIZCON 2027 / INITIATIVE
+            <div className="text-xs font-mono font-bold uppercase tracking-[0.2em] text-[#CCFF00]">
+              STARTUP PITCH SESSION
             </div>
             <h1 className="font-display text-4xl sm:text-6xl font-black uppercase text-white mt-1">
               {vmConfig.title}
             </h1>
-            <p className="text-base sm:text-lg text-slate-200 mt-1">
-              {vmConfig.subtitle}
-            </p>
+            <div className="inline-flex items-center gap-2 mt-3 px-3.5 py-2 rounded bg-[#120636] border border-white/15 text-xs font-mono text-[#00AEEF]">
+              <Calendar className="w-4 h-4" />
+              <span className="font-bold text-white">9 JANUARY 2027 / FLAME UNIVERSITY, PUNE</span>
+            </div>
           </div>
 
-          <div className="bg-[#1B0A4E] border border-[#00AEEF]/35 rounded-xl p-4 sm:p-5 space-y-1.5">
-            <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#CCFF00]">
-              PURPOSE
+          <div className="bg-[#1B0A4E] border border-[#00AEEF]/35 rounded-xl p-4 sm:p-5 space-y-2">
+            <div className="font-display text-2xl sm:text-3xl font-extrabold uppercase text-[#CCFF00]">
+              Beyond Funding
+            </div>
+            <p className="text-sm sm:text-base font-bold text-white">
+              Access to Customers, Capital, Collaboration and Business Opportunities.
+            </p>
+            <div className="text-xs sm:text-sm font-bold text-[#00AEEF] pt-1">
+              Who could help you take the next step?
             </div>
             <p className="text-sm text-slate-100 leading-relaxed">
-              {vmConfig.purpose}
+              Pitch your idea to the MIG business community. Tell us what you need, whether it&apos;s a first buyer, a pilot partner or an investor.
             </p>
-          </div>
-
-          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded bg-[#120636] border border-white/15 text-xs font-mono text-[#00AEEF]">
-            <Calendar className="w-4 h-4" />
-            <span>
-              Final presentations: <strong className="text-white">{vmConfig.final_presentations_label}</strong>
-            </span>
+            <div className="pt-2 text-xs font-mono text-[#00AEEF]">
+              register@migindia.org / +91 84989 80000
+            </div>
           </div>
         </section>
 
-        {/* 1. About V&M */}
-        <section className="bg-[#130738] border border-white/15 rounded-2xl p-6 sm:p-8 space-y-3">
-          <h2 className="font-display text-3xl font-extrabold uppercase text-[#00AEEF]">
-            1. About V&amp;M
-          </h2>
-          <div className="space-y-3 text-sm text-slate-200 leading-relaxed">
-            {vmConfig.about_paragraphs.map((p, idx) => (
-              <p key={idx}>{p}</p>
-            ))}
-          </div>
-        </section>
-
-        {/* 2. Startup Focus Track */}
+        {/* What will you ask for? */}
         <section className="bg-[#130738] border border-white/15 rounded-2xl p-6 sm:p-8 space-y-4">
           <h2 className="font-display text-3xl font-extrabold uppercase text-[#00AEEF]">
-            2. Startup Track
+            What will you ask for?
           </h2>
-          <div className="overflow-x-auto border border-white/15 rounded-xl">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead className="bg-[#1C0B50] text-[#CCFF00] font-mono uppercase">
-                <tr>
-                  <th className="py-3 px-4">Track</th>
-                  <th className="py-3 px-4">Who Can Apply</th>
-                  <th className="py-3 px-4">What They Will Present</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/10 text-slate-200">
-                {vmConfig.sections.map((sec) => (
-                  <tr key={sec.key} className="bg-[#120636]/70">
-                    <td className="py-3.5 px-4 font-bold text-white whitespace-nowrap">
-                      {sec.name}
-                    </td>
-                    <td className="py-3.5 px-4">{sec.who_can_apply}</td>
-                    <td className="py-3.5 px-4">{sec.what_they_present}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        {/* 3. How the process will work */}
-        <section className="bg-[#130738] border border-white/15 rounded-2xl p-6 sm:p-8 space-y-4">
-          <h2 className="font-display text-3xl font-extrabold uppercase text-[#00AEEF]">
-            3. How the process will work
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {vmConfig.process_steps.map((step, idx) => (
+          <div className="divide-y divide-white/10 border border-white/15 rounded-xl overflow-hidden">
+            {ASK_OPTIONS.map((item) => (
               <div
-                key={idx}
-                className="bg-[#120636] border border-white/10 rounded-xl p-4 space-y-1.5"
+                key={item.title}
+                className="grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-4 px-4 py-3.5 bg-[#120636]/70"
               >
-                <div className="font-bold text-sm text-[#CCFF00]">{step.heading}</div>
-                <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                  {step.body}
-                </p>
+                <div className="sm:col-span-4 font-bold text-sm text-white">
+                  {item.title}
+                </div>
+                <div className="sm:col-span-8 text-xs sm:text-sm text-slate-200">
+                  {item.description}
+                </div>
               </div>
             ))}
           </div>
         </section>
 
-        {/* Final presentation format & What participants get from V&M */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <section className="bg-[#130738] border border-white/15 rounded-2xl p-6 space-y-3">
-            <h2 className="font-display text-2xl font-extrabold uppercase text-[#00AEEF]">
-              Final presentation format
-            </h2>
-            <ul className="space-y-2 text-xs sm:text-sm text-slate-200 list-disc list-inside">
-              {vmConfig.presentation_format_points.map((pt, idx) => (
-                <li key={idx}>{pt}</li>
-              ))}
-            </ul>
-          </section>
+        {/* Who can apply? */}
+        <section className="bg-[#130738] border border-white/15 rounded-2xl p-6 sm:p-8 space-y-3">
+          <h2 className="font-display text-3xl font-extrabold uppercase text-[#00AEEF]">
+            Who can apply?
+          </h2>
+          <p className="text-sm text-slate-200 leading-relaxed">
+            From early ideas to growing businesses, ventures with at least one Maheshwari founder or co-founder are welcome to apply.
+          </p>
+        </section>
 
-          <section className="bg-[#130738] border border-white/15 rounded-2xl p-6 space-y-3">
-            <h2 className="font-display text-2xl font-extrabold uppercase text-[#CCFF00] flex items-center gap-2">
-              <Award className="w-5 h-5" /> What participants get from V&amp;M
-            </h2>
-            <ul className="space-y-2 text-xs sm:text-sm text-slate-200 list-disc list-inside">
-              {vmConfig.benefits.map((b, idx) => (
-                <li key={idx}>{b}</li>
-              ))}
-            </ul>
-          </section>
-        </div>
+        {/* From application to pitch */}
+        <section className="bg-[#130738] border border-white/15 rounded-2xl p-6 sm:p-8 space-y-4">
+          <h2 className="font-display text-3xl font-extrabold uppercase text-[#00AEEF]">
+            From application to pitch
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {APPLICATION_TO_PITCH_STEPS.map((s) => (
+              <div
+                key={s.step}
+                className="bg-[#120636] border border-white/10 rounded-xl p-4 space-y-1.5"
+              >
+                <div className="font-mono font-bold text-sm text-[#CCFF00]">
+                  {s.step} <span className="text-white ml-1">{s.title}</span>
+                </div>
+                <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                  {s.description}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-[#CCFF00] text-[#0B0426] rounded-xl px-5 py-3.5 font-bold text-sm flex items-center gap-2.5">
+            <Award className="w-5 h-5 shrink-0" />
+            <span>The three best business ideas will be recognised and rewarded.</span>
+          </div>
+
+          <p className="text-xs text-slate-300">
+            Participation does not guarantee funding, introductions or orders.
+          </p>
+        </section>
 
         {/* V&M Application Form */}
         <section id="vm-apply" className="space-y-4">
           <h2 className="font-display text-3xl sm:text-4xl font-extrabold uppercase text-white">
-            APPLY FOR VENTURES &amp; MENTORS &gt;&gt;
+            REGISTER YOUR VENTURE &gt;&gt;
           </h2>
           <VmApplicationForm vmConfig={vmConfig} />
         </section>

@@ -8111,67 +8111,63 @@ app.post('/api/tickets/:token/stay-checkout', (req: Request, res: Response) => {
 const VM_UPLOADS_DIR = path.resolve(path.dirname(DB_PATH), 'vm_uploads');
 const DEFAULT_VM_CONFIG = {
   title: 'VENTURES & MENTORS',
-  subtitle: 'A platform for startups to present new business ideas.',
+  subtitle: 'Beyond Funding — Access to Customers, Capital, Collaboration and Business Opportunities.',
   purpose:
-    'Ventures & Mentors will be part of MIG Bizcon 2027. It will give aspiring entrepreneurs and startup founders a platform to present new business ideas and receive feedback from experienced MIG members.',
-  final_presentations_label: '9 January 2027 | 11:00 AM',
+    "Pitch your idea to the MIG business community. Tell us what you need, whether it's a first buyer, a pilot partner or an investor.",
+  final_presentations_label: '9 JANUARY 2027 / FLAME UNIVERSITY, PUNE',
   about_paragraphs: [
-    'Ventures & Mentors (V&M) will be conducted as part of MIG Bizcon 2027. The initiative focuses on startups and aspiring entrepreneurs who have a new business idea they want to develop and launch.',
-    'The objective is to give participants a platform to explain their startup ideas, receive questions and feedback from experienced MIG members, and bring their ventures into the spotlight. The initiative includes an application form, screening, and final presentations at MIG Bizcon.',
+    'From early ideas to growing businesses, ventures with at least one Maheshwari founder or co-founder are welcome to apply.',
   ],
   sections: [
     {
       key: 'NEW_IDEA',
-      name: 'Startup Track — New Business Idea',
+      name: 'Startup Pitch Session',
       who_can_apply:
-        'Startups and aspiring entrepreneurs who are building a new venture or have a new business idea they want to develop.',
+        'From early ideas to growing businesses, ventures with at least one Maheshwari founder or co-founder are welcome to apply.',
       what_they_present:
-        'The business idea, the problem it addresses, its target customers, and the proposed way forward.',
+        'The problem, your solution, a deck link and one specific ask (Customers, Capital, Collaboration, or Business opportunities).',
     },
   ],
   process_steps: [
     {
-      heading: 'A. Application form',
-      body: 'Applicants complete the Startup Track set of 10 questions. The form also captures basic contact details and any supporting material they wish to share.',
+      heading: '01 Apply',
+      body: 'Share the problem, your solution, a deck link and one specific ask.',
     },
     {
-      heading: 'B. Screening & shortlisting',
-      body: "Applications will be reviewed to assess the clarity of the startup idea, its market potential, and the founder's understanding of the business opportunity. Finalists will be shortlisted for the final presentations.",
+      heading: '02 Prepare',
+      body: 'Shortlisted founders meet online and get help refining their pitch.',
     },
     {
-      heading: 'C. Final presentations at MIG Bizcon',
-      body: 'Shortlisted startups will present on 9 January 2027 at 11:00 AM. Presentation duration and the time allowed for questions will be finalised by the organising team.',
-    },
-    {
-      heading: 'D. Winner announcement',
-      body: 'The winners will be announced during the closing ceremony of MIG Bizcon.',
+      heading: '03 Pitch',
+      body: 'Present in Pune and discuss next steps with potential partners.',
     },
   ],
   presentation_format_points: [
-    'Shortlisted startup founders will be invited for the final presentations.',
-    'Final presentations are scheduled for 9 January 2027 at 11:00 AM.',
-    'Each participant should present their startup idea in a clear and concise format.',
-    'A Q&A session may follow each presentation.',
-    'The winners will be announced during the closing ceremony.',
+    'Customers — Seek a buyer willing to test your product.',
+    'Capital — Explain how much you need and what it will fund.',
+    'Collaboration — Find a partner to build a prototype or run a pilot.',
+    'Business opportunities — Seek a distributor, supplier or first commercial order.',
   ],
   benefits: [
-    'An opportunity to present your startup or new business idea at MIG Bizcon.',
-    'A chance to receive questions, feedback and guidance from experienced MIG members.',
-    'Visibility for your startup within the MIG Bizcon platform.',
-    'An opportunity to connect with other entrepreneurs and members of the business community.',
-    'Recognition for selected participants and winners.',
+    'The three best business ideas will be recognised and rewarded.',
   ],
   new_idea_questions: [
-    'Describe your business idea in 2–3 sentences — what are you building and for whom?',
-    'What specific problem or unmet need are you solving, and how are target customers coping today?',
-    'How does your product or service work, and what makes it meaningfully better than existing alternatives?',
-    'What customer research, interviews, or early market validation confirm real demand for this?',
-    'What stage is your venture at today (concept, prototype, pilot, or early revenue), and what have you built so far?',
-    'How will you acquire your first 50–100 paying customers?',
-    'How will the venture earn revenue (pricing, unit economics, and key revenue drivers)?',
-    'What relevant skills or domain experience do you bring, and what key team roles do you need to fill?',
-    'How much initial capital do you need to reach your next milestone, and what are the biggest risks to overcome?',
-    'What are your immediate next three milestones, and what mentorship or connections from MIG would accelerate your launch?',
+    'Is a Maheshwari founder aged 35 or younger on 9 January 2027? Give name and age.',
+    'Who is on the team? Include roles and relevant experience.',
+    'Who is your target customer and what problem do you solve for them?',
+    'How does your solution work? Why would customers choose it over alternatives?',
+    'What progress can you show? If pre-launch, give your next milestone and target date.',
+    'Name your current stage (idea, prototype, pilot, revenue or scaling).',
+    'Describe your stage, including relevant figures, dates and results.',
+    'Monthly revenue and growth (last three completed months in INR and MoM %, or N/A).',
+    'What is your main request? Describe the person or organisation you want to meet.',
+    'For a pilot, describe scope and timing. For funding, state the amount and use. If neither, skip.',
+    'Share a pitch deck link and an optional one-minute video link. Enable reviewer access.',
+    'Can a founder pitch in person at FLAME University, Pune, on 9 January 2027? (Yes / No)',
+    'May MIG contact you and share this application with the selection panel? (Yes / No)',
+    'Has this venture raised funding before? Include the amount, year, source and type of funding for each round.',
+    'Who are your direct and indirect competitors? Name them and explain how your solution differs from theirs.',
+    'Have you founded or helped incubate any other ventures? Include past and current ventures, your role and the status of each.',
   ],
 };
 
@@ -8194,6 +8190,7 @@ function getParsedVmConfig() {
       'jury_members' in parsed ||
       'jury_note' in parsed ||
       'scale_up_questions' in parsed ||
+      parsed.subtitle === 'A platform for startups to present new business ideas.' ||
       (Array.isArray(parsed.sections) && parsed.sections.some((s: any) => s?.key === 'SCALE_UP'));
     if (hasLegacyFields) {
       delete (merged as any).jury_members;
@@ -8201,17 +8198,13 @@ function getParsedVmConfig() {
       delete (merged as any).scale_up_questions;
       merged.subtitle = DEFAULT_VM_CONFIG.subtitle;
       merged.purpose = DEFAULT_VM_CONFIG.purpose;
+      merged.final_presentations_label = DEFAULT_VM_CONFIG.final_presentations_label;
       merged.about_paragraphs = DEFAULT_VM_CONFIG.about_paragraphs;
       merged.sections = DEFAULT_VM_CONFIG.sections;
       merged.process_steps = DEFAULT_VM_CONFIG.process_steps;
       merged.presentation_format_points = DEFAULT_VM_CONFIG.presentation_format_points;
       merged.benefits = DEFAULT_VM_CONFIG.benefits;
-      if (
-        Array.isArray(parsed.new_idea_questions) &&
-        parsed.new_idea_questions.length === 15
-      ) {
-        merged.new_idea_questions = DEFAULT_VM_CONFIG.new_idea_questions;
-      }
+      merged.new_idea_questions = DEFAULT_VM_CONFIG.new_idea_questions;
       db.prepare('UPDATE VmConfig SET config_json = ?, updated_at = ? WHERE id = 1').run(
         JSON.stringify(merged),
         new Date().toISOString()
@@ -8237,33 +8230,29 @@ app.post('/api/public/vm-applications', (req: Request, res: Response) => {
   const city = String(b.city || '').trim();
   const ventureName = String(b.venture_name || '').trim();
   const websiteOrLinkedin = String(b.website_or_linkedin || '').trim();
-  const currentRole = String(b.current_role || '').trim();
+  const currentRole = String(b.current_role || 'Founder').trim() || 'Founder';
   const mediaLink = String(b.media_link || '').trim();
   const attachmentName = String(b.attachment_name || '').trim();
   const attachmentDataUrl = String(b.attachment_data_url || '').trim();
   const registrationId = String(b.registration_id || '').trim();
   const answers = Array.isArray(b.answers) ? b.answers : [];
 
-  if (!fullName || phone.length !== 10 || !isRelaxedEmail(email) || !city || !ventureName || !currentRole) {
+  if (!fullName || phone.length !== 10 || !isRelaxedEmail(email) || !city || !ventureName) {
     res.status(400).json({
-      error: 'Please complete all required applicant details (Full Name, 10-digit Mobile, Email, City, Business/Venture Name, and Current Role).',
+      error: 'Please complete all required applicant details (Founder Name, 10-digit Mobile, Email, City, and Venture Name).',
     });
     return;
   }
 
   const vmConfig = getParsedVmConfig();
   const expectedQuestions = vmConfig.new_idea_questions;
-  const normalizedAnswers = expectedQuestions.map((q: string, idx: number) => ({
-    question: q,
-    answer: String(answers[idx]?.answer ?? answers[idx] ?? '').trim(),
-  }));
-  const missingIdx = normalizedAnswers.findIndex((a: { answer: string }) => !a.answer);
-  if (missingIdx !== -1) {
-    res.status(400).json({
-      error: `Please answer Question ${missingIdx + 1} before submitting your application.`,
-    });
-    return;
-  }
+  const normalizedAnswers =
+    answers.length > 0
+      ? answers.map((a: any, idx: number) => ({
+          question: String(a?.question || expectedQuestions[idx] || `Question ${idx + 1}`),
+          answer: String(a?.answer ?? a ?? '').trim(),
+        }))
+      : expectedQuestions.map((q: string) => ({ question: q, answer: '' }));
 
   const id = `vma_${crypto.randomUUID()}`;
   const count = (db.prepare('SELECT COUNT(*) as c FROM VmApplications').get() as { c: number }).c;
