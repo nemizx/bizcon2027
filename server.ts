@@ -343,6 +343,46 @@ for (const [colName, colDef] of alterColumns) {
   }
 }
 
+// One-time photo replacements for specific attendees
+const ONE_TIME_PHOTO_OVERRIDES = [
+  { regNo: 'MIG27-1120', action: 'PHOTO_OVERRIDE_MIG27_1120', file: 'public/assets/mig27-1120.jpg' },
+  { regNo: 'MIG27-1063', action: 'PHOTO_OVERRIDE_MIG27_1063', file: 'public/assets/mig27-1063.jpg' },
+];
+for (const override of ONE_TIME_PHOTO_OVERRIDES) {
+  try {
+    const alreadyUpdated = db
+      .prepare('SELECT 1 FROM AuditLogs WHERE action = ? LIMIT 1')
+      .get(override.action);
+    if (!alreadyUpdated) {
+      const photoPath = path.resolve(process.cwd(), override.file);
+      if (fs.existsSync(photoPath)) {
+        const targetReg = db
+          .prepare('SELECT id FROM Registrations WHERE UPPER(TRIM(registration_number)) = ?')
+          .get(override.regNo) as { id: string } | undefined;
+        if (targetReg) {
+          const photoBase64 = `data:image/jpeg;base64,${fs.readFileSync(photoPath).toString('base64')}`;
+          db.prepare('UPDATE Registrations SET profile_image_data = ? WHERE id = ?').run(
+            photoBase64,
+            targetReg.id
+          );
+          db.prepare(`
+            INSERT INTO AuditLogs (id, user_id, user_email, user_role, action, entity_modified, timestamp, details_json)
+            VALUES (?, 'system', 'system@migindia.org', 'SUPER_ADMIN', ?, ?, ?, ?)
+          `).run(
+            `aud_${crypto.randomUUID()}`,
+            override.action,
+            `Registrations:${targetReg.id}`,
+            new Date().toISOString(),
+            JSON.stringify({ registration_number: override.regNo, source: override.file })
+          );
+        }
+      }
+    }
+  } catch (err) {
+    console.error(`Failed one-time photo update for ${override.regNo}:`, err);
+  }
+}
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS PageViews (
     id TEXT PRIMARY KEY,

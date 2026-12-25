@@ -1598,17 +1598,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                             {r.registration_status === 'CONFIRMED' &&
                               r.payment_status === 'PAID' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleQuickScanAttendee(r)}
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded font-bold cursor-pointer ${isCheckedIntoTarget
-                                      ? 'bg-[#092E20] text-[#22C55E] border border-[#22C55E]/40'
-                                      : 'bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426]'
-                                    }`}
-                                >
-                                  <UserCheck className="w-3.5 h-3.5" />
-                                  {isCheckedIntoTarget ? 'Scanned' : 'Scan In'}
-                                </button>
+                                <>
+                                  {r.opaque_qr_token && (
+                                    <a
+                                      href={`/api/tickets/${encodeURIComponent(r.opaque_qr_token)}/pass.pdf`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      download={`MIG_BIZCON_2027_${r.registration_number || 'Pass'}_Pass.pdf`}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#00AEEF]/15 hover:bg-[#00AEEF]/30 text-[#00AEEF] rounded border border-[#00AEEF]/40 font-bold"
+                                      title="Download Attendee Pass (PDF)"
+                                    >
+                                      <Download className="w-3.5 h-3.5" /> Pass
+                                    </a>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleQuickScanAttendee(r)}
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded font-bold cursor-pointer ${isCheckedIntoTarget
+                                        ? 'bg-[#092E20] text-[#22C55E] border border-[#22C55E]/40'
+                                        : 'bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426]'
+                                      }`}
+                                  >
+                                    <UserCheck className="w-3.5 h-3.5" />
+                                    {isCheckedIntoTarget ? 'Scanned' : 'Scan In'}
+                                  </button>
+                                </>
                               )}
                           </td>
                         </tr>
