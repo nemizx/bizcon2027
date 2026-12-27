@@ -22,11 +22,7 @@ import { LiveRegistrationWall } from './components/LiveRegistrationWall';
 import { RegistrationWizardModal } from './components/RegistrationWizardModal';
 import { AttendeeTicketModal } from './components/AttendeeTicketModal';
 import { AdminDashboard } from './components/AdminDashboard';
-import {
-  AwardsPage,
-  NOMINATION_GOOGLE_FORM_URL,
-  AWARDS_WHATSAPP_SHARE_URL,
-} from './components/AwardsPage';
+import { AwardsPage } from './components/AwardsPage';
 import { CalendarPage } from './components/CalendarPage';
 import { GroupBookingCheckoutPage } from './components/GroupBookingCheckoutPage';
 import { HelpMeWidget } from './components/HelpMeWidget';
@@ -1518,26 +1514,12 @@ export default function App() {
                   }}
                   className="px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded-sm transition-colors inline-flex items-center gap-2"
                 >
-                  <span>VIEW AWARDS &amp; QR CODE</span>
+                  <span>VIEW AWARDS</span>
                   <ArrowRight className="w-4 h-4" />
                 </a>
-                <a
-                  href={NOMINATION_GOOGLE_FORM_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-5 py-2.5 bg-white/10 hover:bg-white/20 border border-white/25 text-white font-display font-extrabold text-lg uppercase tracking-wider rounded-sm transition-colors inline-flex items-center gap-2"
-                >
-                  <span>Apply/Nominate now</span>
-                  <ExternalLink className="w-4 h-4 text-[#00AEEF]" />
-                </a>
-                <a
-                  href={AWARDS_WHATSAPP_SHARE_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2.5 bg-[#25D366] hover:bg-[#20bd5a] text-[#0B0426] font-display font-extrabold text-lg uppercase tracking-wider rounded-sm transition-colors inline-flex items-center gap-1.5"
-                >
-                  <span>Share via Whatsapp</span>
-                </a>
+                <span className="px-4 py-2.5 bg-[#1B0A4C] border border-[#CCFF00]/60 text-[#CCFF00] font-mono font-bold text-xs uppercase tracking-wider rounded-sm">
+                  Nominations Closed
+                </span>
               </div>
             </div>
 
