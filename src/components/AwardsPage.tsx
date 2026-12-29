@@ -1,3 +1,5 @@
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import React from 'react';
 import { EventSettings } from '../types/bizcon';
 import {
@@ -10,12 +12,33 @@ import {
   Award,
   Calendar,
   CheckCircle2,
+  Clock,
+  ExternalLink,
   Lock,
   Mail,
+  MessageCircle,
+  QrCode,
   ArrowLeft,
   Building2,
   TrendingUp,
 } from 'lucide-react';
+
+export const NOMINATION_GOOGLE_FORM_URL =
+  'https://docs.google.com/forms/d/e/1FAIpQLSeDpVdWU1_QqfBLwwCnv0ygOYEYEkeylB6iZRM21MjBO3RAcQ/viewform';
+
+export const AWARDS_WHATSAPP_SHARE_URL =
+  'https://api.whatsapp.com/send/?text=MIG+Awards+2027+%E2%80%93+Nominations+Open%21+Apply+by+25th+December+2026%3A+https%3A%2F%2Fmigindia.org%2Fawards%2Fmig-awards-2027%2F&type=custom_url&app_absent=0';
+
+const AWARDS_DEADLINE_MS = new Date('2026-12-25T23:59:59+05:30').getTime();
+
+function getRemainingTime(targetMs: number) {
+  const diff = Math.max(0, targetMs - Date.now());
+  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
+  const minutes = Math.floor((diff / (1000 * 60)) % 60);
+  const seconds = Math.floor((diff / 1000) % 60);
+  return { totalMs: diff, days, hours, minutes, seconds };
+}
 
 export interface AwardCategoryItem {
   number: string;
@@ -111,6 +134,35 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
   onBackToConclave,
   onOpenRegistration,
 }) => {
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [countdown, setCountdown] = useState(() => getRemainingTime(AWARDS_DEADLINE_MS));
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setCountdown(getRemainingTime(AWARDS_DEADLINE_MS));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    QRCode.toDataURL(NOMINATION_GOOGLE_FORM_URL, {
+      width: 340,
+      margin: 2,
+      color: {
+        dark: '#14073A',
+        light: '#FFFFFF',
+      },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#14073A]">
       {/* =================================================================== */}
@@ -206,11 +258,48 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
                 </div>
               </div>
 
+              {/* Live Countdown to Nominations Closing */}
+              <div className="bg-[#14073A] border-2 border-[#00AEEF]/60 rounded-xl p-4 sm:p-5 shadow-lg">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-[#00AEEF]">
+                    <Clock className="w-4 h-4 text-[#CCFF00]" />
+                    <span>NOMINATIONS CLOSE IN</span>
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-300">
+                    25th December 2026 · 11:59 PM IST
+                  </div>
               {/* Bold & Centered Official Proclamation: Awards Nominations Closed */}
               <div className="bg-[#14073A] border-2 border-[#CCFF00] rounded-xl p-6 sm:p-8 shadow-xl text-center space-y-2">
                 <div className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-[#CCFF00]/15 border border-[#CCFF00]/50 text-[#CCFF00] mx-auto">
                   <Lock className="w-5 h-5" />
                 </div>
+
+                {countdown.totalMs > 0 ? (
+                  <div className="grid grid-cols-4 gap-2.5 sm:gap-3 mt-3">
+                    {[
+                      { label: 'Days', value: countdown.days },
+                      { label: 'Hours', value: countdown.hours },
+                      { label: 'Minutes', value: countdown.minutes },
+                      { label: 'Seconds', value: countdown.seconds },
+                    ].map((unit) => (
+                      <div
+                        key={unit.label}
+                        className="bg-[#1E0C52] border border-[#00AEEF]/35 rounded-lg py-2.5 px-2 text-center"
+                      >
+                        <div className="font-mono text-2xl sm:text-3xl font-extrabold text-[#CCFF00] tabular-nums">
+                          {String(unit.value).padStart(2, '0')}
+                        </div>
+                        <div className="text-[10px] font-mono uppercase tracking-wider text-slate-300 mt-0.5">
+                          {unit.label}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-3 text-sm font-mono font-bold uppercase text-[#CCFF00]">
+                    Nominations are now closed.
+                  </div>
+                )}
                 <div className="font-display text-3xl sm:text-4xl font-black uppercase tracking-wide text-[#CCFF00]">
                   AWARDS NOMINATIONS ARE NOW CLOSED
                 </div>
@@ -218,25 +307,76 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
                   Submissions closed on 25th December 2026
                 </p>
               </div>
+
+              {/* Primary Hyperlink Buttons: Apply/Nominate now + Share via Whatsapp */}
+              <div className="pt-2 flex flex-wrap items-center gap-4">
+                <a
+                  href={NOMINATION_GOOGLE_FORM_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-7 py-4 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-black text-2xl uppercase tracking-wider rounded-sm shadow-xl transition-transform duration-150 hover:-translate-y-0.5 inline-flex items-center gap-2.5"
+                >
+                  <span>Apply/Nominate now</span>
+                  <ExternalLink className="w-5 h-5 stroke-[2.5]" />
+                </a>
+
+                <a
+                  href={AWARDS_WHATSAPP_SHARE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-6 py-4 bg-[#25D366] hover:bg-[#20bd5a] text-[#0B0426] font-display font-black text-2xl uppercase tracking-wider rounded-sm shadow-xl transition-transform duration-150 hover:-translate-y-0.5 inline-flex items-center gap-2.5"
+                >
+                  <MessageCircle className="w-5 h-5 stroke-[2.5]" />
+                  <span>Share via Whatsapp</span>
+                </a>
+              </div>
             </div>
 
+            {/* Right 5 Columns: Scannable QR Code Card */}
             {/* Right 5 Columns: Ceremony & Status Card */}
             <div className="lg:col-span-5">
+              <div className="bg-[#15083E]/95 border-2 border-[#00AEEF] rounded-2xl p-6 shadow-2xl space-y-5">
+                <div className="flex items-center justify-between border-b border-white/15 pb-3.5">
+                  <div>
+                    <div className="text-[11px] font-mono font-bold uppercase tracking-widest text-[#00AEEF]">
+                      INSTANT MOBILE NOMINATION
+                    </div>
+                    <h2 className="font-display text-2xl font-extrabold uppercase text-white">
+                      SCAN QR TO APPLY / NOMINATE
+                    </h2>
               <div className="bg-[#15083E]/95 border-2 border-[#00AEEF] rounded-2xl p-6 shadow-2xl space-y-5 text-center">
                 <div className="border-b border-white/15 pb-4">
                   <div className="text-[11px] font-mono font-bold uppercase tracking-widest text-[#00AEEF]">
                     MIG AWARDS 2027
                   </div>
+                  <QrCode className="w-7 h-7 text-[#CCFF00]" />
                   <h2 className="font-display text-3xl font-black uppercase text-white mt-1">
                     NOMINATIONS CLOSED
                   </h2>
                 </div>
 
+                {/* Scannable QR Code Container */}
+                <div className="bg-white rounded-xl p-5 flex flex-col items-center text-center shadow-inner">
+                  {qrDataUrl ? (
+                    <img
+                      src={qrDataUrl}
+                      alt="MIG Awards 2027 Nomination Form QR Code"
+                      className="w-52 h-52 object-contain"
+                    />
+                  ) : (
+                    <div className="w-52 h-52 flex items-center justify-center text-xs font-mono text-slate-500">
+                      Generating QR Code...
+                    </div>
+                  )}
+                  <div className="mt-3 font-display text-xl font-black uppercase text-[#14073A]">
+                    MIG AWARDS 2027 · NOMINATION FORM
                 <div className="bg-[#1D0C52] border border-white/10 rounded-xl p-5 space-y-2">
                   <Award className="w-10 h-10 text-[#CCFF00] mx-auto" />
                   <div className="font-display text-xl font-extrabold uppercase text-white">
                     AWARDS CEREMONY
                   </div>
+                  <div className="text-xs text-slate-600 mt-0.5">
+                    Scan with your phone camera to open the official Google Form
                   <div className="text-sm font-mono font-bold text-[#CCFF00]">
                     9th January 2027 · FLAME University, Pune
                   </div>
@@ -334,10 +474,13 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
             </div>
 
             <h2 className="font-display text-4xl sm:text-5xl font-extrabold uppercase text-white leading-none">
+              WE INVITE ALL ELIGIBLE MAHESHWARI MEMBERS TO APPLY FOR THE{' '}
+              <span className="text-[#00AEEF]">MIG AWARDS 2027</span>
               MIG AWARDS <span className="text-[#00AEEF]">2027</span> — NOMINATIONS CLOSED
             </h2>
 
             <p className="text-sm sm:text-base text-slate-200 leading-relaxed">
+              Submit your nomination online via the official Google Form by{' '}
               Nominations for MIG Awards 2027 closed on{' '}
               <strong className="text-[#CCFF00]">25th December 2026</strong>.
               The awardees will be honoured on{' '}
@@ -362,6 +505,26 @@ export const AwardsPage: React.FC<AwardsPageProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-4 pt-2">
+              <a
+                href={NOMINATION_GOOGLE_FORM_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-7 py-3.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-black text-2xl uppercase tracking-wider rounded-sm shadow-xl inline-flex items-center gap-2"
+              >
+                <span>Apply/Nominate now</span>
+                <ExternalLink className="w-5 h-5" />
+              </a>
+
+              <a
+                href={AWARDS_WHATSAPP_SHARE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-6 py-3.5 bg-[#25D366] hover:bg-[#20bd5a] text-[#0B0426] font-display font-black text-2xl uppercase tracking-wider rounded-sm shadow-xl inline-flex items-center gap-2"
+              >
+                <MessageCircle className="w-5 h-5" />
+                <span>Share via Whatsapp</span>
+              </a>
+
               <button
                 type="button"
                 onClick={onOpenRegistration}
