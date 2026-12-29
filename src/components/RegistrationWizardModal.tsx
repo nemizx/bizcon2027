@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
+  AttendeeTicketPayload,
   EventSettings,
   PickupDropOptionType,
   RegistrationCategory,
@@ -35,6 +36,8 @@ interface RegistrationWizardModalProps {
   categories: RegistrationCategory[];
   initialCategoryId?: string;
   onRegistrationCreated: (opaqueToken: string) => void;
+  editPendingTicket?: AttendeeTicketPayload | null;
+  onPendingUpdated?: (opaqueToken: string) => void;
 }
 
 export const STAY_OPTIONS: {
@@ -92,6 +95,8 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
   categories,
   initialCategoryId,
   onRegistrationCreated,
+  editPendingTicket,
+  onPendingUpdated,
 }) => {
   const activeCategories = useMemo(
     () => categories.filter((c) => c.active),
@@ -176,6 +181,50 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
 
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
+
+  // Pre-fill all fields when cycling back through registration for an unpaid ticket
+  useEffect(() => {
+    if (!isOpen || !editPendingTicket) return;
+    setStep(2);
+    setError('');
+    const nameParts = String(editPendingTicket.full_name || '').trim().split(/\s+/).filter(Boolean);
+    setFirstName(editPendingTicket.first_name || nameParts[0] || '');
+    setMiddleName(
+      editPendingTicket.middle_name ||
+        (nameParts.length > 2 ? nameParts.slice(1, -1).join(' ') : '')
+    );
+    setLastName(
+      editPendingTicket.last_name ||
+        (nameParts.length > 1 ? nameParts[nameParts.length - 1] : '')
+    );
+    setEmail(editPendingTicket.email || '');
+    setPhone(normalizeIndianPhoneInput(editPendingTicket.phone || ''));
+    setCompany(editPendingTicket.company || '');
+    setDesignation(editPendingTicket.designation || '');
+    setIndustry(editPendingTicket.industry || INDUSTRIES_LIST[0]);
+    setState(editPendingTicket.state || 'Maharashtra');
+    setCity(editPendingTicket.city || 'Pune');
+    setProfileImageData(editPendingTicket.profile_image || '');
+    setIsMigMember(Boolean(editPendingTicket.is_mig_member));
+    setMigMemberNumber(editPendingTicket.mig_member_number || '');
+    setReferralCode(editPendingTicket.referral_code || '');
+    setInterestedNationalMembership(Boolean(editPendingTicket.interested_mig_national_membership));
+    setInterestedBusinessExpo(Boolean(editPendingTicket.interested_business_expo));
+    setStayOption(editPendingTicket.stay_option || 'NONE');
+    setPickupDropOption(editPendingTicket.pickup_drop_option || 'PUNE_AIRPORT');
+    setConsentPublicProfile(
+      editPendingTicket.consent_public_profile !== undefined
+        ? Boolean(editPendingTicket.consent_public_profile)
+        : true
+    );
+    setConsentPublicPhoto(
+      editPendingTicket.consent_public_photo !== undefined
+        ? Boolean(editPendingTicket.consent_public_photo)
+        : true
+    );
+    setConsentProcessing(true);
+    setConsentTerms(true);
+  }, [isOpen, editPendingTicket]);
 
   const stopCameraStream = useCallback(() => {
     if (cameraStreamRef.current) {
@@ -571,8 +620,11 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     setSubmitting(true);
     setError('');
     try {
-      const res = await fetch('/api/registrations', {
-        method: 'POST',
+      const endpoint = editPendingTicket
+        ? `/api/tickets/${encodeURIComponent(editPendingTicket.opaque_qr_token)}/update-pending`
+        : '/api/registrations';
+      const res = await fetch(endpoint, {
+        method: editPendingTicket ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           first_name: firstName.trim(),
@@ -607,7 +659,11 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
         return;
       }
 
-      onRegistrationCreated(data.opaqueQrToken);
+      if (editPendingTicket && onPendingUpdated) {
+        onPendingUpdated(data.opaqueQrToken);
+      } else {
+        onRegistrationCreated(data.opaqueQrToken);
+      }
     } catch (err: any) {
       setError(err?.message || 'Network error while creating registration.');
     } finally {

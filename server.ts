@@ -1574,9 +1574,20 @@ function getParsedEventSettings() {
 }
 
 function getProgramSessionsWithStats() {
-  const sessions = db
-    .prepare('SELECT * FROM ProgramSessions ORDER BY day_date ASC, sort_order ASC')
-    .all() as Record<string, any>[];
+  // Remove any Felicitations session from the program calendar
+  db.prepare(
+    "DELETE FROM ProgramSessions WHERE LOWER(title) LIKE '%felicitation%' OR LOWER(description) LIKE '%felicitation%'"
+  ).run();
+
+  const sessions = (
+    db
+      .prepare('SELECT * FROM ProgramSessions ORDER BY day_date ASC, sort_order ASC')
+      .all() as Record<string, any>[]
+  ).filter(
+    (s) =>
+      !String(s.title || '').toLowerCase().includes('felicitation') &&
+      !String(s.description || '').toLowerCase().includes('felicitation')
+  );
   const counts = db
     .prepare('SELECT session_id, slot_id, COUNT(*) as cnt FROM SessionPreferences GROUP BY session_id, slot_id')
     .all() as { session_id: string; slot_id: string; cnt: number }[];
@@ -4532,6 +4543,260 @@ app.get('/api/tickets/:token', async (req: Request, res: Response) => {
       }
       : null,
     attendance,
+  });
+});
+
+// Update unpaid/pending registration details from My Pass pre-filled wizard
+app.put('/api/tickets/:token/update-pending', (req: Request, res: Response) => {
+  const token = String(req.params.token || '').trim();
+  const reg = db
+    .prepare('SELECT * FROM Registrations WHERE opaque_qr_token = ?')
+    .get(token) as Record<string, any> | undefined;
+
+  if (!reg) {
+    res.status(404).json({ error: 'Registration not found.' });
+    return;
+  }
+  if (reg.registration_status === 'CONFIRMED' || reg.payment_status === 'PAID') {
+    res.status(400).json({ error: 'Confirmed registrations cannot be re-submitted through checkout.' });
+    return;
+  }
+
+  const {
+    first_name,
+    middle_name,
+    last_name,
+    full_name,
+    email,
+    phone,
+    company,
+    is_mig_member,
+    mig_member_number,
+    interested_mig_national_membership,
+    interested_business_expo,
+    referral_code,
+    designation,
+    industry,
+    city,
+    state,
+    stay_option,
+    pickup_drop_option,
+    profile_image_data,
+    consent_processing,
+    consent_terms,
+    consent_public_profile,
+    consent_public_photo,
+  } = req.body || {};
+
+  const fName = String(first_name || '').trim();
+  const mName = String(middle_name || '').trim();
+  const lName = String(last_name || '').trim();
+  const computedFullName = [fName, mName, lName].filter(Boolean).join(' ') || String(full_name || '').trim();
+  const cleanEmail = sanitizeEmailInput(email);
+  const cleanPhone = normalize10DigitPhone(phone);
+  const cleanMigMemberNumber = String(mig_member_number || '').trim();
+  const cleanReferralCode = String(referral_code || '').trim();
+  const isMigMemberFlag = Boolean(is_mig_member);
+  const interestedNationalFlag = Boolean(interested_mig_national_membership);
+  const interestedExpoFlag = Boolean(interested_business_expo);
+
+  if (!fName || !lName || !computedFullName) {
+    res.status(400).json({ error: 'Please provide both your First Name and Last Name.' });
+    return;
+  }
+  if (!isRelaxedEmail(cleanEmail)) {
+    res.status(400).json({ error: 'Please enter a valid email address.' });
+    return;
+  }
+  if (cleanPhone.length !== 10) {
+    res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
+    return;
+  }
+  if (!String(company || '').trim() || !String(designation || '').trim()) {
+    res.status(400).json({ error: 'Please enter your company/organization and designation.' });
+    return;
+  }
+  if (!String(city || '').trim() || !String(state || '').trim()) {
+    res.status(400).json({ error: 'Please select both your city and state.' });
+    return;
+  }
+  if (!profile_image_data || !String(profile_image_data).startsWith('data:image/')) {
+    res.status(400).json({ error: 'Please upload a valid profile photograph or take a live selfie.' });
+    return;
+  }
+  if (!consent_processing || !consent_terms) {
+    res.status(400).json({ error: 'Mandatory consent and event terms are required.' });
+    return;
+  }
+
+  const existingByEmail = db
+    .prepare(
+      "SELECT id FROM Registrations WHERE LOWER(email) = ? AND id != ? AND registration_status != 'CANCELLED' LIMIT 1"
+    )
+    .get(cleanEmail, reg.id) as Record<string, any> | undefined;
+  if (existingByEmail) {
+    res.status(409).json({ error: 'This email address is already registered to another delegate.' });
+    return;
+  }
+
+  const existingByPhone = db
+    .prepare(
+      "SELECT id FROM Registrations WHERE REPLACE(REPLACE(REPLACE(phone, ' ', ''), '+', ''), '-', '') LIKE ? AND id != ? AND registration_status != 'CANCELLED' LIMIT 1"
+    )
+    .get(`%${cleanPhone}`, reg.id) as Record<string, any> | undefined;
+  if (existingByPhone) {
+    res.status(409).json({ error: 'This mobile number is already registered to another delegate.' });
+    return;
+  }
+
+  let resolvedCategoryId = 'cat_non_member';
+  let resolvedCategoryName = 'Delegate';
+  let baseFeeInr = 6000;
+  let verifiedMigMemberNo = '';
+  let verifiedReferralCode = '';
+  let verifiedReferralMemberName = '';
+
+  if (isMigMemberFlag) {
+    const check = verifyMigMembershipCode(cleanMigMemberNumber, 'member');
+    if (!check.valid) {
+      res.status(check.reason === 'MAX_REDEMPTIONS' ? 409 : 400).json({
+        error: check.message || 'Invalid MIG Membership Number.',
+      });
+      return;
+    }
+    resolvedCategoryId = 'cat_member';
+    resolvedCategoryName = 'MIG Member';
+    baseFeeInr = 3000;
+    verifiedMigMemberNo = check.membershipNo || cleanMigMemberNumber;
+  } else if (cleanReferralCode) {
+    const check = verifyMigMembershipCode(cleanReferralCode, 'referral');
+    if (!check.valid) {
+      res.status(check.reason === 'MAX_REDEMPTIONS' ? 409 : 400).json({
+        error: check.message || 'Invalid Referral MIG Membership Number.',
+      });
+      return;
+    }
+    baseFeeInr = Number((check as any).discountedFeeInr ?? 3000);
+    verifiedReferralCode = check.membershipNo || cleanReferralCode;
+    verifiedReferralMemberName = check.memberName || '';
+  }
+
+  const validStayOption =
+    stay_option === 'FLAME_UNIVERSITY' || stay_option === 'OXFORD_GOLF_CLUB'
+      ? stay_option
+      : 'NONE';
+  const stayFeeInr =
+    validStayOption === 'FLAME_UNIVERSITY'
+      ? 2000
+      : validStayOption === 'OXFORD_GOLF_CLUB'
+        ? 5000
+        : 0;
+  const validPickupDrop =
+    pickup_drop_option === 'PUNE_AIRPORT' ||
+    pickup_drop_option === 'PUNE_STATION' ||
+    pickup_drop_option === 'REQUEST_LATER'
+      ? pickup_drop_option
+      : 'NONE';
+
+  const subtotalFeeInr = baseFeeInr + stayFeeInr;
+  const gstAmountInr = Math.round(subtotalFeeInr * 0.18);
+  const lockedFeeInr = subtotalFeeInr + gstAmountInr;
+  const now = new Date().toISOString();
+
+  db.prepare(`
+    UPDATE Registrations
+    SET first_name = @first_name,
+        middle_name = @middle_name,
+        last_name = @last_name,
+        full_name = @full_name,
+        email = @email,
+        phone = @phone,
+        company = @company,
+        designation = @designation,
+        industry = @industry,
+        city = @city,
+        state = @state,
+        category_id = @category_id,
+        category_name_snapshot = @category_name_snapshot,
+        is_mig_member = @is_mig_member,
+        mig_member_number = @mig_member_number,
+        interested_mig_national_membership = @interested_mig_national_membership,
+        interested_business_expo = @interested_business_expo,
+        expo_stall_status = @expo_stall_status,
+        expo_requested_at = @expo_requested_at,
+        referral_code = @referral_code,
+        referral_member_name = @referral_member_name,
+        base_fee_inr = @base_fee_inr,
+        stay_option = @stay_option,
+        stay_fee_inr = @stay_fee_inr,
+        pickup_drop_option = @pickup_drop_option,
+        subtotal_fee_inr = @subtotal_fee_inr,
+        gst_amount_inr = @gst_amount_inr,
+        locked_fee_inr = @locked_fee_inr,
+        profile_image_data = @profile_image_data,
+        consent_public_profile = @consent_public_profile,
+        consent_public_photo = @consent_public_photo,
+        registration_status = 'PENDING_PAYMENT',
+        payment_status = 'PENDING'
+    WHERE id = @id
+  `).run({
+    id: reg.id,
+    first_name: fName,
+    middle_name: mName,
+    last_name: lName,
+    full_name: computedFullName,
+    email: cleanEmail,
+    phone: cleanPhone,
+    company: String(company).trim(),
+    designation: String(designation).trim(),
+    industry: String(industry || 'Manufacturing & Industrial').trim(),
+    city: String(city).trim(),
+    state: String(state).trim(),
+    category_id: resolvedCategoryId,
+    category_name_snapshot: resolvedCategoryName,
+    is_mig_member: isMigMemberFlag ? 1 : 0,
+    mig_member_number: verifiedMigMemberNo,
+    interested_mig_national_membership: interestedNationalFlag ? 1 : 0,
+    interested_business_expo: interestedExpoFlag ? 1 : 0,
+    expo_stall_status: interestedExpoFlag ? 'PENDING' : 'NONE',
+    expo_requested_at: interestedExpoFlag ? (reg.expo_requested_at || now) : '',
+    referral_code: verifiedReferralCode,
+    referral_member_name: verifiedReferralMemberName,
+    base_fee_inr: baseFeeInr,
+    stay_option: validStayOption,
+    stay_fee_inr: stayFeeInr,
+    pickup_drop_option: validPickupDrop,
+    subtotal_fee_inr: subtotalFeeInr,
+    gst_amount_inr: gstAmountInr,
+    locked_fee_inr: lockedFeeInr,
+    profile_image_data: String(profile_image_data),
+    consent_public_profile: consent_public_profile ? 1 : 0,
+    consent_public_photo: consent_public_profile && consent_public_photo ? 1 : 0,
+  });
+
+  const referenceId = `CCAV-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const gw = getGatewayCredentials();
+  db.prepare(`
+    INSERT INTO PaymentTransactions (
+      id, registration_id, gateway, mode, reference_id, amount_paise, amount_inr, currency, status, created_at, updated_at
+    ) VALUES (
+      @id, @registration_id, 'CCAVENUE', @mode, @reference_id, @amount_paise, @amount_inr, 'INR', 'PENDING', @now, @now
+    )
+  `).run({
+    id: `tx_${crypto.randomUUID()}`,
+    registration_id: reg.id,
+    mode: gw.mode,
+    reference_id: referenceId,
+    amount_paise: lockedFeeInr * 100,
+    amount_inr: lockedFeeInr,
+    now,
+  });
+
+  res.json({
+    ok: true,
+    opaqueQrToken: reg.opaque_qr_token,
+    lockedFeeInr,
+    referenceId,
   });
 });
 

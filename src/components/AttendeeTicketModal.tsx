@@ -57,6 +57,7 @@ interface AttendeeTicketModalProps {
   onSwitchToAdminLogin?: () => void;
   onUserAuthenticated?: (token: string, email: string, name: string) => void;
   onUserLogout?: () => void;
+  onEditPendingRegistration?: (ticket: AttendeeTicketPayload) => void;
 }
 
 const DEFAULT_OTP_EMAIL = 'nladdad2003@gmail.com';
@@ -73,6 +74,7 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
   onSwitchToAdminLogin,
   onUserAuthenticated,
   onUserLogout,
+  onEditPendingRegistration,
 }) => {
   const [token, setToken] = useState<string>(initialToken || '');
   const [ticket, setTicket] = useState<AttendeeTicketPayload | null>(null);
@@ -1845,6 +1847,16 @@ export const AttendeeTicketModal: React.FC<AttendeeTicketModalProps> = ({
                         className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-display font-extrabold text-base uppercase tracking-wider rounded"
                       >
                         <RefreshCw className="w-4 h-4" /> RETRY CCAVENUE PAYMENT
+                      </button>
+                    )}
+
+                    {onEditPendingRegistration && (
+                      <button
+                        type="button"
+                        onClick={() => onEditPendingRegistration(ticket)}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#1D0D52] hover:bg-[#291370] border border-[#CCFF00]/60 text-[#CCFF00] font-display font-extrabold text-base uppercase tracking-wider rounded cursor-pointer"
+                      >
+                        EDIT DETAILS &amp; RE-OPEN FORM &gt;&gt;
                       </button>
                     )}
                   </div>

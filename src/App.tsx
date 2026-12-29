@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
+  AttendeeTicketPayload,
   BadgeTemplate,
   EventSettings,
   ProgramSession,
@@ -264,6 +265,7 @@ export default function App() {
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [regModalOpen, setRegModalOpen] = useState<boolean>(false);
+  const [editPendingTicket, setEditPendingTicket] = useState<AttendeeTicketPayload | null>(null);
   const [preselectedCategoryId, setPreselectedCategoryId] = useState<
     string | undefined
   >(undefined);
@@ -617,6 +619,11 @@ export default function App() {
           onUserLogout={() => {
             setLoggedInUser(null);
           }}
+          onEditPendingRegistration={(pendingTicket) => {
+            setEditPendingTicket(pendingTicket);
+            setTicketModalOpen(false);
+            setRegModalOpen(true);
+          }}
         />
         <HelpMeWidget />
       </>
@@ -924,6 +931,13 @@ export default function App() {
           }}
           onUserLogout={() => {
             setLoggedInUser(null);
+          }}
+          onEditPendingRegistration={(pendingTicket) => {
+            setEditPendingTicket(pendingTicket);
+            setTicketModalOpen(false);
+            setViewMode('PUBLIC');
+            window.history.pushState({}, '', '/#register');
+            setRegModalOpen(true);
           }}
         />
       ) : (
@@ -1374,20 +1388,20 @@ export default function App() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {[
                   {
-                    title: 'AI & INNOVATION',
+                    title: 'ARTIFICIAL INTELLIGENCE',
                     desc: 'Applied AI, automation & factory intelligence.',
                   },
                   {
-                    title: 'GLOBAL OPPORTUNITIES',
-                    desc: 'Export corridors, supply chains & cross-border scale.',
-                  },
-                  {
-                    title: 'LEADERSHIP & MANAGEMENT',
+                    title: '21ST CENTURY LEADERSHIP',
                     desc: 'Capital allocation, M&A & high-growth talent.',
                   },
                   {
                     title: 'FAMILY BUSINESS DYNAMICS',
                     desc: 'Succession, family constitutions & wealth offices.',
+                  },
+                  {
+                    title: 'EMERGING OPPORTUNITIES',
+                    desc: 'New growth corridors, exports & next-wave sectors.',
                   },
                 ].map((track) => (
                   <div
@@ -1878,6 +1892,7 @@ export default function App() {
         isOpen={regModalOpen}
         onClose={() => {
           setRegModalOpen(false);
+          setEditPendingTicket(null);
           if (typeof window !== 'undefined' && window.location.hash.startsWith('#register')) {
             window.history.replaceState({}, '', `${window.location.pathname}${window.location.search}`);
           }
@@ -1885,7 +1900,15 @@ export default function App() {
         settings={settings}
         categories={categories}
         initialCategoryId={preselectedCategoryId}
+        editPendingTicket={editPendingTicket}
+        onPendingUpdated={(opaqueToken) => {
+          setEditPendingTicket(null);
+          setRegModalOpen(false);
+          navigateToMyPass(opaqueToken, 'LOOKUP');
+          fetchBootstrap();
+        }}
         onRegistrationCreated={(opaqueToken) => {
+          setEditPendingTicket(null);
           setRegModalOpen(false);
           navigateToMyPass(opaqueToken, 'LOOKUP');
           fetchBootstrap();
@@ -1915,6 +1938,11 @@ export default function App() {
         }}
         onUserLogout={() => {
           setLoggedInUser(null);
+        }}
+        onEditPendingRegistration={(pendingTicket) => {
+          setEditPendingTicket(pendingTicket);
+          setTicketModalOpen(false);
+          setRegModalOpen(true);
         }}
       />
 
