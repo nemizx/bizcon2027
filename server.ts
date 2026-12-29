@@ -1376,23 +1376,6 @@ if (sessionCount === 0) {
   }
 }
 
-// Ensure Sh. Arun Maheshwari's Sat 3:15 PM session exists on existing databases too
-db.prepare(`
-  INSERT INTO ProgramSessions (
-    id, day_date, slot_id, time_label, session_type, track_name, title, speaker, venue_room, description, capacity, sort_order
-  ) VALUES (
-    'ses_d2_arun_maheshwari', '2027-01-09', 'D2_SLOT_07B_KEYNOTE', '15:15 – 15:45', 'KEYNOTE',
-    'Main Plenary', 'Keynote Address: Scaling Infrastructure & Global Trade',
-    'Sh. Arun Maheshwari · MD, JSW Infrastructure', 'Main Auditorium',
-    'Special plenary keynote on infrastructure scale, port logistics, and enterprise leadership.',
-    1500, 29
-  )
-  ON CONFLICT(id) DO UPDATE SET
-    time_label = excluded.time_label,
-    speaker = excluded.speaker,
-    sort_order = excluded.sort_order
-`).run();
-
 const tplCount = (db.prepare('SELECT COUNT(*) as c FROM BadgeTemplates').get() as { c: number }).c;
 if (tplCount === 0) {
   db.prepare(`
