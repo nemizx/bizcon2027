@@ -41,7 +41,15 @@ export const CalendarPage: React.FC<CalendarPageProps> = ({
     ([1, 2] as const).forEach((day) => {
       const targetDate = day === 1 ? '2027-01-08' : '2027-01-09';
       const daySessions = sessions
-        .filter((s) => s.day_date === targetDate)
+        .filter((s) => {
+          if (s.day_date !== targetDate) return false;
+          const text = `${s.title || ''} ${s.description || ''} ${s.speaker || ''}`.toLowerCase();
+          return (
+            !text.includes('felicitation') &&
+            !text.includes('all other sponsors') &&
+            !(text.includes('title sponsor') && text.includes('platinum'))
+          );
+        })
         .sort((a, b) => a.sort_order - b.sort_order);
       const map = new Map<string, ProgramSession[]>();
       daySessions.forEach((s) => {

@@ -1574,20 +1574,28 @@ function getParsedEventSettings() {
 }
 
 function getProgramSessionsWithStats() {
-  // Remove any Felicitations session from the program calendar
+  // Remove any Felicitations / Sponsor Felicitation sessions from the program calendar
   db.prepare(
-    "DELETE FROM ProgramSessions WHERE LOWER(title) LIKE '%felicitation%' OR LOWER(description) LIKE '%felicitation%'"
+    `DELETE FROM ProgramSessions
+     WHERE LOWER(title) LIKE '%felicitation%'
+        OR LOWER(description) LIKE '%felicitation%'
+        OR LOWER(speaker) LIKE '%felicitation%'
+        OR LOWER(title) LIKE '%title sponsor%platinum%'
+        OR LOWER(title) LIKE '%all other sponsors%'`
   ).run();
 
   const sessions = (
     db
       .prepare('SELECT * FROM ProgramSessions ORDER BY day_date ASC, sort_order ASC')
       .all() as Record<string, any>[]
-  ).filter(
-    (s) =>
-      !String(s.title || '').toLowerCase().includes('felicitation') &&
-      !String(s.description || '').toLowerCase().includes('felicitation')
-  );
+  ).filter((s) => {
+    const text = `${s.title || ''} ${s.description || ''} ${s.speaker || ''}`.toLowerCase();
+    return (
+      !text.includes('felicitation') &&
+      !text.includes('all other sponsors') &&
+      !(text.includes('title sponsor') && text.includes('platinum'))
+    );
+  });
   const counts = db
     .prepare('SELECT session_id, slot_id, COUNT(*) as cnt FROM SessionPreferences GROUP BY session_id, slot_id')
     .all() as { session_id: string; slot_id: string; cnt: number }[];
