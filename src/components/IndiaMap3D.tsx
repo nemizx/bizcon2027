@@ -61,6 +61,39 @@ export const IndiaMap3D: React.FC<IndiaMap3DProps> = ({ categories, onRegisterCl
   const [pointerPos, setPointerPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [activeStateDetail, setActiveStateDetail] = useState<StateMapStat | null>(null);
   const [activeCityDetail, setActiveCityDetail] = useState<CityMapStat | null>(null);
+  const [loadingCityProfiles, setLoadingCityProfiles] = useState<boolean>(false);
+
+  const openCityDetail = useCallback(
+    async (city: CityMapStat) => {
+      setActiveCityDetail(city);
+      const stStat = stateStatLookup.get(normalizeStateName(city.state));
+      if (stStat) setActiveStateDetail(stStat);
+      setLoadingCityProfiles(true);
+      try {
+        const params = new URLSearchParams({
+          state: city.state,
+          city: city.city,
+        });
+        if (selectedIndustryFilter) params.set('industry', selectedIndustryFilter);
+        if (selectedCategoryFilter) params.set('category', selectedCategoryFilter);
+        const res = await fetch(`/api/public/map/city-profiles?${params.toString()}`);
+        if (res.ok) {
+          const data = await res.json();
+          const profiles = data.publicDelegates || [];
+          setActiveCityDetail((prev) =>
+            prev && prev.city === city.city && prev.state === city.state
+              ? { ...prev, publicDelegates: profiles }
+              : prev
+          );
+        }
+      } catch {
+        // Keep empty list on error
+      } finally {
+        setLoadingCityProfiles(false);
+      }
+    },
+    [selectedIndustryFilter, selectedCategoryFilter]
+  );
 
   const svgContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -617,9 +650,7 @@ export const IndiaMap3D: React.FC<IndiaMap3DProps> = ({ categories, onRegisterCl
                             }
                             onClick={(e) => {
                               e.stopPropagation();
-                              setActiveCityDetail(city);
-                              const stStat = stateStatLookup.get(normalizeStateName(city.state));
-                              if (stStat) setActiveStateDetail(stStat);
+                              void openCityDetail(city);
                             }}
                           >
                             <circle
@@ -722,7 +753,11 @@ export const IndiaMap3D: React.FC<IndiaMap3DProps> = ({ categories, onRegisterCl
                       <div className="text-[11px] font-mono uppercase text-slate-400 mb-2">
                         Public Profiles ({activeCityDetail.publicDelegates.length})
                       </div>
-                      {activeCityDetail.publicDelegates.length === 0 ? (
+                      {loadingCityProfiles ? (
+                        <div className="text-xs text-slate-400 bg-[#190A46] p-3 rounded border border-white/5">
+                          Loading profiles for {activeCityDetail.city}...
+                        </div>
+                      ) : activeCityDetail.publicDelegates.length === 0 ? (
                         <div className="text-xs text-slate-400 bg-[#190A46] p-3 rounded border border-white/5">
                           No public profiles opted in for {activeCityDetail.city} yet.
                         </div>
@@ -800,7 +835,7 @@ export const IndiaMap3D: React.FC<IndiaMap3DProps> = ({ categories, onRegisterCl
                               <button
                                 key={c.city}
                                 type="button"
-                                onClick={() => setActiveCityDetail(c)}
+                                onClick={() => void openCityDetail(c)}
                                 className="w-full flex items-center justify-between bg-[#1B0C4D] hover:bg-[#251266] px-3 py-2.5 rounded border border-white/10 text-left transition-colors"
                               >
                                 <div className="flex items-center gap-2">

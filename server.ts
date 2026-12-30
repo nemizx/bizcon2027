@@ -3216,12 +3216,10 @@ app.get('/api/public/map', (req: Request, res: Response) => {
   const filterIndustry = String(req.query.industry || '').trim();
   const filterCategory = String(req.query.category || '').trim();
 
-  // Select ONLY non-sensitive columns from confirmed & paid registrations
+  // Select ONLY lightweight columns needed for map counts (no profile_image_data blobs)
   let sql = `
     SELECT
-      id, registration_number, full_name, company, designation, industry,
-      city, state, category_id, category_name_snapshot,
-      profile_image_data, consent_public_profile, consent_public_photo, confirmed_at
+      city, state, category_name_snapshot, industry
     FROM Registrations
     WHERE registration_status = 'CONFIRMED' AND payment_status = 'PAID'
   `;
@@ -3317,24 +3315,6 @@ app.get('/api/public/map', (req: Request, res: Response) => {
 
     const cityObj = stObj.citiesMap.get(cityKey)!;
     cityObj.count += 1;
-
-    // PRIVACY GUARANTEE: Only include individual delegate profile if consent_public_profile == 1
-    // And only include profile_image if consent_public_photo == 1
-    // Never expose registration_number publicly so attendee count cannot be tracked.
-    if (Boolean(r.consent_public_profile)) {
-      cityObj.publicDelegates.push({
-        id: r.id,
-        full_name: r.full_name,
-        company: r.company,
-        designation: r.designation,
-        industry: r.industry,
-        city: r.city,
-        state: r.state,
-        category_name: r.category_name_snapshot,
-        profile_image: Boolean(r.consent_public_photo) ? r.profile_image_data : null,
-        confirmed_at: r.confirmed_at,
-      });
-    }
   }
 
   let ghostTotalCount = 0;
@@ -3421,6 +3401,63 @@ app.get('/api/public/map', (req: Request, res: Response) => {
     states: statesResult,
     cities: citiesResult,
   });
+});
+
+// On-demand City Public Profiles Endpoint (fetched only when user clicks a city on the map)
+app.get('/api/public/map/city-profiles', (req: Request, res: Response) => {
+  const state = String(req.query.state || '').trim();
+  const city = String(req.query.city || '').trim();
+  const industry = String(req.query.industry || '').trim();
+  const category = String(req.query.category || '').trim();
+
+  if (!city) {
+    res.json({ publicDelegates: [] });
+    return;
+  }
+
+  let sql = `
+    SELECT
+      id, full_name, company, designation, industry,
+      city, state, category_name_snapshot,
+      profile_image_data, consent_public_photo, confirmed_at
+    FROM Registrations
+    WHERE registration_status = 'CONFIRMED'
+      AND payment_status = 'PAID'
+      AND consent_public_profile = 1
+      AND LOWER(city) = LOWER(@city)
+  `;
+  const params: Record<string, any> = { city };
+
+  if (state) {
+    sql += ' AND LOWER(state) = LOWER(@state)';
+    params.state = state;
+  }
+  if (industry) {
+    sql += ' AND industry = @industry';
+    params.industry = industry;
+  }
+  if (category) {
+    sql += ' AND (category_id = @category OR category_name_snapshot = @category)';
+    params.category = category;
+  }
+
+  sql += ' ORDER BY confirmed_at DESC LIMIT 100';
+  const rows = db.prepare(sql).all(params) as Record<string, any>[];
+
+  const publicDelegates = rows.map((r) => ({
+    id: r.id,
+    full_name: r.full_name,
+    company: r.company,
+    designation: r.designation,
+    industry: r.industry,
+    city: r.city,
+    state: r.state,
+    category_name: r.category_name_snapshot,
+    profile_image: Boolean(r.consent_public_photo) ? r.profile_image_data : null,
+    confirmed_at: r.confirmed_at,
+  }));
+
+  res.json({ publicDelegates });
 });
 
 // Privacy-Safe Public Live Registration Wall Endpoint
@@ -5794,37 +5831,40 @@ app.get(
     const state = String(req.query.state || '').trim();
     const timeBooked = String(req.query.timeBooked || '').trim();
     const sessionId = String(req.query.sessionId || '').trim();
+    const fetchAll = String(req.query.all || '') === '1';
+    const page = Math.max(1, Number(req.query.page || 1));
+    const limit = Math.min(100, Math.max(10, Number(req.query.limit || 25)));
 
-    let sql = 'SELECT * FROM Registrations WHERE 1=1';
+    let whereSql = ' WHERE 1=1';
     const params: Record<string, any> = {};
 
     if (status) {
-      sql += ' AND (registration_status = @status OR payment_status = @status)';
+      whereSql += ' AND (registration_status = @status OR payment_status = @status)';
       params.status = status;
     }
     if (category) {
-      sql += ' AND (category_id = @category OR category_name_snapshot = @category)';
+      whereSql += ' AND (category_id = @category OR category_name_snapshot = @category)';
       params.category = category;
     }
     if (state) {
-      sql += ' AND state = @state';
+      whereSql += ' AND state = @state';
       params.state = state;
     }
     if (timeBooked === 'TODAY') {
-      sql += ' AND created_at >= @since';
+      whereSql += ' AND created_at >= @since';
       params.since = new Date(new Date().setHours(0, 0, 0, 0)).toISOString();
     } else if (timeBooked === 'LAST_24H') {
-      sql += ' AND created_at >= @since';
+      whereSql += ' AND created_at >= @since';
       params.since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     } else if (timeBooked === 'LAST_7D') {
-      sql += ' AND created_at >= @since';
+      whereSql += ' AND created_at >= @since';
       params.since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
     } else if (timeBooked === 'LAST_30D') {
-      sql += ' AND created_at >= @since';
+      whereSql += ' AND created_at >= @since';
       params.since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
     }
     if (search) {
-      sql += ` AND (
+      whereSql += ` AND (
         full_name LIKE @search OR
         email LIKE @search OR
         phone LIKE @search OR
@@ -5834,33 +5874,73 @@ app.get(
       )`;
       params.search = `%${search}%`;
     }
+    if (sessionId) {
+      whereSql +=
+        ' AND EXISTS (SELECT 1 FROM SessionPreferences sp WHERE sp.registration_id = Registrations.id AND sp.session_id = @sessionId)';
+      params.sessionId = sessionId;
+    }
 
-    sql += ' ORDER BY created_at DESC';
-    const rawRegistrations = db.prepare(sql).all(params) as Record<string, any>[];
+    const total = (
+      db.prepare(`SELECT COUNT(*) as c FROM Registrations${whereSql}`).get(params) as { c: number }
+    ).c;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const safePage = Math.min(page, totalPages);
+    const offset = (safePage - 1) * limit;
 
-    const allPreferences = db
-      .prepare(
-        `SELECT sp.registration_id, sp.session_id, ps.title as session_title, ps.time_label, ps.day_date, ps.track_name
-         FROM SessionPreferences sp
-         LEFT JOIN ProgramSessions ps ON ps.id = sp.session_id`
-      )
-      .all() as Record<string, any>[];
+    // Exclude heavy profile_image_data base64 blobs from paginated list queries
+    const listColumns = `
+      id, registration_number, opaque_qr_token,
+      first_name, middle_name, last_name, full_name, email, phone,
+      company, designation, industry, city, state,
+      category_id, category_name_snapshot,
+      base_fee_inr, stay_option, stay_fee_inr, pickup_drop_option,
+      subtotal_fee_inr, gst_amount_inr, locked_fee_inr,
+      is_mig_member, mig_member_number, interested_mig_national_membership,
+      interested_business_expo, expo_stall_status, expo_requested_at, expo_decided_at,
+      referral_code, referral_member_name,
+      gstin, wants_gst_invoice, billing_address, company_legal_name,
+      gst_prompt_answered, gst_invoice_downloaded,
+      registration_status, payment_status, is_test_payment, pass_email_sent,
+      consent_public_profile, consent_public_photo, marketing_preferences_json,
+      group_booking_id, created_at, confirmed_at
+    `;
+
+    const listSql = fetchAll
+      ? `SELECT ${listColumns} FROM Registrations${whereSql} ORDER BY created_at DESC`
+      : `SELECT ${listColumns} FROM Registrations${whereSql} ORDER BY created_at DESC LIMIT @limit OFFSET @offset`;
+    const listParams = fetchAll ? params : { ...params, limit, offset };
+    const rawRegistrations = db.prepare(listSql).all(listParams) as Record<string, any>[];
+
     const prefByReg = new Map<string, any[]>();
-    for (const p of allPreferences) {
-      if (!prefByReg.has(p.registration_id)) prefByReg.set(p.registration_id, []);
-      prefByReg.get(p.registration_id)!.push(p);
-    }
-
-    const allAttendance = db
-      .prepare('SELECT * FROM AttendanceRecords ORDER BY check_in_time DESC')
-      .all() as Record<string, any>[];
     const attByReg = new Map<string, any[]>();
-    for (const a of allAttendance) {
-      if (!attByReg.has(a.registration_id)) attByReg.set(a.registration_id, []);
-      attByReg.get(a.registration_id)!.push(a);
+    if (rawRegistrations.length > 0) {
+      const ids = rawRegistrations.map((r) => r.id);
+      const placeholders = ids.map(() => '?').join(',');
+      const pagePrefs = db
+        .prepare(
+          `SELECT sp.registration_id, sp.session_id, ps.title as session_title, ps.time_label, ps.day_date, ps.track_name
+           FROM SessionPreferences sp
+           LEFT JOIN ProgramSessions ps ON ps.id = sp.session_id
+           WHERE sp.registration_id IN (${placeholders})`
+        )
+        .all(...ids) as Record<string, any>[];
+      for (const p of pagePrefs) {
+        if (!prefByReg.has(p.registration_id)) prefByReg.set(p.registration_id, []);
+        prefByReg.get(p.registration_id)!.push(p);
+      }
+
+      const pageAtt = db
+        .prepare(
+          `SELECT * FROM AttendanceRecords WHERE registration_id IN (${placeholders}) ORDER BY check_in_time DESC`
+        )
+        .all(...ids) as Record<string, any>[];
+      for (const a of pageAtt) {
+        if (!attByReg.has(a.registration_id)) attByReg.set(a.registration_id, []);
+        attByReg.get(a.registration_id)!.push(a);
+      }
     }
 
-    let registrations = rawRegistrations.map((r) => {
+    const registrations = rawRegistrations.map((r) => {
       let marketingPrefs = { email: true, whatsapp: true, sms: false, partner_updates: true };
       try {
         if (r.marketing_preferences_json) {
@@ -5869,30 +5949,72 @@ app.get(
       } catch {
         // default
       }
-      const selectedSessions = prefByReg.get(r.id) || [];
-      const attendance = attByReg.get(r.id) || [];
       return {
         ...r,
+        profile_image_data: '',
         marketing_preferences: marketingPrefs,
-        selected_sessions: selectedSessions,
-        attendance,
+        selected_sessions: prefByReg.get(r.id) || [],
+        attendance: attByReg.get(r.id) || [],
       };
     });
 
-    if (sessionId) {
-      registrations = registrations.filter((r) =>
-        r.selected_sessions.some((s: any) => s.session_id === sessionId)
-      );
-    }
-
-    const transactions = db.prepare('SELECT * FROM PaymentTransactions ORDER BY created_at DESC').all();
     const emails = db
       .prepare(
         'SELECT id, registration_id, recipient_email, template_type, subject, delivery_status, sent_at FROM EmailNotifications ORDER BY sent_at DESC LIMIT 100'
       )
       .all();
 
-    res.json({ registrations, transactions, emails });
+    res.json({
+      registrations,
+      total,
+      page: safePage,
+      limit,
+      totalPages,
+      emails,
+    });
+  }
+);
+
+app.get(
+  '/api/admin/registrations/:id',
+  requireRole(['SUPER_ADMIN', 'REGISTRATION_ADMIN']),
+  (req: Request, res: Response) => {
+    const id = String(req.params.id || '').trim();
+    const r = db.prepare('SELECT * FROM Registrations WHERE id = ?').get(id) as
+      | Record<string, any>
+      | undefined;
+    if (!r) {
+      res.status(404).json({ error: 'Registration not found.' });
+      return;
+    }
+    let marketingPrefs = { email: true, whatsapp: true, sms: false, partner_updates: true };
+    try {
+      if (r.marketing_preferences_json) {
+        marketingPrefs = { ...marketingPrefs, ...JSON.parse(r.marketing_preferences_json) };
+      }
+    } catch {
+      // default
+    }
+    const selectedSessions = db
+      .prepare(
+        `SELECT sp.registration_id, sp.session_id, ps.title as session_title, ps.time_label, ps.day_date, ps.track_name
+         FROM SessionPreferences sp
+         LEFT JOIN ProgramSessions ps ON ps.id = sp.session_id
+         WHERE sp.registration_id = ?`
+      )
+      .all(r.id);
+    const attendance = db
+      .prepare('SELECT * FROM AttendanceRecords WHERE registration_id = ? ORDER BY check_in_time DESC')
+      .all(r.id);
+
+    res.json({
+      registration: {
+        ...r,
+        marketing_preferences: marketingPrefs,
+        selected_sessions: selectedSessions,
+        attendance,
+      },
+    });
   }
 );
 

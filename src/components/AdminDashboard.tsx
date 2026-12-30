@@ -170,6 +170,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Registrations & Filters State
   const [registrationsList, setRegistrationsList] = useState<any[]>([]);
+  const [regPage, setRegPage] = useState<number>(1);
+  const [regTotal, setRegTotal] = useState<number>(0);
+  const [regTotalPages, setRegTotalPages] = useState<number>(1);
+  const [loadingRegistrations, setLoadingRegistrations] = useState<boolean>(false);
   const [emailsList, setEmailsList] = useState<any[]>([]);
   const [regSearch, setRegSearch] = useState<string>('');
   const [regStatusFilter, setRegStatusFilter] = useState<string>('');
@@ -180,6 +184,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Individual Attendee Dossier Modal + Edit/Delete + Quick Check-In Target
   const [selectedAttendee, setSelectedAttendee] = useState<any | null>(null);
+  const [generatedPayLinks, setGeneratedPayLinks] = useState<Record<string, string>>({});
   const [editingParticipant, setEditingParticipant] = useState<any | null>(null);
   const [savingParticipant, setSavingParticipant] = useState<boolean>(false);
   const [quickScanSessionId, setQuickScanSessionId] = useState<string>('OVERALL');
@@ -372,8 +377,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     analyticsStateFilter,
   ]);
 
-  const loadRegistrations = useCallback(async () => {
-    if (!authToken || currentUser?.role === 'EVENT_STAFF') return;
+  useEffect(() => {
+    setRegPage(1);
+  }, [regSearch, regStatusFilter, regCategoryFilter, regStateFilter, regTimeBookedFilter, regSessionFilter]);
+
+  const buildRegistrationFilterParams = useCallback(() => {
     const params = new URLSearchParams();
     if (regSearch.trim()) params.set('search', regSearch.trim());
     if (regStatusFilter) params.set('status', regStatusFilter);
@@ -381,23 +389,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (regStateFilter) params.set('state', regStateFilter);
     if (regTimeBookedFilter) params.set('timeBooked', regTimeBookedFilter);
     if (regSessionFilter) params.set('sessionId', regSessionFilter);
-
-    const res = await fetch(`/api/admin/registrations?${params.toString()}`, {
-      headers: { Authorization: `Bearer ${authToken}` },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setRegistrationsList(data.registrations || []);
-      setEmailsList(data.emails || []);
-      setSelectedAttendee((prev: any) =>
-        prev
-          ? (data.registrations || []).find((r: any) => r.id === prev.id) ?? null
-          : null
-      );
-    }
+    return params;
   }, [
-    authToken,
-    currentUser?.role,
     regSearch,
     regStatusFilter,
     regCategoryFilter,
@@ -405,6 +398,67 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     regTimeBookedFilter,
     regSessionFilter,
   ]);
+
+  const loadRegistrations = useCallback(async () => {
+    if (!authToken || currentUser?.role === 'EVENT_STAFF') return;
+    setLoadingRegistrations(true);
+    try {
+      const params = buildRegistrationFilterParams();
+      params.set('page', String(regPage));
+      params.set('limit', '25');
+
+      const res = await fetch(`/api/admin/registrations?${params.toString()}`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setRegistrationsList(data.registrations || []);
+        setRegTotal(Number(data.total ?? (data.registrations || []).length));
+        setRegTotalPages(Number(data.totalPages ?? 1));
+        setEmailsList(data.emails || []);
+        setSelectedAttendee((prev: any) =>
+          prev
+            ? (data.registrations || []).find((r: any) => r.id === prev.id) ?? prev
+            : null
+        );
+      }
+    } finally {
+      setLoadingRegistrations(false);
+    }
+  }, [authToken, currentUser?.role, buildRegistrationFilterParams, regPage]);
+
+  const handleViewAttendee = useCallback(
+    async (reg: any) => {
+      setSelectedAttendee(reg);
+      if (!authToken) return;
+      try {
+        const res = await fetch(`/api/admin/registrations/${encodeURIComponent(reg.id)}`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.registration) {
+            setSelectedAttendee(data.registration);
+          }
+        }
+      } catch {
+        // Keep summary dossier if detail fetch fails
+      }
+    },
+    [authToken]
+  );
+
+  const generateAndCopyPayLink = useCallback(
+    (reg: any) => {
+      if (!reg?.opaque_qr_token) return;
+      const nonce = `${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+      const url = `${window.location.origin}/api/tickets/${encodeURIComponent(reg.opaque_qr_token)}/pay-now?pl=${nonce}`;
+      setGeneratedPayLinks((prev) => ({ ...prev, [reg.id]: url }));
+      navigator.clipboard?.writeText(url);
+      showToast(`Fresh payment link generated & copied for ${reg.full_name}.`);
+    },
+    []
+  );
 
   const loadPaymentGateway = useCallback(async () => {
     if (!authToken || currentUser?.role !== 'SUPER_ADMIN') return;
@@ -600,9 +654,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     loadUsersAndAudit,
   ]);
 
-  // Export Attendee Table to Excel (.xlsx)
-  const exportRegistrationsXlsx = () => {
-    if (registrationsList.length === 0) return;
+  // Export Attendee Table to Excel (.xlsx) — fetches all matching records across pages
+  const exportRegistrationsXlsx = async () => {
+    if (!authToken) return;
+    const params = buildRegistrationFilterParams();
+    params.set('all', '1');
+    const res = await fetch(`/api/admin/registrations?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    const fullList = res.ok ? (await res.json()).registrations || [] : registrationsList;
+    if (fullList.length === 0) return;
     const headers = [
       'Registration ID',
       'First Name',
@@ -639,7 +700,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       'Public Profile Opt-In',
     ];
 
-    const rows = registrationsList.map((r) => {
+    const rows = fullList.map((r: any) => {
       const selectedSessionsText = (r.selected_sessions || [])
         .map((s: any) => s.session_title || s.session_id)
         .join(' | ');
@@ -701,14 +762,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       headers,
       rows
     );
-    showToast(`Exported ${registrationsList.length} attendee record(s) to .xlsx.`);
+    showToast(`Exported ${fullList.length} attendee record(s) to .xlsx.`);
   };
 
-  const exportGstReportXlsx = () => {
-    const gstCandidates = registrationsList.filter(
-      (r) => r.wants_gst_invoice || (r.gstin && String(r.gstin).trim().length > 0)
+  const exportGstReportXlsx = async () => {
+    if (!authToken) return;
+    const params = buildRegistrationFilterParams();
+    params.set('all', '1');
+    const res = await fetch(`/api/admin/registrations?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    const fullList = res.ok ? (await res.json()).registrations || [] : registrationsList;
+    const gstCandidates = fullList.filter(
+      (r: any) => r.wants_gst_invoice || (r.gstin && String(r.gstin).trim().length > 0)
     );
-    const listToExport = gstCandidates.length > 0 ? gstCandidates : registrationsList;
+    const listToExport = gstCandidates.length > 0 ? gstCandidates : fullList;
 
     const headers = [
       'Registration ID',
@@ -1318,7 +1386,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     ATTENDEE DIRECTORY · FILTERS, QR SCAN &amp; EXCEL EXPORT
                   </div>
                   <h2 className="font-display text-3xl font-extrabold uppercase text-white">
-                    ATTENDEES ({registrationsList.length})
+                    ATTENDEES ({regTotal})
                   </h2>
                 </div>
 
@@ -1557,11 +1625,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
                             <button
                               type="button"
-                              onClick={() => setSelectedAttendee(r)}
+                              onClick={() => void handleViewAttendee(r)}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#231060] hover:bg-[#311682] text-[#00AEEF] rounded border border-[#00AEEF]/40 font-bold cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5" /> View
                             </button>
+
+                            {(r.registration_status !== 'CONFIRMED' || r.payment_status !== 'PAID') &&
+                              r.registration_status !== 'CANCELLED' &&
+                              r.opaque_qr_token && (
+                                <button
+                                  type="button"
+                                  onClick={() => generateAndCopyPayLink(r)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#1B0A4E] hover:bg-[#27116E] text-[#CCFF00] rounded border border-[#CCFF00]/40 font-bold cursor-pointer"
+                                  title="Generate & Copy Fresh Payment Link"
+                                >
+                                  <CreditCard className="w-3.5 h-3.5" /> Copy Link
+                                </button>
+                              )}
 
                             <button
                               type="button"
@@ -1631,6 +1712,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   )}
                 </tbody>
               </table>
+            </div>
+
+            {/* Pagination Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-[#160840] border border-[#00AEEF]/30 rounded-lg px-4 py-3 text-xs">
+              <div className="font-mono text-slate-300">
+                {loadingRegistrations ? (
+                  <span className="text-[#00AEEF]">Loading page {regPage}...</span>
+                ) : regTotal === 0 ? (
+                  'Showing 0 of 0 attendees'
+                ) : (
+                  <>
+                    Showing{' '}
+                    <strong className="text-white">{(regPage - 1) * 25 + 1}</strong>–
+                    <strong className="text-white">
+                      {Math.min(regPage * 25, regTotal)}
+                    </strong>{' '}
+                    of <strong className="text-[#CCFF00]">{regTotal}</strong> attendees
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={regPage <= 1 || loadingRegistrations}
+                  onClick={() => setRegPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1.5 bg-[#120636] hover:bg-[#1E0C54] disabled:opacity-40 border border-white/20 text-white font-bold rounded cursor-pointer"
+                >
+                  Previous
+                </button>
+                <span className="font-mono text-slate-200 px-2">
+                  Page <strong className="text-[#00AEEF]">{regPage}</strong> / {regTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={regPage >= regTotalPages || loadingRegistrations}
+                  onClick={() => setRegPage((p) => Math.min(regTotalPages, p + 1))}
+                  className="px-3 py-1.5 bg-[#120636] hover:bg-[#1E0C54] disabled:opacity-40 border border-white/20 text-white font-bold rounded cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -2307,6 +2430,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   )}
                 </tbody>
               </table>
+            </div>
+
+            {/* Pagination Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-[#160840] border border-[#00AEEF]/30 rounded-lg px-4 py-3 text-xs">
+              <div className="font-mono text-slate-300">
+                {loadingRegistrations ? (
+                  <span className="text-[#00AEEF]">Loading page {regPage}...</span>
+                ) : regTotal === 0 ? (
+                  'Showing 0 of 0 attendees'
+                ) : (
+                  <>
+                    Showing{' '}
+                    <strong className="text-white">{(regPage - 1) * 25 + 1}</strong>–
+                    <strong className="text-white">
+                      {Math.min(regPage * 25, regTotal)}
+                    </strong>{' '}
+                    of <strong className="text-[#CCFF00]">{regTotal}</strong> attendees
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={regPage <= 1 || loadingRegistrations}
+                  onClick={() => setRegPage((p) => Math.max(1, p - 1))}
+                  className="px-3 py-1.5 bg-[#120636] hover:bg-[#1E0C54] disabled:opacity-40 border border-white/20 text-white font-bold rounded cursor-pointer"
+                >
+                  Previous
+                </button>
+                <span className="font-mono text-slate-200 px-2">
+                  Page <strong className="text-[#00AEEF]">{regPage}</strong> / {regTotalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={regPage >= regTotalPages || loadingRegistrations}
+                  onClick={() => setRegPage((p) => Math.min(regTotalPages, p + 1))}
+                  className="px-3 py-1.5 bg-[#120636] hover:bg-[#1E0C54] disabled:opacity-40 border border-white/20 text-white font-bold rounded cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -4702,6 +4867,53 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Direct CCAvenue Pay Link (Copy & Paste) for Pending / Unpaid Attendees */}
+              {(selectedAttendee.registration_status !== 'CONFIRMED' ||
+                selectedAttendee.payment_status !== 'PAID') &&
+                selectedAttendee.registration_status !== 'CANCELLED' &&
+                selectedAttendee.opaque_qr_token && (
+                  <div className="bg-[#180A44] p-4 rounded-lg border border-[#CCFF00]/45 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="font-mono uppercase text-[#CCFF00] font-bold text-[11px]">
+                          DIRECT CCAVENUE PAYMENT LINK (COPY &amp; PASTE)
+                        </div>
+                        <div className="text-slate-300 text-xs">
+                          Generates a fresh link each time. CCAvenue&apos;s payment timer only starts when the delegate opens it.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => generateAndCopyPayLink(selectedAttendee)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#CCFF00] hover:bg-[#b8e600] text-[#0B0426] font-extrabold text-xs uppercase rounded cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" /> Generate &amp; Copy Fresh Link
+                      </button>
+                    </div>
+                    {generatedPayLinks[selectedAttendee.id] && (
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          readOnly
+                          value={generatedPayLinks[selectedAttendee.id]}
+                          onFocus={(e) => e.currentTarget.select()}
+                          className="flex-1 bg-[#120636] border border-[#00AEEF]/40 rounded px-3 py-2 text-xs font-mono text-[#00AEEF]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(generatedPayLinks[selectedAttendee.id]);
+                            showToast('Copied payment link to clipboard.');
+                          }}
+                          className="px-3 py-2 bg-[#00AEEF] hover:bg-[#33C3F7] text-[#0B0426] font-extrabold text-xs uppercase rounded cursor-pointer"
+                        >
+                          Copy
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
               {/* Admin Pass Downloads (PDF & PNG) for Confirmed & Paid Attendees */}
               {selectedAttendee.registration_status === 'CONFIRMED' &&
