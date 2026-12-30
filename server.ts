@@ -1575,14 +1575,18 @@ function getParsedEventSettings() {
 
 function getProgramSessionsWithStats() {
   // Remove any Felicitations / Sponsor Felicitation sessions from the program calendar
-  db.prepare(
-    `DELETE FROM ProgramSessions
-     WHERE LOWER(title) LIKE '%felicitation%'
-        OR LOWER(description) LIKE '%felicitation%'
-        OR LOWER(speaker) LIKE '%felicitation%'
-        OR LOWER(title) LIKE '%title sponsor%platinum%'
-        OR LOWER(title) LIKE '%all other sponsors%'`
-  ).run();
+  try {
+    db.prepare(
+      `DELETE FROM ProgramSessions
+       WHERE LOWER(title) LIKE '%felicitation%'
+          OR LOWER(description) LIKE '%felicitation%'
+          OR LOWER(speaker) LIKE '%felicitation%'
+          OR LOWER(title) LIKE '%title sponsor%platinum%'
+          OR LOWER(title) LIKE '%all other sponsors%'`
+    ).run();
+  } catch (err) {
+    console.warn('Non-fatal ProgramSessions cleanup warning:', err);
+  }
 
   const sessions = (
     db

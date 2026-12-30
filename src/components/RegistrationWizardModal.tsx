@@ -204,7 +204,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     setIndustry(editPendingTicket.industry || INDUSTRIES_LIST[0]);
     setState(editPendingTicket.state || 'Maharashtra');
     setCity(editPendingTicket.city || 'Pune');
-    setProfileImageData(editPendingTicket.profile_image || '');
+    setProfileImageData(editPendingTicket.profile_image_data || '');
     setIsMigMember(Boolean(editPendingTicket.is_mig_member));
     setMigMemberNumber(editPendingTicket.mig_member_number || '');
     setReferralCode(editPendingTicket.referral_code || '');
