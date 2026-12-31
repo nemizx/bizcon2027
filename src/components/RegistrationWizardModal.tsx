@@ -1406,6 +1406,9 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                     <div className="text-[11px] font-mono uppercase text-slate-400">
                       {resolvedCategoryName} Pass
                     </div>
+                    <div className="mt-1 mb-1.5 text-[10px] leading-snug font-mono uppercase text-center text-slate-400 max-w-xs mx-auto">
+                      Thanks to the support from our esteemed sponsors, the investment amount for BiZCON will stay at:
+                    </div>
                     <div className="font-mono text-2xl font-extrabold text-white tabular-nums flex items-baseline justify-center gap-2.5">
                       {hasDiscountedPass ? (
                         <>
