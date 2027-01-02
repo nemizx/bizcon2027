@@ -923,12 +923,36 @@ const officialCategories = [
     active: 1,
     sort_order: 2,
   },
+  {
+    id: 'cat_delegate_day1',
+    name: 'Delegate Day 1',
+    description:
+      'One-day delegate pass valid for Day 1 (Friday, 8 January 2027) under MUM-ONEDAY referral.',
+    fee_inr: 3000,
+    discount_label: 'Delegate Day 1 Pass',
+    capacity: 1500,
+    active: 1,
+    sort_order: 3,
+  },
+  {
+    id: 'cat_delegate_day2',
+    name: 'Delegate Day 2',
+    description:
+      'One-day delegate pass valid for Day 2 (Saturday, 9 January 2027) under MUM-ONEDAY referral.',
+    fee_inr: 3000,
+    discount_label: 'Delegate Day 2 Pass',
+    capacity: 1500,
+    active: 1,
+    sort_order: 4,
+  },
 ];
 
 for (const cat of officialCategories) {
   upsertCat.run(cat);
 }
-db.prepare("UPDATE RegistrationCategories SET active = 0 WHERE id NOT IN ('cat_member', 'cat_non_member')").run();
+db.prepare(
+  "UPDATE RegistrationCategories SET active = 0 WHERE id NOT IN ('cat_member', 'cat_non_member', 'cat_delegate_day1', 'cat_delegate_day2')"
+).run();
 
 // Seed Initial High-Impact Shorter Sessions & Concurrent Workshops/Masterclasses if table is empty
 const sessionCount = (db.prepare('SELECT COUNT(*) as c FROM ProgramSessions').get() as { c: number }).c;
@@ -2993,6 +3017,7 @@ function verifyMigMembershipCode(rawCode: string, mode: 'member' | 'referral') {
       return {
         valid: true,
         isOrgCode: true,
+        requiresAttendanceDay: orgCode.code.toUpperCase() === 'MUM-ONEDAY',
         membershipNo: orgCode.code,
         memberName: orgCode.name,
         discountedFeeInr,
@@ -3003,6 +3028,24 @@ function verifyMigMembershipCode(rawCode: string, mode: 'member' | 'referral') {
         totalUses: usedCount,
         maxRedemptions,
         remainingUses: Math.max(0, maxRedemptions - usedCount),
+      };
+    }
+
+    if (code.toUpperCase() === 'MUM-ONEDAY') {
+      return {
+        valid: true,
+        isOrgCode: true,
+        requiresAttendanceDay: true,
+        membershipNo: 'MUM-ONEDAY',
+        memberName: 'One-Day Delegate Pass',
+        discountedFeeInr: 3000,
+        discountPercent: 50,
+        discountAmountInr: 0,
+        usedAsMember: 0,
+        usedAsReferral: 0,
+        totalUses: 0,
+        maxRedemptions: 9999,
+        remainingUses: 9999,
       };
     }
   }
@@ -4099,11 +4142,23 @@ app.post('/api/registrations', async (req: Request, res: Response) => {
         });
         return;
       }
-      resolvedCategoryId = 'cat_non_member';
-      resolvedCategoryName = 'Delegate';
       baseFeeInr = Math.max(0, Number(check.discountedFeeInr ?? 3000));
       verifiedReferralCode = check.membershipNo!;
       verifiedReferralMemberName = check.memberName || '';
+      if (verifiedReferralCode.toUpperCase() === 'MUM-ONEDAY') {
+        const dayChoice = String((req.body || {}).attendance_day || '').trim().toUpperCase();
+        if (dayChoice !== 'DAY_1' && dayChoice !== 'DAY_2') {
+          res.status(400).json({
+            error: 'Please select your Day of Attendance (Day 1, Friday, 8 Jan or Day 2, Saturday, 9 Jan) for MUM-ONEDAY.',
+          });
+          return;
+        }
+        resolvedCategoryId = dayChoice === 'DAY_1' ? 'cat_delegate_day1' : 'cat_delegate_day2';
+        resolvedCategoryName = dayChoice === 'DAY_1' ? 'Delegate Day 1' : 'Delegate Day 2';
+      } else {
+        resolvedCategoryId = 'cat_non_member';
+        resolvedCategoryName = 'Delegate';
+      }
     }
 
     const category = db
@@ -4728,6 +4783,17 @@ app.put('/api/tickets/:token/update-pending', (req: Request, res: Response) => {
     baseFeeInr = Number((check as any).discountedFeeInr ?? 3000);
     verifiedReferralCode = check.membershipNo || cleanReferralCode;
     verifiedReferralMemberName = check.memberName || '';
+    if (verifiedReferralCode.toUpperCase() === 'MUM-ONEDAY') {
+      const dayChoice = String((req.body || {}).attendance_day || '').trim().toUpperCase();
+      if (dayChoice !== 'DAY_1' && dayChoice !== 'DAY_2') {
+        res.status(400).json({
+          error: 'Please select your Day of Attendance (Day 1, Friday, 8 Jan or Day 2, Saturday, 9 Jan) for MUM-ONEDAY.',
+        });
+        return;
+      }
+      resolvedCategoryId = dayChoice === 'DAY_1' ? 'cat_delegate_day1' : 'cat_delegate_day2';
+      resolvedCategoryName = dayChoice === 'DAY_1' ? 'Delegate Day 1' : 'Delegate Day 2';
+    }
   }
 
   const validStayOption =
@@ -5864,21 +5930,53 @@ app.get(
       params.since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
     }
     if (search) {
-      whereSql += ` AND (
-        full_name LIKE @search OR
-        email LIKE @search OR
-        phone LIKE @search OR
-        company LIKE @search OR
-        city LIKE @search OR
-        registration_number LIKE @search
-      )`;
-      params.search = `%${search}%`;
+      const tokens = search.split(/\s+/).filter(Boolean).slice(0, 6);
+      tokens.forEach((tok, idx) => {
+        const key = `searchTok${idx}`;
+        params[key] = `%${tok.toLowerCase()}%`;
+        const digits = tok.replace(/\D/g, '');
+        let phoneClause = '';
+        if (digits.length >= 3) {
+          const pKey = `phoneTok${idx}`;
+          params[pKey] = `%${digits}%`;
+          phoneClause = ` OR REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(phone, ''), ' ', ''), '+', ''), '-', ''), '(', '') LIKE @${pKey}`;
+        }
+        whereSql += ` AND (
+          LOWER(COALESCE(first_name, '')) LIKE @${key} OR
+          LOWER(COALESCE(middle_name, '')) LIKE @${key} OR
+          LOWER(COALESCE(last_name, '')) LIKE @${key} OR
+          LOWER(COALESCE(full_name, '')) LIKE @${key} OR
+          LOWER(COALESCE(email, '')) LIKE @${key} OR
+          LOWER(COALESCE(phone, '')) LIKE @${key} OR
+          LOWER(COALESCE(company, '')) LIKE @${key} OR
+          LOWER(COALESCE(designation, '')) LIKE @${key} OR
+          LOWER(COALESCE(city, '')) LIKE @${key} OR
+          LOWER(COALESCE(state, '')) LIKE @${key} OR
+          LOWER(COALESCE(registration_number, '')) LIKE @${key} OR
+          LOWER(COALESCE(mig_member_number, '')) LIKE @${key} OR
+          LOWER(COALESCE(referral_code, '')) LIKE @${key} OR
+          LOWER(COALESCE(gstin, '')) LIKE @${key}${phoneClause}
+        )`;
+      });
     }
     if (sessionId) {
       whereSql +=
         ' AND EXISTS (SELECT 1 FROM SessionPreferences sp WHERE sp.registration_id = Registrations.id AND sp.session_id = @sessionId)';
       params.sessionId = sessionId;
     }
+
+    const SORT_COLUMN_MAP: Record<string, string> = {
+      registration_number: "COALESCE(NULLIF(registration_number, ''), 'ZZZZZZ')",
+      full_name: 'LOWER(full_name)',
+      company: 'LOWER(company)',
+      locked_fee_inr: 'locked_fee_inr',
+      registration_status: 'registration_status',
+      created_at: 'created_at',
+    };
+    const sortByKey = String(req.query.sortBy || 'created_at').trim();
+    const sortExpr = SORT_COLUMN_MAP[sortByKey] || 'created_at';
+    const sortDir = String(req.query.sortDir || 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+    const orderBySql = `ORDER BY ${sortExpr} ${sortDir}, created_at DESC`;
 
     const total = (
       db.prepare(`SELECT COUNT(*) as c FROM Registrations${whereSql}`).get(params) as { c: number }
@@ -5906,8 +6004,8 @@ app.get(
     `;
 
     const listSql = fetchAll
-      ? `SELECT ${listColumns} FROM Registrations${whereSql} ORDER BY created_at DESC`
-      : `SELECT ${listColumns} FROM Registrations${whereSql} ORDER BY created_at DESC LIMIT @limit OFFSET @offset`;
+      ? `SELECT ${listColumns} FROM Registrations${whereSql} ${orderBySql}`
+      : `SELECT ${listColumns} FROM Registrations${whereSql} ${orderBySql} LIMIT @limit OFFSET @offset`;
     const listParams = fetchAll ? params : { ...params, limit, offset };
     const rawRegistrations = db.prepare(listSql).all(listParams) as Record<string, any>[];
 

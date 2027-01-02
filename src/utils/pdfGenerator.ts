@@ -389,6 +389,8 @@ export async function downloadCompanyGstInvoicePdf(
     typeof ticket.base_fee_inr === 'number' && ticket.base_fee_inr > 0
       ? ticket.base_fee_inr
       : Math.round(ticket.locked_fee_inr / 1.18);
+  const membershipFee = Math.min(100, Math.max(0, baseFee));
+  const adjustedDelegateFee = Math.max(0, baseFee - membershipFee);
   const stayFee = typeof ticket.stay_fee_inr === 'number' ? ticket.stay_fee_inr : 0;
   const subtotal =
     typeof ticket.subtotal_fee_inr === 'number' && ticket.subtotal_fee_inr > 0
@@ -402,7 +404,7 @@ export async function downloadCompanyGstInvoicePdf(
 
   let curRowY = tableY + 56;
 
-  // Row 1: Delegate Pass Category
+  // Row 1: Delegate Pass Category (less ₹100 membership split)
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(64, curRowY, width - 128, 86);
   ctx.strokeStyle = '#E2E8F0';
@@ -420,9 +422,28 @@ export async function downloadCompanyGstInvoicePdf(
   ctx.textAlign = 'right';
   ctx.fillStyle = '#0F172A';
   ctx.font = '700 20px "JetBrains Mono", monospace';
-  ctx.fillText(`INR ${baseFee.toLocaleString('en-IN')}.00`, width - 92, curRowY + 48);
+  ctx.fillText(`INR ${adjustedDelegateFee.toLocaleString('en-IN')}.00`, width - 92, curRowY + 48);
   ctx.textAlign = 'left';
   curRowY += 86;
+
+  // Row 2: MIG BiZCON 2027 Membership (+100 INR, carved out of delegate fee)
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(64, curRowY, width - 128, 68);
+  ctx.strokeStyle = '#E2E8F0';
+  ctx.strokeRect(64, curRowY, width - 128, 68);
+
+  ctx.fillStyle = '#0F172A';
+  ctx.font = '700 18px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText('MIG BiZCON 2027 Membership', 92, curRowY + 40);
+  ctx.fillStyle = '#334155';
+  ctx.font = '600 16px "JetBrains Mono", monospace';
+  ctx.fillText('998596', 740, curRowY + 40);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#0F172A';
+  ctx.font = '700 20px "JetBrains Mono", monospace';
+  ctx.fillText(`INR ${membershipFee.toLocaleString('en-IN')}.00`, width - 92, curRowY + 40);
+  ctx.textAlign = 'left';
+  curRowY += 68;
 
   // Row 2: Optional Accommodation Add-on
   const stayLabel =

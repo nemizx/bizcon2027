@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   AdminRole,
   BadgeTemplate,
@@ -174,8 +174,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [regTotal, setRegTotal] = useState<number>(0);
   const [regTotalPages, setRegTotalPages] = useState<number>(1);
   const [loadingRegistrations, setLoadingRegistrations] = useState<boolean>(false);
+  const regAbortRef = useRef<AbortController | null>(null);
   const [emailsList, setEmailsList] = useState<any[]>([]);
   const [regSearch, setRegSearch] = useState<string>('');
+  const [regDebouncedSearch, setRegDebouncedSearch] = useState<string>('');
+  const [regSortBy, setRegSortBy] = useState<string>('created_at');
+  const [regSortDir, setRegSortDir] = useState<'asc' | 'desc'>('desc');
   const [regStatusFilter, setRegStatusFilter] = useState<string>('');
   const [regCategoryFilter, setRegCategoryFilter] = useState<string>('');
   const [regStateFilter, setRegStateFilter] = useState<string>('');
@@ -378,29 +382,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   ]);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setRegDebouncedSearch(regSearch);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [regSearch]);
+
+  useEffect(() => {
     setRegPage(1);
-  }, [regSearch, regStatusFilter, regCategoryFilter, regStateFilter, regTimeBookedFilter, regSessionFilter]);
+  }, [regDebouncedSearch, regStatusFilter, regCategoryFilter, regStateFilter, regTimeBookedFilter, regSessionFilter, regSortBy, regSortDir]);
+
+  const toggleRegSort = (column: string) => {
+    if (regSortBy === column) {
+      setRegSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setRegSortBy(column);
+      setRegSortDir(column === 'created_at' || column === 'locked_fee_inr' ? 'desc' : 'asc');
+    }
+  };
 
   const buildRegistrationFilterParams = useCallback(() => {
     const params = new URLSearchParams();
-    if (regSearch.trim()) params.set('search', regSearch.trim());
+    if (regDebouncedSearch.trim()) params.set('search', regDebouncedSearch.trim());
     if (regStatusFilter) params.set('status', regStatusFilter);
     if (regCategoryFilter) params.set('category', regCategoryFilter);
     if (regStateFilter) params.set('state', regStateFilter);
     if (regTimeBookedFilter) params.set('timeBooked', regTimeBookedFilter);
     if (regSessionFilter) params.set('sessionId', regSessionFilter);
+    if (regSortBy) params.set('sortBy', regSortBy);
+    if (regSortDir) params.set('sortDir', regSortDir);
     return params;
   }, [
-    regSearch,
+    regDebouncedSearch,
     regStatusFilter,
     regCategoryFilter,
     regStateFilter,
     regTimeBookedFilter,
     regSessionFilter,
+    regSortBy,
+    regSortDir,
   ]);
 
   const loadRegistrations = useCallback(async () => {
     if (!authToken || currentUser?.role === 'EVENT_STAFF') return;
+    regAbortRef.current?.abort();
+    const controller = new AbortController();
+    regAbortRef.current = controller;
     setLoadingRegistrations(true);
     try {
       const params = buildRegistrationFilterParams();
@@ -409,6 +436,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       const res = await fetch(`/api/admin/registrations?${params.toString()}`, {
         headers: { Authorization: `Bearer ${authToken}` },
+        signal: controller.signal,
       });
       if (res.ok) {
         const data = await res.json();
@@ -421,6 +449,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             ? (data.registrations || []).find((r: any) => r.id === prev.id) ?? prev
             : null
         );
+      }
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        // Ignore transient network errors
       }
     } finally {
       setLoadingRegistrations(false);
@@ -1439,13 +1471,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               {/* Comprehensive Filters: Search, Category, Time Booked, Status, State, Workshop Preference */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs">
-                <input
-                  type="text"
-                  value={regSearch}
-                  onChange={(e) => setRegSearch(e.target.value)}
-                  placeholder="Search name, email, phone, ID..."
-                  className="bg-[#120636] border border-white/20 rounded px-3 py-2 text-white"
-                />
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={regSearch}
+                    onChange={(e) => setRegSearch(e.target.value)}
+                    placeholder="Search name, email, phone, company, ID..."
+                    className="w-full bg-[#120636] border border-white/20 rounded px-3 py-2 pr-7 text-white"
+                  />
+                  {regSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setRegSearch('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                      title="Clear search"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
 
                 <select
                   value={regCategoryFilter}
@@ -1517,12 +1561,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="bg-[#1D0C50] border-b border-white/15 text-slate-300 font-mono uppercase">
-                    <th className="py-3 px-4">Pass ID</th>
-                    <th className="py-3 px-4">Attendee</th>
-                    <th className="py-3 px-4">Company &amp; City</th>
-                    <th className="py-3 px-4">Category &amp; Fee</th>
-                    <th className="py-3 px-4">Time Booked</th>
-                    <th className="py-3 px-4">Status &amp; Scans</th>
+                    {[
+                      { key: 'registration_number', label: 'Pass ID' },
+                      { key: 'full_name', label: 'Attendee' },
+                      { key: 'company', label: 'Company & City' },
+                      { key: 'locked_fee_inr', label: 'Category & Fee' },
+                      { key: 'created_at', label: 'Time Booked' },
+                      { key: 'registration_status', label: 'Status & Scans' },
+                    ].map((col) => {
+                      const active = regSortBy === col.key;
+                      return (
+                        <th key={col.key} className="py-3 px-4 select-none">
+                          <button
+                            type="button"
+                            onClick={() => toggleRegSort(col.key)}
+                            className={`inline-flex items-center gap-1 uppercase font-mono hover:text-white cursor-pointer ${
+                              active ? 'text-[#00AEEF] font-bold' : ''
+                            }`}
+                          >
+                            <span>{col.label}</span>
+                            <span className="text-[10px]">
+                              {active ? (regSortDir === 'asc' ? '▲' : '▼') : '⇅'}
+                            </span>
+                          </button>
+                        </th>
+                      );
+                    })}
                     <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>

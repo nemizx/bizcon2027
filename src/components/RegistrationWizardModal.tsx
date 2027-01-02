@@ -118,6 +118,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
   const [interestedBusinessExpo, setInterestedBusinessExpo] = useState<boolean>(false);
 
   const [referralCode, setReferralCode] = useState<string>('');
+  const [attendanceDay, setAttendanceDay] = useState<'' | 'DAY_1' | 'DAY_2'>('');
   const [referralVerifying, setReferralVerifying] = useState<boolean>(false);
   const [referralVerifyStatus, setReferralVerifyStatus] = useState<{
     valid: boolean;
@@ -208,6 +209,13 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     setIsMigMember(Boolean(editPendingTicket.is_mig_member));
     setMigMemberNumber(editPendingTicket.mig_member_number || '');
     setReferralCode(editPendingTicket.referral_code || '');
+    setAttendanceDay(
+      editPendingTicket.category_id === 'cat_delegate_day1'
+        ? 'DAY_1'
+        : editPendingTicket.category_id === 'cat_delegate_day2'
+        ? 'DAY_2'
+        : ''
+    );
     setInterestedNationalMembership(Boolean(editPendingTicket.interested_mig_national_membership));
     setInterestedBusinessExpo(Boolean(editPendingTicket.interested_business_expo));
     setStayOption(editPendingTicket.stay_option || 'NONE');
@@ -436,13 +444,21 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
     (isMigMember && Boolean(migMemberVerifyStatus?.valid)) ||
     (!isMigMember && Boolean(referralVerifyStatus?.valid));
 
+  const isOneDayReferral = !isMigMember && referralCode.trim().toUpperCase() === 'MUM-ONEDAY';
+
   const basePassFeeInr =
     isMigMember && migMemberVerifyStatus?.valid
       ? 3000
       : !isMigMember && referralVerifyStatus?.valid
       ? Number(referralVerifyStatus.discountedFeeInr ?? 3000)
       : 6000;
-  const resolvedCategoryName = isMigMember ? 'MIG Member' : 'Delegate';
+  const resolvedCategoryName = isMigMember
+    ? 'MIG Member'
+    : isOneDayReferral && attendanceDay === 'DAY_1'
+    ? 'Delegate Day 1'
+    : isOneDayReferral && attendanceDay === 'DAY_2'
+    ? 'Delegate Day 2'
+    : 'Delegate';
   const selectedStayObj =
     STAY_OPTIONS.find((s) => s.id === stayOption) || STAY_OPTIONS[0];
   const stayFeeInr = selectedStayObj.feeInr;
@@ -595,6 +611,12 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       );
       return false;
     }
+    if (isOneDayReferral && attendanceDay !== 'DAY_1' && attendanceDay !== 'DAY_2') {
+      setError(
+        'Please select your Day of Attendance (Day 1: Friday, 8 Jan or Day 2: Saturday, 9 Jan) for MUM-ONEDAY.'
+      );
+      return false;
+    }
     stopCameraStream();
     setError('');
     return true;
@@ -613,6 +635,12 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
       setError(
         referralVerifyStatus?.message ||
           'Please enter a valid Referral MIG Membership Number or clear the field.'
+      );
+      return false;
+    }
+    if (isOneDayReferral && attendanceDay !== 'DAY_1' && attendanceDay !== 'DAY_2') {
+      setError(
+        'Please select your Day of Attendance (Day 1: Friday, 8 Jan or Day 2: Saturday, 9 Jan) for MUM-ONEDAY.'
       );
       return false;
     }
@@ -639,6 +667,7 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
           interested_mig_national_membership: interestedNationalMembership,
           interested_business_expo: interestedBusinessExpo,
           referral_code: !isMigMember && referralVerifyStatus?.valid ? referralCode.trim() : '',
+          attendance_day: isOneDayReferral ? attendanceDay : '',
           designation: designation.trim(),
           industry,
           city: city.trim(),
@@ -1358,6 +1387,35 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                             )}
                           </div>
                         )}
+                        {isOneDayReferral && (
+                          <div className="pt-2 space-y-2">
+                            <label className="block text-xs font-bold uppercase text-[#CCFF00]">
+                              Select Day of Attendance (Required for MUM-ONEDAY) *
+                            </label>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              {[
+                                { id: 'DAY_1' as const, label: 'Day 1 — Friday, 8 Jan', cat: 'Delegate Day 1' },
+                                { id: 'DAY_2' as const, label: 'Day 2 — Saturday, 9 Jan', cat: 'Delegate Day 2' },
+                              ].map((d) => (
+                                <button
+                                  key={d.id}
+                                  type="button"
+                                  onClick={() => setAttendanceDay(d.id)}
+                                  className={`p-3 rounded border-2 text-left transition-colors cursor-pointer ${
+                                    attendanceDay === d.id
+                                      ? 'bg-[#210E5E] border-[#CCFF00] text-white'
+                                      : 'bg-[#190A47] border-white/20 text-slate-300 hover:border-white/40'
+                                  }`}
+                                >
+                                  <div className="text-xs font-extrabold uppercase">{d.label}</div>
+                                  <div className="text-[11px] font-mono text-[#00AEEF] mt-0.5">
+                                    Pass Category: {d.cat}
+                                  </div>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
@@ -1472,6 +1530,36 @@ export const RegistrationWizardModal: React.FC<RegistrationWizardModalProps> = (
                     </div>
                   </div>
                 </div>
+
+                {isOneDayReferral && (
+                  <div className="bg-[#180A44] border-2 border-[#CCFF00]/60 rounded p-4 space-y-2.5">
+                    <div className="text-xs font-mono font-bold uppercase text-[#CCFF00]">
+                      MUM-ONEDAY — SELECT DAY OF ATTENDANCE *
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {[
+                        { id: 'DAY_1' as const, label: 'Day 1 — Friday, 8 Jan', cat: 'Delegate Day 1' },
+                        { id: 'DAY_2' as const, label: 'Day 2 — Saturday, 9 Jan', cat: 'Delegate Day 2' },
+                      ].map((d) => (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => setAttendanceDay(d.id)}
+                          className={`p-3 rounded border-2 text-left transition-colors cursor-pointer ${
+                            attendanceDay === d.id
+                              ? 'bg-[#210E5E] border-[#CCFF00] text-white'
+                              : 'bg-[#120636] border-white/20 text-slate-300 hover:border-white/40'
+                          }`}
+                        >
+                          <div className="text-xs font-extrabold uppercase">{d.label}</div>
+                          <div className="text-[11px] font-mono text-[#00AEEF] mt-0.5">
+                            Pass Category: {d.cat}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* OPTION 1 (BEFORE TnC): STAY / ACCOMMODATION SELECTION */}
                 <div className="space-y-2.5">
